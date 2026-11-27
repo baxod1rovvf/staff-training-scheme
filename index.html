@@ -1,26 +1,82 @@
 <!doctype html>
-<html lang="en">
+<html lang="uz">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Edunest Staff Training</title>
-  <meta name="description" content="Edunest teacher certification: trial lessons, scoring, results and shadowing journal.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234F46E5'/%3E%3Cpath d='M16 8 5 13l11 5 11-5-11-5Zm-7 7.5V20c0 1.7 3.1 3.5 7 3.5s7-1.8 7-3.5v-4.5L16 19l-7-3.5Z' fill='white'/%3E%3C/svg%3E">
-  <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" content="#111827">
-  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Edunest">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Edunest</title>
+  <meta name="description" content="Edunest oʻquv markazi: ichkariga kiring, xonalarni koʻring. Edunest learning centre: walk in and see our rooms.">
+  <meta name="theme-color" content="#14110f">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/app.css">
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="preload" as="image" href="photos/street.jpg">
+  <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <div id="app"><div class="boot">Loading…</div></div>
-  <noscript>This app needs JavaScript.</noscript>
-  <script src="config.js"></script>
-  <script src="assets/vendor/supabase-js-2.45.4.js"></script>
-  <script type="module" src="app/main.js"></script>
+  <!-- The photo "stage" stays fixed; scrolling the page moves the walk forward. -->
+  <div id="stage">
+    <div class="bg" aria-hidden="true"><img id="bgA" alt=""><img id="bgB" alt=""></div>
+    <div id="frame">
+      <div id="layers" aria-hidden="true"></div>
+      <div id="dots"></div>
+    </div>
+    <div class="shade" aria-hidden="true"></div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand" aria-label="Edunest">EDUNEST</div>
+    <div class="lang" role="group" aria-label="Til / Язык / Language">
+      <button type="button" data-lang="uz" lang="uz">UZ</button>
+      <button type="button" data-lang="ru" lang="ru">RU</button>
+      <button type="button" data-lang="en" lang="en">EN</button>
+    </div>
+  </header>
+
+  <section id="welcome">
+    <h1 data-html="welcome"></h1>
+    <p data-t="tagline"></p>
+  </section>
+
+  <div class="progress" aria-hidden="true"><div class="progress-fill"></div></div>
+
+  <footer class="bottombar">
+    <div class="caption" aria-live="polite">
+      <strong id="sceneTitle"></strong>
+      <span id="sceneHint"></span>
+    </div>
+    <div class="actions">
+      <button type="button" id="backBtn" class="pill">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+        <span data-t="back"></span>
+      </button>
+      <button type="button" id="skipBtn" class="pill">
+        <span data-t="skip"></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+      </button>
+    </div>
+  </footer>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <dialog id="room" aria-labelledby="roomName">
+    <div class="room-hero" id="roomHero"></div>
+    <button type="button" class="room-close" id="roomClose">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+    </button>
+    <div class="room-body">
+      <p class="eyebrow" data-t="room"></p>
+      <h2 id="roomName"></h2>
+      <div id="roomContent"></div>
+    </div>
+  </dialog>
+
+  <!-- Gives the page its scroll length. -->
+  <div id="track"></div>
+
+  <noscript><p class="noscript">Edunest: JavaScript kerak / нужен JavaScript / please turn on JavaScript.</p></noscript>
+
+  <script src="js/data.js"></script>
+  <script src="js/tour.js"></script>
 </body>
 </html>
