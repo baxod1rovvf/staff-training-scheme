@@ -278,6 +278,7 @@ ul.good li::marker { content: '✓  '; color: var(--good); }
 .better, .phrases { list-style: none; padding: 0; }
 .better li, .phrases li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
 .better small { color: var(--muted); }
+.save-phrase { white-space: nowrap; flex-shrink: 0; }
 .tips li { margin-bottom: 6px; }
 .improved summary { cursor: pointer; font-weight: 700; color: var(--accent); margin-top: 14px; }
 .essay { font: 400 1rem/1.75 var(--serif); }
