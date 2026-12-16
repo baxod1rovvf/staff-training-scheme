@@ -24,10 +24,10 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-16d';
+const VERSION = '2026-12-16e';
 const DEFAULT_MODEL = 'gemini-flash-latest';
-const PER_MODEL_SECONDS = 55, TOTAL_SECONDS = 100;                // the site waits 120 s (Cloudflare doesn't count waiting time)
-const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, save: 40, load: 40 };   // per visitor (IP) per minute
+const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
+const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
 const MAX_SYNC_BYTES = 4 * 1024 * 1024;
 const seen = new Map();
 
@@ -74,10 +74,11 @@ async function modelList(env) {
     cached = { at: Date.now(), found };
     if (!found.length) cached.at = Date.now() - 6 * 3600 * 1000 + 5 * 60 * 1000;   // couldn't ask: ask again in 5 minutes
   }
-  return [env.GEMINI_MODEL, DEFAULT_MODEL].concat(cached.found, ['gemini-flash-lite-latest']).filter((m, i, a) => m && a.indexOf(m) === i);
+  return [env.GEMINI_MODEL].concat(cached.found, [DEFAULT_MODEL, 'gemini-flash-lite-latest']).filter((m, i, a) => m && a.indexOf(m) === i);
 }
-// From Google's list: text models named like gemini-3.8-flash / gemini-3.8-flash-lite (previews after the stable ones),
-// newest version first, at most 6.
+// From Google's list: text models named like gemini-3.8-flash / gemini-3.8-flash-lite (previews last). The order mixes
+// them so a busy newest model doesn't hold everything up: newest Flash, newest Flash-Lite (fast, rarely busy), the next
+// Flash, the oldest Flash (a different, settled model), then the rest. At most 7.
 function pickModels(list) {
   const rows = [];
   for (const m of list) {
@@ -87,60 +88,90 @@ function pickModels(list) {
     if (!x) continue;
     rows.push({ name, v: parseFloat(x[1]), lite: !!x[2], preview: !!x[3] });
   }
-  rows.sort((a, b) => (a.lite - b.lite) || (a.preview - b.preview) || (b.v - a.v));
-  return rows.slice(0, 6).map(r => r.name);
+  rows.sort((a, b) => (a.preview - b.preview) || (b.v - a.v));
+  const full = rows.filter(r => !r.lite && !r.preview), lite = rows.filter(r => r.lite && !r.preview);
+  const order = [full[0], lite[0], full[1], full[full.length - 1]].concat(rows);
+  return order.filter((r, i) => r && order.indexOf(r) === i).slice(0, 7).map(r => r.name);
 }
 
-// Asks Gemini: the first model that answers wins. A model that doesn't exist here (404), is busy (500/503/504) or has used
-// up its free limit for today (429) gives way to the next one; each model has its own limit. Only a refused key stops.
+// Asks Gemini. The first model in the list is asked at once; if it hasn't answered after HEDGE_SECONDS, the next one is
+// asked too (and so on), and the first good answer wins — so one slow or stuck model can't use up all the time. A model
+// that is missing (404), busy (500/503/504) or out of today's free limit (429) hands over to the next one straight away.
+// Only a refused key stops everything.
 const NEXT_MODEL = [404, 429, 500, 502, 503, 504];
 async function askGemini(env, system, prompt, config) {
   const models = await modelList(env);
-  const started = Date.now();
-  let last = null;   // { status, why } of the last model that didn't answer
-  for (const model of models) {
-   // a little thinking: enough for marking, much faster. A model that doesn't take the setting is asked again without it.
-   for (const think of [thinking(model), null]) {
-    const left = TOTAL_SECONDS * 1000 - (Date.now() - started);
-    if (left < 3000) break;
-    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), Math.min(PER_MODEL_SECONDS * 1000, left));
+  const fails = [], ctrls = [];
+  return new Promise(resolve => {
+    let next = 0, running = 0, done = false, hedge = null;
+    const finish = r => {
+      if (done) return;
+      done = true; clearTimeout(hedge); clearTimeout(all); ctrls.forEach(c => c.abort());
+      resolve(r);
+    };
+    const launch = () => {
+      if (done) return;
+      clearTimeout(hedge);
+      if (next >= models.length) { if (!running) finish(failure(fails)); return; }
+      const model = models[next++], ctrl = new AbortController();
+      ctrls.push(ctrl); running++;
+      tryModel(env, model, system, prompt, config, ctrl.signal).then(r => {
+        running--;
+        if (done) return;
+        if (r.ok) return finish(r);
+        fails.push(r.last);
+        if (r.fatal) return finish(failure(fails));
+        launch();
+      });
+      hedge = setTimeout(launch, HEDGE_SECONDS * 1000);
+    };
+    const all = setTimeout(() => { fails.push({ status: 504, why: 'no model answered within ' + TOTAL_SECONDS + ' s' }); finish(failure(fails)); }, TOTAL_SECONDS * 1000);
+    launch();
+  });
+}
+// One model. → { ok: true, model, text, ms } or { ok: false, last: { status, why }, fatal }
+async function tryModel(env, model, system, prompt, config, signal) {
+  const t0 = Date.now();
+  // a little thinking: enough for marking, much faster. A model that doesn't take the setting is asked again without it.
+  for (const think of [thinking(model), null]) {
     let res;
     try {
       res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
-        method: 'POST', signal: ctrl.signal,
+        method: 'POST', signal,
         headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: think ? Object.assign({ thinkingConfig: think }, config) : config })
       });
-    } catch (e) { clearTimeout(timer); last = { status: 504, why: model + ' took too long' }; break; }
-    clearTimeout(timer);
+    } catch (e) { return { ok: false, last: { status: 504, model, why: model + ' took too long' } }; }
     if (res.ok) {
-      const data = await res.json();
+      let data;
+      try { data = await res.json(); } catch (e) { return { ok: false, last: { status: 502, model, why: model + ' sent a broken answer' } }; }
       const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
-      return { ok: true, model, text: parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim() };
+      const text = parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim();
+      if (!text) return { ok: false, last: { status: 502, model, why: model + ' sent an empty answer' } };
+      return { ok: true, model, text, ms: Date.now() - t0 };
     }
     let why = '';
     try { why = ((await res.json()).error || {}).message || ''; } catch (e) { why = ''; }
-    last = { status: res.status, why };
     if (think && res.status === 400 && /think/i.test(why)) continue;   // the setting was refused → same model, without it
-    if (!NEXT_MODEL.includes(res.status)) return failure(last);
-    break;
-   }
+    return { ok: false, last: { status: res.status, model, why }, fatal: !NEXT_MODEL.includes(res.status) };
   }
-  return failure(last);
+  return { ok: false, last: { status: 400, model, why: 'refused' }, fatal: false };
 }
-function failure(last) {
-  if (!last) return { ok: false, status: 504, error: 'Google took too long' };
-  const plain = last.status === 400 || last.status === 401 || last.status === 403 ? 'Google refused the key'
-    : last.status === 429 ? "today's free limit is used up — try again tomorrow" : last.status === 504 ? 'Google took too long' : 'Google is busy — try again in a minute';
-  return { ok: false, status: 502, error: plain + ' (' + last.status + (last.why ? ': ' + last.why.slice(0, 160) : '') + ')' };
+function failure(fails) {
+  const keyBad = fails.find(f => f.status === 401 || f.status === 403 || (f.status === 400 && /api[ _]?key/i.test(f.why || '')));
+  if (keyBad) return { ok: false, status: 502, error: 'Google refused the key (' + keyBad.status + ': ' + String(keyBad.why).slice(0, 160) + ')' };
+  if (fails.length && fails.every(f => f.status === 429)) return { ok: false, status: 502, error: "today's free limit is used up — try again tomorrow" };
+  const last = fails[fails.length - 1] || { status: 504, why: '' };
+  const plain = last.status === 504 ? 'Google took too long' : 'Google is busy — try again in a minute';
+  return { ok: false, status: 502, error: plain + ' (' + fails.map(f => (f.model || '') + ' ' + f.status).join(', ') + ')' };
 }
 // Gemini 2.x takes a thinking budget (tokens); Gemini 3 and the "-latest" names take a level.
 function thinking(model) { return /^gemini-2\./.test(model) ? { thinkingBudget: 1024 } : { thinkingLevel: 'low' }; }
 async function askJson(env, system, prompt) {
   const r = await askGemini(env, system, prompt, { maxOutputTokens: 8000, temperature: 0.2, responseMimeType: 'application/json' });
   if (!r.ok) return r;
-  try { return { ok: true, json: JSON.parse(r.text.replace(/^```(?:json)?\s*|\s*```$/g, '')) }; }
+  try { return { ok: true, model: r.model, json: JSON.parse(r.text.replace(/^```(?:json)?\s*|\s*```$/g, '')) }; }
   catch (e) { return { ok: false, status: 502, error: 'The AI did not answer in the right shape' }; }
 }
 const fixList = (a, n, len) => list(a, n).map(t => clip(t, len)).filter(Boolean);
@@ -179,7 +210,7 @@ async function checkWriting(q, env) {
   const o = r.json, c = o.criteria || {};
   const criteria = { task: fixCriterion(c.task), coherence: fixCriterion(c.coherence), lexical: fixCriterion(c.lexical), grammar: fixCriterion(c.grammar) };
   return { result: {
-    criteria, band: overall([criteria.task.band, criteria.coherence.band, criteria.lexical.band, criteria.grammar.band]),
+    model: r.model, criteria, band: overall([criteria.task.band, criteria.coherence.band, criteria.lexical.band, criteria.grammar.band]),
     words: count, minWords, strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better),
     tips: fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
   } };
@@ -212,7 +243,7 @@ async function checkSpeaking(q, env) {
   const o = r.json, c = o.criteria || {};
   const criteria = { fluency: fixCriterion(c.fluency), lexical: fixCriterion(c.lexical), grammar: fixCriterion(c.grammar) };
   return { result: {
-    criteria, band: overall([criteria.fluency.band, criteria.lexical.band, criteria.grammar.band]),
+    model: r.model, criteria, band: overall([criteria.fluency.band, criteria.lexical.band, criteria.grammar.band]),
     strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better),
     tips: fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
   } };
@@ -269,7 +300,19 @@ async function load(q, env, origin) {
   return reply(JSON.parse(raw), 200, origin);
 }
 
-const JOBS = ['writing', 'speaking', 'analyse', 'save', 'load'];
+// ---------- diag: asks every model a tiny question at once and says how each one did (for fixing problems) ----------
+async function diag(env, origin) {
+  const models = await modelList(env);
+  const rows = await Promise.all(models.map(async model => {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45000);
+    const r = await tryModel(env, model, 'Reply with JSON only.', 'Return {"ok":true}', { maxOutputTokens: 200, responseMimeType: 'application/json' }, ctrl.signal);
+    clearTimeout(timer);
+    return r.ok ? { model, ok: true, ms: r.ms } : { model, ok: false, status: r.last.status, why: String(r.last.why || '').slice(0, 140) };
+  }));
+  return reply({ version: VERSION, models: rows }, 200, origin);
+}
+
+const JOBS = ['writing', 'speaking', 'analyse', 'save', 'load', 'diag'];
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
@@ -289,6 +332,7 @@ export default {
     if (job === 'save') return save(q, env, origin);
     if (job === 'load') return load(q, env, origin);
     if (!env.GEMINI_API_KEY) return reply({ error: 'The AI key is not saved in the worker yet (GEMINI_API_KEY)' }, 503, origin);
+    if (job === 'diag') return diag(env, origin);
     const r = job === 'writing' ? await checkWriting(q, env) : job === 'speaking' ? await checkSpeaking(q, env) : await analyse(q, env);
     return r.error ? reply({ error: r.error }, r.status || 500, origin) : reply({ result: r.result }, 200, origin);
   }
