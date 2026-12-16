@@ -24,7 +24,7 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-16b';
+const VERSION = '2026-12-16c';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const PER_MODEL_SECONDS = 25, TOTAL_SECONDS = 50;                 // the site waits 70 s
 const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, save: 40, load: 40 };   // per visitor (IP) per minute
@@ -60,12 +60,42 @@ function overall(bands) {
   return rest >= 0.75 ? whole + 1 : rest >= 0.25 ? whole + 0.5 : whole;
 }
 
+// Which models to try, best first. Google retires model names, so the worker asks Google which models this key can use
+// (kept for 6 hours) and takes the newest Flash ones: full Flash first, then Flash-Lite. A GEMINI_MODEL variable, if set,
+// is always tried first.
+let cached = null;
+async function modelList(env) {
+  if (!cached || Date.now() - cached.at > 6 * 3600 * 1000) {
+    let found = [];
+    try {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': env.GEMINI_API_KEY } });
+      if (res.ok) found = pickModels(((await res.json()).models || []));
+    } catch (e) { found = []; }
+    cached = { at: Date.now(), found };
+    if (!found.length) cached.at = Date.now() - 6 * 3600 * 1000 + 5 * 60 * 1000;   // couldn't ask: ask again in 5 minutes
+  }
+  return [env.GEMINI_MODEL, DEFAULT_MODEL].concat(cached.found, ['gemini-flash-lite-latest']).filter((m, i, a) => m && a.indexOf(m) === i);
+}
+// From Google's list: text models named like gemini-3.8-flash / gemini-3.8-flash-lite (previews after the stable ones),
+// newest version first, at most 6.
+function pickModels(list) {
+  const rows = [];
+  for (const m of list) {
+    const name = String(m && m.name || '').replace(/^models\//, '');
+    if (!(m.supportedGenerationMethods || []).includes('generateContent')) continue;
+    const x = name.match(/^gemini-(\d+(?:\.\d+)?)-flash(-lite)?(-preview[\w-]*)?$/);
+    if (!x) continue;
+    rows.push({ name, v: parseFloat(x[1]), lite: !!x[2], preview: !!x[3] });
+  }
+  rows.sort((a, b) => (a.lite - b.lite) || (a.preview - b.preview) || (b.v - a.v));
+  return rows.slice(0, 6).map(r => r.name);
+}
+
 // Asks Gemini: the first model that answers wins. A model that doesn't exist here (404), is busy (500/503/504) or has used
 // up its free limit for today (429) gives way to the next one; each model has its own limit. Only a refused key stops.
 const NEXT_MODEL = [404, 429, 500, 502, 503, 504];
 async function askGemini(env, system, prompt, config) {
-  const models = [env.GEMINI_MODEL, DEFAULT_MODEL, 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
-    .filter((m, i, a) => m && a.indexOf(m) === i);
+  const models = await modelList(env);
   const started = Date.now();
   let last = null;   // { status, why } of the last model that didn't answer
   for (const model of models) {
@@ -234,7 +264,8 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     if (request.method === 'GET' && new URL(request.url).pathname === '/status') {
-      const body = JSON.stringify({ ok: true, version: VERSION, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV });
+      const body = JSON.stringify({ ok: true, version: VERSION, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV,
+        models: env.GEMINI_API_KEY ? await modelList(env) : [] });
       return new Response(body, { headers: Object.assign({ 'Content-Type': 'application/json' }, allowed(origin) ? cors(origin) : {}) });
     }
     if (!allowed(origin)) return new Response('Not allowed', { status: 403 });
@@ -254,4 +285,4 @@ export default {
 };
 
 // for the tests (node): the pure helpers
-export { overall, checkWriting, checkSpeaking, analyse };
+export { overall, checkWriting, checkSpeaking, analyse, pickModels };
