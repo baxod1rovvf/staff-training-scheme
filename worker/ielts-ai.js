@@ -1,0 +1,252 @@
+// IELTS Daily AI helper — a Cloudflare Worker (free plan) that asks Google Gemini (free plan). Built like Loom's loom-ai.
+// Jobs (POST, JSON body with "job"):
+//   - "writing":  { task: 1|2, prompt, chart, text, minWords } → { result: IELTS band per criterion, mistakes, better words,
+//                 tips, improved version }. The worker counts the words and works out the overall band itself.
+//   - "speaking": { part: 1|2|3, questions: [..], answers: [{ question, transcript, seconds }] } → { result } (fluency,
+//                 vocabulary, grammar; pronunciation can't be judged from a transcript, so it is left out).
+//   - "analyse":  { paragraphs: [text], questions: [{ n, text, answer }] } → { result: { evidence: { n: sentence },
+//                 synonyms: [{ n, q, p }] } } — the Constructor's "Fill with AI" button. Sentences not found word for word
+//                 in the passage are dropped, so the site never highlights something that isn't there.
+//   - "save" / "load": { code, data, updatedAt } — keeps your progress in sync between devices (needs a KV storage bound as
+//                 IELTS_KV). The code is a long random "sync code" made by the site; whoever has it can read that progress.
+// GET /status says whether the key and the storage are set up (never shows the key).
+//
+// Set up (once, about 5 minutes):
+//   1. Google AI Studio (aistudio.google.com) → Get API key → Create API key (you can reuse Loom's key).
+//   2. Cloudflare dashboard → Workers & Pages → Create → "Hello World" worker named ielts-ai → Edit code → paste this file
+//      → Deploy.
+//   3. The worker → Settings → Variables and Secrets → Add → Secret, name GEMINI_API_KEY, value = the key.
+//   4. For sync between devices: Workers & Pages → KV → Create a namespace "ielts" → back in the worker → Settings →
+//      Bindings → Add → KV namespace, variable name IELTS_KV, namespace "ielts".
+//   5. Open https://ielts-ai.<your-name>.workers.dev/status — it should say "ai": true (and "sync": true).
+//      If your address is different, put it into js/config.js (AI_URL) or the site's Settings page.
+// Free plan: Google may use what is sent to improve its products — don't put private details in essays.
+
+const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
+const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
+const VERSION = '2026-12-16a';
+const DEFAULT_MODEL = 'gemini-flash-latest';
+const PER_MODEL_SECONDS = 25, TOTAL_SECONDS = 50;                 // the site waits 70 s
+const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, save: 40, load: 40 };   // per visitor (IP) per minute
+const MAX_SYNC_BYTES = 4 * 1024 * 1024;
+const seen = new Map();
+
+function allowed(origin) { return ALLOWED_ORIGINS.includes(origin) || LOCAL_ORIGIN.test(origin); }
+function cors(origin) {
+  return { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin' };
+}
+function reply(body, status, origin) {
+  return new Response(JSON.stringify(body), { status, headers: Object.assign({ 'Content-Type': 'application/json' }, cors(origin)) });
+}
+function tooMany(ip, job) {
+  const key = job + '|' + ip, now = Date.now();
+  const times = (seen.get(key) || []).filter(t => now - t < 60000);
+  if (times.length >= PER_MINUTE[job]) return true;
+  times.push(now); seen.set(key, times);
+  return false;
+}
+const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
+const words = t => (String(t).trim().match(/\S+/g) || []).length;
+const list = (a, n) => (Array.isArray(a) ? a : []).slice(0, n);
+const band = v => { v = Number(v); return isFinite(v) ? Math.max(0, Math.min(9, Math.round(v * 2) / 2)) : 0; };
+
+// IELTS rounds the average of the criteria: .25 goes up to .5 and .75 up to the next whole band.
+function overall(bands) {
+  const ok = bands.filter(b => typeof b === 'number' && b > 0);
+  if (!ok.length) return 0;
+  const avg = ok.reduce((a, b) => a + b, 0) / ok.length;
+  const whole = Math.floor(avg), rest = avg - whole;
+  return rest >= 0.75 ? whole + 1 : rest >= 0.25 ? whole + 0.5 : whole;
+}
+
+// Asks Gemini: the first model that answers wins (404 = no such model → the next one).
+async function askGemini(env, system, prompt, config) {
+  const models = [env.GEMINI_MODEL, DEFAULT_MODEL, 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.0-flash']
+    .filter((m, i, a) => m && a.indexOf(m) === i);
+  const started = Date.now();
+  let res = null, why = '';
+  for (const model of models) {
+    const left = TOTAL_SECONDS * 1000 - (Date.now() - started);
+    if (left < 3000) { why = why || 'Google took too long'; res = null; break; }
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), Math.min(PER_MODEL_SECONDS * 1000, left));
+    try {
+      res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: config })
+      });
+    } catch (e) { clearTimeout(timer); res = null; why = model + ' took too long'; continue; }
+    clearTimeout(timer);
+    if (res.ok) break;
+    try { why = ((await res.json()).error || {}).message || ''; } catch (e) { why = ''; }
+    if (res.status !== 404) break;
+  }
+  if (!res) return { ok: false, status: 504, error: 'Google took too long (' + why + ')' };
+  if (!res.ok) {
+    const plain = res.status === 400 || res.status === 403 ? 'Google refused the key' : res.status === 429 ? "today's free limit is used up" : 'Google is busy';
+    return { ok: false, status: 502, error: plain + ' (' + res.status + (why ? ': ' + why.slice(0, 160) : '') + ')' };
+  }
+  const data = await res.json();
+  const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
+  return { ok: true, text: parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim() };
+}
+async function askJson(env, system, prompt) {
+  const r = await askGemini(env, system, prompt, { maxOutputTokens: 8000, temperature: 0.2, responseMimeType: 'application/json' });
+  if (!r.ok) return r;
+  try { return { ok: true, json: JSON.parse(r.text.replace(/^```(?:json)?\s*|\s*```$/g, '')) }; }
+  catch (e) { return { ok: false, status: 502, error: 'The AI did not answer in the right shape' }; }
+}
+const fixList = (a, n, len) => list(a, n).map(t => clip(t, len)).filter(Boolean);
+const fixMistakes = a => list(a, 10).map(m => ({ wrong: clip(m && m.wrong, 500), right: clip(m && m.right, 500), why: clip(m && m.why, 300) }))
+  .filter(m => m.wrong && m.right && m.wrong.trim() !== m.right.trim());
+const fixBetter = a => list(a, 10).map(b => ({ word: clip(b && b.word, 80), instead: clip(b && b.instead, 80), why: clip(b && b.why, 200) }))
+  .filter(b => b.word && b.instead);
+const fixCriterion = c => ({ band: band(c && c.band), comment: clip(c && c.comment, 600) });
+
+// ---------- Writing ----------
+async function checkWriting(q, env) {
+  const text = clip(q.text, 8000).trim();
+  if (words(text) < 20) return { error: 'Write at least 20 words first', status: 400 };
+  const task = Number(q.task) === 1 ? 1 : 2, minWords = task === 1 ? 150 : 250, count = words(text);
+  const system =
+    'You are an experienced, fair IELTS Academic Writing examiner helping one student prepare for the real exam. ' +
+    'Mark with the official public band descriptors (bands 0–9, halves allowed): ' +
+    (task === 1 ? 'Task Achievement' : 'Task Response') + ', Coherence and Cohesion, Lexical Resource, Grammatical Range and Accuracy. ' +
+    'Be realistic — the same band a real examiner would give — but kind and specific; the student must leave knowing exactly ' +
+    'what to do next. Rules: an answer under ' + minWords + ' words loses marks in ' + (task === 1 ? 'Task Achievement' : 'Task Response') +
+    '; memorised or off-topic text loses marks; never invent mistakes or correct natural English. ' +
+    (task === 1 ? 'For Task 1 check: an overview of the main trends, key features compared, accurate data, no opinions. '
+      : 'For Task 2 check: a clear position throughout, every part of the question answered, ideas extended and supported. ') +
+    'List the most important language mistakes (at most 8): the student\'s sentence exactly as written, the corrected sentence, ' +
+    'and a short reason. Suggest up to 8 better words or phrases where the vocabulary is basic, repeated or unnatural. ' +
+    'Give 2–3 specific strengths and exactly 3 tips for the next essay, each tip one concrete action. ' +
+    'Write "improved": the student\'s own essay rewritten about one band higher — keep their ideas, position and paragraph order. ' +
+    'Reply with JSON only, exactly: {"criteria":{"task":{"band":0,"comment":""},"coherence":{"band":0,"comment":""},' +
+    '"lexical":{"band":0,"comment":""},"grammar":{"band":0,"comment":""}},"strengths":["",""],' +
+    '"mistakes":[{"wrong":"","right":"","why":""}],"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
+  const prompt = 'IELTS Academic Writing Task ' + task + '\nQuestion:\n' + clip(q.prompt, 2000) +
+    (q.chart ? '\n\nThe chart/diagram data (what the student sees):\n' + clip(q.chart, 3000) : '') +
+    '\n\nThe student\'s answer (' + count + ' words):\n"""\n' + text + '\n"""';
+  const r = await askJson(env, system, prompt);
+  if (!r.ok) return { error: r.error, status: r.status };
+  const o = r.json, c = o.criteria || {};
+  const criteria = { task: fixCriterion(c.task), coherence: fixCriterion(c.coherence), lexical: fixCriterion(c.lexical), grammar: fixCriterion(c.grammar) };
+  return { result: {
+    criteria, band: overall([criteria.task.band, criteria.coherence.band, criteria.lexical.band, criteria.grammar.band]),
+    words: count, minWords, strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better),
+    tips: fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
+  } };
+}
+
+// ---------- Speaking ----------
+async function checkSpeaking(q, env) {
+  const answers = list(q.answers, 8).map(a => ({ question: clip(a && a.question, 400), transcript: clip(a && a.transcript, 4000).trim(),
+    seconds: Math.max(0, Math.min(600, Number(a && a.seconds) || 0)) })).filter(a => a.transcript);
+  if (!answers.length || words(answers.map(a => a.transcript).join(' ')) < 15) return { error: 'There is not enough speech to check (at least 15 words)', status: 400 };
+  const part = [1, 2, 3].includes(Number(q.part)) ? Number(q.part) : 1;
+  const system =
+    'You are an experienced, fair IELTS Speaking examiner. You get an automatic transcript (speech recognition) of a student\'s ' +
+    'answers in Speaking Part ' + part + ', with how long each answer took. Mark with the official public band descriptors ' +
+    '(0–9, halves allowed): Fluency and Coherence, Lexical Resource, Grammatical Range and Accuracy. You cannot hear the student, ' +
+    'so do NOT mark pronunciation, and do not count missing punctuation or recognition slips (odd single words that look ' +
+    'misheard) as mistakes. Use the timing: very short answers, long pauses (few words per minute) or not answering the question ' +
+    'lower Fluency and Coherence; ' + (part === 2 ? 'a Part 2 talk should last close to 2 minutes and cover the cue card points. '
+      : part === 1 ? 'Part 1 answers should be 2–4 sentences with a reason or example. ' : 'Part 3 answers should be extended, with reasons, examples and comparisons. ') +
+    'Be realistic but kind. List the most important grammar or word-choice mistakes (at most 6) as the student said them, ' +
+    'corrected, with a short reason. Suggest up to 6 better words or idiomatic phrases. Give 2–3 strengths and exactly 3 tips. ' +
+    'Write "improved": a band-7.5 version of the student\'s own answers, keeping their ideas, natural spoken style, about the same length. ' +
+    'Reply with JSON only, exactly: {"criteria":{"fluency":{"band":0,"comment":""},"lexical":{"band":0,"comment":""},' +
+    '"grammar":{"band":0,"comment":""}},"strengths":["",""],"mistakes":[{"wrong":"","right":"","why":""}],' +
+    '"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
+  const prompt = 'IELTS Speaking Part ' + part + '\n\n' + answers.map((a, i) =>
+    'Question ' + (i + 1) + ': ' + a.question + '\nAnswer (' + a.seconds + ' seconds, ' + words(a.transcript) + ' words):\n"""\n' + a.transcript + '\n"""').join('\n\n');
+  const r = await askJson(env, system, prompt);
+  if (!r.ok) return { error: r.error, status: r.status };
+  const o = r.json, c = o.criteria || {};
+  const criteria = { fluency: fixCriterion(c.fluency), lexical: fixCriterion(c.lexical), grammar: fixCriterion(c.grammar) };
+  return { result: {
+    criteria, band: overall([criteria.fluency.band, criteria.lexical.band, criteria.grammar.band]),
+    strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better),
+    tips: fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
+  } };
+}
+
+// ---------- Constructor: find where each answer is and the synonyms ----------
+const squash = s => String(s).replace(/\s+/g, ' ').trim();
+async function analyse(q, env) {
+  const paragraphs = list(q.paragraphs, 40).map(p => squash(clip(p, 6000))).filter(Boolean);
+  const questions = list(q.questions, 60).map(x => ({ n: Number(x && x.n) || 0, text: clip(x && x.text, 600), answer: clip(x && x.answer, 200) }))
+    .filter(x => x.n && x.answer);
+  if (!paragraphs.length || !questions.length) return { error: 'Add the passage and the questions with their answers first', status: 400 };
+  const system =
+    'You help build IELTS Reading and Listening practice. For every question you get its correct answer. ' +
+    'For each question find the place in the passage/transcript that gives the answer and copy it EXACTLY, character for ' +
+    'character (one sentence, or the shortest part of one that proves the answer; for NOT GIVEN answers copy the sentence ' +
+    'about the same topic that a student would check). Then list the paraphrases: pairs of a word or short phrase from the ' +
+    'question ("q") and the word or phrase in the passage that means the same ("p"), 1–3 pairs per question where they exist. ' +
+    'Reply with JSON only: {"items":[{"n":1,"evidence":"","synonyms":[{"q":"","p":""}]}]}';
+  const prompt = 'PASSAGE:\n' + paragraphs.join('\n\n') + '\n\nQUESTIONS (number, question, correct answer):\n' +
+    questions.map(x => x.n + '. ' + x.text + ' — answer: ' + x.answer).join('\n');
+  const r = await askJson(env, system, prompt);
+  if (!r.ok) return { error: r.error, status: r.status };
+  const whole = paragraphs.join('\n'), evidence = {}, synonyms = [];
+  for (const it of list(r.json.items, 60)) {
+    const n = Number(it && it.n);
+    if (!questions.some(x => x.n === n)) continue;
+    const e = squash(clip(it.evidence, 1000));
+    if (e && whole.includes(e)) evidence[n] = e;
+    for (const s of list(it.synonyms, 4)) {
+      const qw = squash(clip(s && s.q, 80)), pw = squash(clip(s && s.p, 80));
+      if (qw && pw && qw.toLowerCase() !== pw.toLowerCase()) synonyms.push({ n, q: qw, p: pw });
+    }
+  }
+  return { result: { evidence, synonyms } };
+}
+
+// ---------- Sync between devices ----------
+const CODE_RE = /^[A-Za-z0-9]{20,64}$/;
+async function save(q, env, origin) {
+  if (!env.IELTS_KV) return reply({ error: 'Sync is not set up in the worker (no IELTS_KV storage)' }, 503, origin);
+  if (!CODE_RE.test(String(q.code || ''))) return reply({ error: 'Bad sync code' }, 400, origin);
+  const data = String(q.data || '');
+  if (!data || data.length > MAX_SYNC_BYTES) return reply({ error: 'The progress is too big to sync' }, 413, origin);
+  const updatedAt = Number(q.updatedAt) || Date.now();
+  await env.IELTS_KV.put('s:' + q.code, JSON.stringify({ data, updatedAt }));
+  return reply({ ok: true, updatedAt }, 200, origin);
+}
+async function load(q, env, origin) {
+  if (!env.IELTS_KV) return reply({ error: 'Sync is not set up in the worker (no IELTS_KV storage)' }, 503, origin);
+  if (!CODE_RE.test(String(q.code || ''))) return reply({ error: 'Bad sync code' }, 400, origin);
+  const raw = await env.IELTS_KV.get('s:' + q.code);
+  if (!raw) return reply({ data: null, updatedAt: 0 }, 200, origin);
+  return reply(JSON.parse(raw), 200, origin);
+}
+
+const JOBS = ['writing', 'speaking', 'analyse', 'save', 'load'];
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get('Origin') || '';
+    if (request.method === 'GET' && new URL(request.url).pathname === '/status') {
+      const body = JSON.stringify({ ok: true, version: VERSION, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV });
+      return new Response(body, { headers: Object.assign({ 'Content-Type': 'application/json' }, allowed(origin) ? cors(origin) : {}) });
+    }
+    if (!allowed(origin)) return new Response('Not allowed', { status: 403 });
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(origin) });
+    if (request.method !== 'POST') return reply({ error: 'POST only' }, 405, origin);
+    let q;
+    try { q = await request.json(); } catch (e) { return reply({ error: 'Bad JSON' }, 400, origin); }
+    const job = JOBS.includes(q && q.job) ? q.job : '';
+    if (!job) return reply({ error: 'Unknown job' }, 400, origin);
+    if (tooMany(request.headers.get('CF-Connecting-IP') || 'x', job)) return reply({ error: 'Too many requests — wait a minute' }, 429, origin);
+    if (job === 'save') return save(q, env, origin);
+    if (job === 'load') return load(q, env, origin);
+    if (!env.GEMINI_API_KEY) return reply({ error: 'The AI key is not saved in the worker yet (GEMINI_API_KEY)' }, 503, origin);
+    const r = job === 'writing' ? await checkWriting(q, env) : job === 'speaking' ? await checkSpeaking(q, env) : await analyse(q, env);
+    return r.error ? reply({ error: r.error }, r.status || 500, origin) : reply({ result: r.result }, 200, origin);
+  }
+};
+
+// for the tests (node): the pure helpers
+export { overall, checkWriting, checkSpeaking, analyse };

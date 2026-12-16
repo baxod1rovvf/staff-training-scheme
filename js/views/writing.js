@@ -1,0 +1,80 @@
+// Writing: the task with a timer and a word counter → the AI check (band per criterion, mistakes, better words, tips,
+// your essay one band higher) → the model answer. Without the AI, a self-check list against the band descriptors.
+(function () {
+  const App = window.App, esc = App.esc;
+  const CHECK = {
+    1: ['I wrote an overview (the main trends) — usually starting “Overall, …”', 'I compared the key features, not every number', 'My numbers are accurate, with units', 'No opinions or reasons that are not in the chart', 'Paragraphs: intro · overview · 2 detail paragraphs', 'I used a range of comparison language', '150+ words, in about 20 minutes'],
+    2: ['I answered every part of the question', 'My position is clear in the intro and the conclusion', 'Each body paragraph has one main idea, explained and supported with an example', 'I used linking words naturally (not at the start of every sentence)', 'I avoided repeating the same words', 'I used some complex sentences correctly', '250+ words, in about 40 minutes']
+  };
+
+  App.writingTest = function (el, test) {
+    const a = App.openAttempt(test, { text: '' });
+    const limit = (test.minutes || (test.task === 1 ? 20 : 40)) * 60, min = test.task === 1 ? 150 : 250;
+    App.focusMode();
+    App.guard('Leave the writing? Your text is saved and you can continue later.');
+    el.innerHTML = '<div class="exam writing">' +
+      '<header class="exam-bar"><a class="btn ghost small" href="#/today">Exit</a><div class="exam-title"><span class="eyebrow">Writing · ' + App.testSubtitle(test) + '</span><b>' + esc(test.title) + '</b></div>' +
+      '<span class="timer" id="timer"></span><button class="btn" id="finish">Finish &amp; check</button></header>' +
+      '<div class="tabs mobile-only"><button class="on" data-pane="passage">Task</button><button data-pane="qs">My answer</button></div>' +
+      '<div class="split"><article class="passage task-prompt"><p class="eyebrow">Writing Task ' + test.task + '</p>' + esc(test.prompt).replace(/\n/g, '<br>') +
+      (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + '</article>' +
+      '<aside class="questions editor"><textarea id="essay" spellcheck="false" autocapitalize="sentences" placeholder="Start writing here…">' + esc(a.text) + '</textarea>' +
+      '<div class="row between small"><span id="wc"></span><span class="muted">Spell-check is off, like in the exam.</span></div></aside></div></div>';
+    App.$$('.tabs button', el).forEach(b => b.onclick = () => { App.$$('.tabs button', el).forEach(x => x.classList.toggle('on', x === b)); el.querySelector('.split').dataset.pane = b.dataset.pane; });
+    const ta = App.$('#essay', el), wc = App.$('#wc', el);
+    const count = () => { const n = App.wordCount(ta.value); wc.innerHTML = '<b>' + n + '</b> words' + (n < min ? ' · ' + (min - n) + ' to go' : ' ✓'); wc.classList.toggle('good', n >= min); return n; };
+    count();
+    ta.oninput = () => { a.text = ta.value; count(); App.save(true); };
+    const tEl = App.$('#timer', el);
+    const tick = () => { const left = limit - a.elapsed; tEl.textContent = left >= 0 ? App.fmtTime(left) : '+' + App.fmtTime(-left) + ' over'; tEl.classList.toggle('low', left < 180); };
+    tick();
+    const iv = setInterval(() => { a.elapsed++; tick(); if (a.elapsed % 10 === 0) App.save(true); }, 1000);
+    App.onLeave(() => { clearInterval(iv); App.save(true); });
+    App.$('#finish', el).onclick = () => {
+      const n = count();
+      if (n < 20) { App.toast('Write a bit more first'); return; }
+      if (n < min && !confirm('You have ' + n + ' words — the minimum is ' + min + '. In the exam this loses marks. Finish anyway?')) return;
+      Object.assign(a, { text: ta.value, words: n, finishedAt: Date.now(), overTime: a.elapsed > limit });
+      App.plan.taskDone('writing', a.id);
+      App.save();
+      App.guardMsg = null;
+      App.go('#/attempt/' + a.id);
+    };
+  };
+
+  App.writingResult = function (el, test, a) {
+    const min = test.task === 1 ? 150 : 250;
+    a.selfCheck = a.selfCheck || {};
+    const render = (state) => {
+      const ai = a.ai, aiOn = !!App.ai.url();
+      let aiBox;
+      if (ai) aiBox = App.feedbackHTML(ai);
+      else if (state === 'busy') aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is reading your answer… (up to a minute)</div>';
+      else aiBox = '<div class="card"><h3>AI check</h3><p class="muted">' + (a.aiError ? esc(a.aiError) : aiOn ? 'Not checked yet.' : 'The AI checker is not set up yet — see Settings.') + '</p>' + (aiOn ? '<button class="btn" id="check">Check with AI</button>' : '<a class="btn ghost" href="#/settings">Settings</a>') + '</div>';
+      el.innerHTML = '<div class="page wide wresult">' +
+        '<header class="page-head"><div><p class="eyebrow">Writing Task ' + test.task + ' · analysis</p><h1>' + esc(test.title) + '</h1>' +
+        '<p class="muted">' + a.words + ' words' + (a.words < min ? ' (minimum ' + min + ')' : '') + ' · ' + App.fmtTime(a.elapsed || 0) + (a.overTime ? ' · over time' : '') + ' · ' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</p></div></header>' +
+        '<div class="cols"><div>' + aiBox +
+        '<details class="card"' + (ai ? '' : ' open') + '><summary><h3>Self-check</h3></summary><ul class="checklist">' + CHECK[test.task].map((t, i) => '<li><label><input type="checkbox" data-c="' + i + '"' + (a.selfCheck[i] ? ' checked' : '') + '> ' + esc(t) + '</label></li>').join('') + '</ul></details></div>' +
+        '<div><details class="card" open><summary><h3>Your answer</h3></summary><div class="essay">' + esc(a.text).replace(/\n/g, '<br>') + '</div></details>' +
+        '<details class="card"><summary><h3>The task</h3></summary><p>' + esc(test.prompt).replace(/\n/g, '<br>') + '</p>' + (test.chart ? App.chartSVG(test.chart) : '') + '</details>' +
+        (test.model ? '<details class="card"><summary><h3>Model answer</h3></summary><div class="essay">' + esc(test.model).replace(/\n/g, '<br>') + '</div></details>' : '') +
+        (test.phrases && test.phrases.length ? '<section class="card"><h3>Useful phrases</h3><ul class="phrases">' + test.phrases.map(p => '<li><span>' + esc(p) + '</span><button class="link save-phrase" data-phrase="' + esc(p) + '">' + (App.state.phrases.some(x => x.text === p) ? 'Saved ✓' : '+ Save') + '</button></li>').join('') + '</ul></section>' : '') +
+        '</div></div><div class="row center"><a class="btn" href="#/today">Back to Today</a><button class="btn ghost" id="again">Write this task again</button></div></div>';
+      App.$$('[data-c]', el).forEach(c => c.onchange = () => { a.selfCheck[c.dataset.c] = c.checked; App.save(); });
+      const b = App.$('#check', el);
+      if (b) b.onclick = check;
+      App.$('#again', el).onclick = () => { if (confirm('Start a new try at this task? This analysis stays in your progress.')) App.go('#/test/' + test.id); };
+    };
+    const check = async () => {
+      render('busy');
+      try {
+        const r = await App.ai.call({ job: 'writing', task: test.task, prompt: test.prompt, chart: App.chartText(test.chart), text: a.text });
+        a.ai = r.result; a.aiError = '';
+      } catch (e) { a.aiError = e.message; }
+      App.save();
+      if (location.hash === '#/attempt/' + a.id) render();
+    };
+    if (!a.ai && !a.aiError && App.ai.url()) check(); else render();
+  };
+})();

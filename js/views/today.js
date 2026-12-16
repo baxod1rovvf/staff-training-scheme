@@ -1,0 +1,118 @@
+// Today: the two tasks of the day, the warm-up, the streak and the exam countdown. Also the word warm-up page (#/words).
+(function () {
+  const App = window.App, esc = App.esc;
+  const ICON = {
+    listening: '<svg viewBox="0 0 24 24"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg>',
+    writing: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    speaking: '<svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/></svg>',
+    reading: '<svg viewBox="0 0 24 24"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>'
+  };
+  App.skillIcon = s => '<span class="sk sk-' + s + '" aria-hidden="true">' + ICON[s] + '</span>';
+
+  function resultLine(a) {
+    if (!a) return '';
+    if (a.skill === 'reading' || a.skill === 'listening') return a.score + ' / ' + a.total + ' · band ' + App.bandText(a.band);
+    if (a.ai) return 'AI band ' + App.bandText(a.ai.band);
+    return 'Done';
+  }
+  App.resultLine = resultLine;
+
+  App.views.today = function (el) {
+    const s = App.state, day = App.plan.today(), done = App.plan.isComplete(day);
+    const streak = App.plan.streak(), due = App.words.due();
+    const daysLeft = s.settings.examDate ? App.daysBetween(App.today(), s.settings.examDate) : null;
+    const pending = Object.values(s.attempts).filter(a => a.finishedAt && (a.skill === 'reading' || a.skill === 'listening') && !(a.review && a.review.done))
+      .sort((a, b) => b.finishedAt - a.finishedAt)[0];
+
+    const chips = [];
+    if (daysLeft != null && daysLeft >= 0) chips.push('<span class="chip">' + (daysLeft === 0 ? 'Exam day — good luck!' : daysLeft + ' day' + (daysLeft === 1 ? '' : 's') + ' to the exam') + '</span>');
+    chips.push('<span class="chip' + (streak ? ' chip-warm' : '') + '">' + (streak ? '🔥 ' + streak + '-day streak' : 'Start your streak today') + '</span>');
+
+    const onboarding = !s.settings.onboarded ? '<section class="card onboard"><h2>Welcome! Two quick questions</h2><p class="muted">They help the countdown and the progress page. You can change them later in Settings.</p>' +
+      '<div class="row wrap"><label class="field">Exam date<input type="date" id="obDate" value="' + esc(s.settings.examDate) + '"></label>' +
+      '<label class="field">Target band<select id="obBand">' + [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map(b => '<option' + (b === s.settings.targetBand ? ' selected' : '') + '>' + b + '</option>').join('') + '</select></label></div>' +
+      '<div class="row"><button class="btn" id="obSave">Save</button><button class="btn ghost" id="obSkip">Skip</button></div></section>' : '';
+
+    const cards = day.tasks.map(t => {
+      const test = t.testId && App.getTest(t.testId), att = day.done[t.skill] && s.attempts[day.done[t.skill]];
+      if (!test) return '<article class="task empty">' + App.skillIcon(t.skill) + '<div class="task-body"><h3>' + App.skillName[t.skill] + '</h3><p class="muted">No ' + t.skill + ' tests in the library yet. Add one in the <a href="#/constructor">Constructor</a>.</p></div></article>';
+      const open = att ? '#/attempt/' + att.id : '#/test/' + test.id;
+      const draft = !att && (s.drafts[test.id] || Object.values(s.attempts).some(a => a.testId === test.id && !a.finishedAt));
+      return '<article class="task' + (att ? ' is-done' : '') + '">' + App.skillIcon(t.skill) +
+        '<div class="task-body"><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(test) + (t.redo ? ' · redo' : '') + '</p><h3>' + esc(test.title) + '</h3>' +
+        (att ? '<p class="done-line">✓ ' + esc(resultLine(att)) + '</p>' : '') + '</div>' +
+        '<a class="btn' + (att ? ' ghost' : '') + '" href="' + open + '">' + (att ? 'See analysis' : draft ? 'Continue' : 'Start') + '</a></article>';
+    }).join('');
+
+    const week = Array.from({ length: 7 }, (_, i) => App.addDays(App.today(), i - 6)).map(k => {
+      const d = s.days[k], st = d && d.rest ? 'rest' : App.plan.isComplete(d) ? 'done' : k === App.today() ? 'today' : d && Object.keys(d.done).length ? 'half' : 'none';
+      return '<li class="wd wd-' + st + '" title="' + App.niceDate(k, { weekday: 'long', day: 'numeric', month: 'short' }) + '"><span>' + App.niceDate(k, { weekday: 'narrow' }) + '</span><i></i></li>';
+    }).join('');
+
+    const nextType = App.plan.tomorrowType();
+    let status = '';
+    if (day.rest) status = '<section class="card calm"><h2>Rest day 🌿</h2><p>Enjoy it — your streak is safe. Tomorrow: ' + App.DAY_SKILLS[day.type].map(x => App.skillName[x]).join(' + ') + '.</p><button class="btn ghost" id="unrest">I want to study after all</button></section>';
+    else if (done) status = '<section class="card calm"><h2>Today is done ✓</h2><p>That\'s enough for today — stopping here is part of the plan. Tomorrow: <b>' + App.DAY_SKILLS[nextType].map(x => App.skillName[x]).join(' + ') + '</b>.</p></section>';
+
+    el.innerHTML = '<div class="page today">' +
+      '<header class="page-head"><div><p class="eyebrow">' + esc(App.niceDate(App.today())) + '</p><h1>' + (day.rest ? 'Rest day' : 'Day ' + day.type + ' · ' + App.DAY_SKILLS[day.type].map(x => App.skillName[x]).join(' + ')) + '</h1>' +
+      (!done && !day.rest ? '<p class="muted">Two tasks. That\'s the whole day.</p>' : '') + '</div><div class="chips">' + chips.join('') + '</div></header>' +
+      onboarding + status +
+      (day.rest ? '' : '<div class="tasks">' + cards + '</div>') +
+      (pending ? '<a class="card notice" href="#/attempt/' + pending.id + '"><b>Finish the analysis</b> of “' + esc((App.getTest(pending.testId) || {}).title || '') + '” — keyword table, synonyms and the quiz are waiting. →</a>' : '') +
+      (due.length ? '<section class="card warm"><div><h2>Word warm-up</h2><p class="muted">' + Math.min(10, due.length) + ' synonym' + (due.length === 1 ? '' : 's') + ' to review · about 2 minutes</p></div><a class="btn" href="#/words">Review</a></section>' : '') +
+      '<section class="card"><div class="row between"><h2>This week</h2><a class="link" href="#/progress">All progress →</a></div><ul class="week">' + week + '</ul></section>' +
+      (!day.rest && !done && !Object.keys(day.done).length ? (App.plan.canRest() ? '<p class="center"><button class="link" id="rest">Not today? Take a rest day</button> <span class="muted small">(one a week, keeps your streak)</span></p>' : '') : '') +
+      '</div>';
+
+    const on = (id, fn) => { const b = App.$('#' + id, el); if (b) b.onclick = fn; };
+    on('obSave', () => { s.settings.examDate = App.$('#obDate', el).value; s.settings.targetBand = Number(App.$('#obBand', el).value); s.settings.onboarded = true; App.save(); App.render(); });
+    on('obSkip', () => { s.settings.onboarded = true; App.save(); App.render(); });
+    on('rest', () => { App.plan.rest(true); App.render(); });
+    on('unrest', () => { App.plan.rest(false); App.render(); });
+  };
+
+  // ---------- word warm-up: up to 10 due synonyms ----------
+  App.views.words = function (el) {
+    const due = App.words.due().slice(0, 10);
+    if (!due.length) {
+      el.innerHTML = '<div class="page narrow"><h1>No words to review</h1><p class="muted">New synonyms come from the analysis after each Reading and Listening test. Words come back after 1, 2, 4, 7, 15 and 30 days.</p><a class="btn" href="#/today">Back to Today</a></div>';
+      return;
+    }
+    App.runQuiz(el, {
+      title: 'Word warm-up', pairs: due.map(w => ({ q: w.q, p: w.p, id: w.id })),
+      onAnswer: (pair, right) => App.words.mark(pair.id, right),
+      onEnd: (score, total) => { App.save(); return '<a class="btn" href="#/today">Back to Today</a>'; }
+    });
+  };
+
+  // A multiple-choice quiz, one question at a time, used by the warm-up and the review flow.
+  App.runQuiz = (el, o) => {
+    const qs = App.makeQuiz(o.pairs, o.max || o.pairs.length);
+    let i = 0, score = 0;
+    const show = () => {
+      if (i >= qs.length) {
+        const extra = o.onEnd(score, qs.length) || '';
+        el.innerHTML = '<div class="page narrow quiz"><h1>' + esc(o.title) + '</h1><div class="score-big">' + score + ' / ' + qs.length + '</div><p class="muted">' +
+          (score === qs.length ? 'Perfect — these words will come back later to make them stick.' : 'The ones you missed will come back tomorrow.') + '</p>' + extra + '</div>';
+        if (o.afterEnd) o.afterEnd(el);
+        return;
+      }
+      const q = qs[i];
+      el.innerHTML = '<div class="page narrow quiz">' + (o.head || '') + '<p class="eyebrow">' + esc(o.title) + ' · ' + (i + 1) + ' of ' + qs.length + '</p><div class="bar"><i style="width:' + (i / qs.length * 100) + '%"></i></div>' +
+        '<h2 class="ask">' + q.ask + '</h2><div class="answers">' + q.options.map(opt => '<button class="answer" data-v="' + esc(opt) + '">' + esc(opt) + '</button>').join('') + '</div><p class="explain" hidden></p></div>';
+      App.$$('.answer', el).forEach(b => b.onclick = () => {
+        const right = App.norm(b.dataset.v) === App.norm(q.right);
+        if (right) score++;
+        o.onAnswer && o.onAnswer(q.pair, right);
+        App.$$('.answer', el).forEach(x => { x.disabled = true; if (App.norm(x.dataset.v) === App.norm(q.right)) x.classList.add('right'); });
+        if (!right) b.classList.add('wrong');
+        const ex = App.$('.explain', el);
+        ex.hidden = false;
+        ex.innerHTML = (right ? '✓ ' : '✗ ') + '<b>' + esc(q.pair.q) + '</b> ≈ <b>' + esc(q.pair.p) + '</b>';
+        setTimeout(() => { i++; show(); }, right ? 900 : 2000);
+      });
+    };
+    show();
+  };
+})();

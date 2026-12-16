@@ -1,82 +1,49 @@
 <!doctype html>
-<html lang="uz">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Edunest</title>
-  <meta name="description" content="Edunest oʻquv markazi: ichkariga kiring, xonalarni koʻring. Edunest learning centre: walk in and see our rooms.">
-  <meta name="theme-color" content="#14110f">
+  <title>IELTS Daily</title>
+  <meta name="description" content="A calm daily IELTS plan: two tasks a day, analysis of every mistake, synonyms and progress.">
+  <meta name="theme-color" content="#f6f4ef">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="preload" as="image" href="photos/street.jpg">
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <!-- The photo "stage" stays fixed; scrolling the page moves the walk forward. -->
-  <div id="stage">
-    <div class="bg" aria-hidden="true"><img id="bgA" alt=""><img id="bgB" alt=""></div>
-    <div id="frame">
-      <div id="layers" aria-hidden="true"></div>
-      <div id="dots"></div>
-    </div>
-    <div class="shade" aria-hidden="true"></div>
-  </div>
-
   <header class="topbar">
-    <div class="brand" aria-label="Edunest">EDUNEST</div>
-    <div class="lang" role="group" aria-label="Til / Язык / Language">
-      <button type="button" data-lang="uz" lang="uz">UZ</button>
-      <button type="button" data-lang="ru" lang="ru">RU</button>
-      <button type="button" data-lang="en" lang="en">EN</button>
-    </div>
+    <a class="brand" href="#/today"><span class="brand-mark" aria-hidden="true">I</span>IELTS Daily</a>
+    <nav class="nav" aria-label="Main">
+      <a href="#/today" data-view="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v4M16 2v4M3 10h18"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="m9 16 2 2 4-4"/></svg><span>Today</span></a>
+      <a href="#/library" data-view="library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h14v16H6.5a2.5 2.5 0 0 0 0 5H20"/></svg><span>Tests</span></a>
+      <a href="#/progress" data-view="progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg><span>Progress</span></a>
+      <a href="#/constructor" data-view="constructor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>Constructor</span></a>
+      <a href="#/settings" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg><span>Settings</span></a>
+    </nav>
   </header>
 
-  <section id="welcome">
-    <h1 data-html="welcome"></h1>
-    <p data-t="tagline"></p>
-  </section>
-
-  <div class="progress" aria-hidden="true"><div class="progress-fill"></div></div>
-
-  <footer class="bottombar">
-    <div class="caption" aria-live="polite">
-      <strong id="sceneTitle"></strong>
-      <span id="sceneHint"></span>
-    </div>
-    <div class="actions">
-      <button type="button" id="backBtn" class="pill">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
-        <span data-t="back"></span>
-      </button>
-      <button type="button" id="skipBtn" class="pill">
-        <span data-t="skip"></span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-      </button>
-    </div>
-  </footer>
-
+  <main id="view" tabindex="-1"></main>
   <div id="toast" role="status" aria-live="polite"></div>
+  <noscript><p class="page">IELTS Daily needs JavaScript turned on.</p></noscript>
 
-  <dialog id="room" aria-labelledby="roomName">
-    <div class="room-hero" id="roomHero"></div>
-    <button type="button" class="room-close" id="roomClose">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-    </button>
-    <div class="room-body">
-      <p class="eyebrow" data-t="room"></p>
-      <h2 id="roomName"></h2>
-      <div id="roomContent"></div>
-    </div>
-  </dialog>
-
-  <!-- Gives the page its scroll length. -->
-  <div id="track"></div>
-
-  <noscript><p class="noscript">Edunest: JavaScript kerak / нужен JavaScript / please turn on JavaScript.</p></noscript>
-
-  <script src="js/data.js"></script>
-  <script src="js/tour.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/plan.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/views/today.js"></script>
+  <script src="js/views/test.js"></script>
+  <script src="js/views/review.js"></script>
+  <script src="js/views/writing.js"></script>
+  <script src="js/views/speaking.js"></script>
+  <script src="js/views/progress.js"></script>
+  <script src="js/views/library.js"></script>
+  <script src="js/views/constructor.js"></script>
+  <script src="js/views/settings.js"></script>
+  <script src="tests/manifest.js"></script>
+  <script>App.start();</script>
 </body>
 </html>
