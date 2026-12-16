@@ -1,0 +1,344 @@
+// Helper reading: one magazine article a day, shown as its own pages (the original look) with an invisible text layer on
+// top, so any word can be selected or double-tapped for its Uzbek translation. An "Easy read" view gives the same text
+// as plain paragraphs for small screens. Also the podcast tick on Today.
+// The articles come either with the site (articles/index.json) or from an article pack (.zip) added on this device in
+// Settings; a pack is kept in this browser's storage only.
+(function () {
+  const App = window.App, esc = App.esc;
+  const DB = 'ielts-daily-articles', STORE = 'files', WPM = 200;
+  let list = [], source = '', readyP = null, loaded = false;
+  const urls = {};          // path → object URL for files kept on this device
+
+  // ---------- storage on this device (IndexedDB) ----------
+  let dbP = null;
+  const db = () => dbP || (dbP = new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const tx = (mode, fn) => db().then(d => new Promise((res, rej) => {
+    const t = d.transaction(STORE, mode), st = t.objectStore(STORE), out = fn(st);
+    t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('Storage is full'));
+  }));
+  const idbGet = key => tx('readonly', st => st.get(key));
+
+  // ---------- reading an article pack (.zip) ----------
+  async function zipEntries(file) {
+    const tailLen = Math.min(file.size, 65557);
+    const tail = new DataView(await file.slice(file.size - tailLen).arrayBuffer());
+    let eocd = -1;
+    for (let i = tailLen - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('This is not a zip file');
+    const count = tail.getUint16(eocd + 10, true), cdSize = tail.getUint32(eocd + 12, true), cdOff = tail.getUint32(eocd + 16, true);
+    const cd = new DataView(await file.slice(cdOff, cdOff + cdSize).arrayBuffer()), dec = new TextDecoder();
+    const out = [];
+    let p = 0;
+    for (let i = 0; i < count; i++) {
+      if (cd.getUint32(p, true) !== 0x02014b50) throw new Error('The zip file is damaged');
+      const nlen = cd.getUint16(p + 28, true), xlen = cd.getUint16(p + 30, true), clen = cd.getUint16(p + 32, true);
+      out.push({ method: cd.getUint16(p + 10, true), size: cd.getUint32(p + 20, true), at: cd.getUint32(p + 42, true),
+        name: dec.decode(new Uint8Array(cd.buffer, cd.byteOffset + p + 46, nlen)) });
+      p += 46 + nlen + xlen + clen;
+    }
+    return out;
+  }
+  async function zipBlob(file, e, type) {
+    const h = new DataView(await file.slice(e.at, e.at + 30).arrayBuffer());
+    const start = e.at + 30 + h.getUint16(26, true) + h.getUint16(28, true), raw = file.slice(start, start + e.size);
+    if (e.method === 0) return new Blob([raw], { type });
+    if (e.method === 8 && window.DecompressionStream) return new Blob([await new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()], { type });
+    throw new Error('This zip is compressed in a way the browser cannot open');
+  }
+
+  // ---------- the list of articles ----------
+  const reading = () => {
+    const s = App.state;
+    s.reading = s.reading || {};
+    ['days', 'read', 'words', 'podcasts'].forEach(k => { s.reading[k] = s.reading[k] || {}; });
+    return s.reading;
+  };
+  const byId = id => list.find(a => a.id === id);
+  const minutes = a => Math.max(2, Math.round((a.words || 600) / WPM));
+  async function load() {
+    try { await find(); } finally { loaded = true; }
+  }
+  async function find() {
+    try {
+      const idx = await idbGet('index.json');
+      if (idx) { list = JSON.parse(idx); source = 'device'; return; }
+    } catch (e) { /* no storage: try the site */ }
+    try {
+      const res = await fetch('articles/index.json', { cache: 'no-cache' });
+      if (res.ok) { list = await res.json(); source = 'site'; return; }
+    } catch (e) { /* offline or not published */ }
+    list = []; source = '';
+  }
+  async function file(path, type) {
+    if (source === 'site') return 'articles/' + path;
+    if (urls[path]) return urls[path];
+    const b = await idbGet(path);
+    if (!b) return '';
+    return (urls[path] = URL.createObjectURL(b instanceof Blob ? b : new Blob([b], { type })));
+  }
+  async function json(path) {
+    if (source === 'site') { const r = await fetch('articles/' + path); if (!r.ok) throw new Error('Could not load the article'); return r.json(); }
+    const b = await idbGet(path);
+    if (!b) throw new Error('This article is missing from the pack');
+    return JSON.parse(typeof b === 'string' ? b : await b.text());
+  }
+
+  App.articles = {
+    ready() { return readyP || (readyP = load()); },
+    reload() { readyP = null; loaded = false; Object.keys(urls).forEach(k => { URL.revokeObjectURL(urls[k]); delete urls[k]; }); return App.articles.ready(); },
+    list: () => list,
+    source: () => source,
+    byId,
+    minutes,
+    readCount() { const r = reading(); return list.filter(a => r.read[a.id]).length; },
+    // today's article: one you have not read (or been given) yet, chosen at random and kept for the day
+    todayId() {
+      if (!list.length) return null;
+      const r = reading(), t = App.today();
+      if (r.days[t] && byId(r.days[t])) return r.days[t];
+      const given = new Set(Object.values(r.days));
+      let pool = list.filter(a => !r.read[a.id] && !given.has(a.id));
+      if (!pool.length) pool = list.filter(a => !r.read[a.id]);
+      if (!pool.length) pool = list.slice();
+      r.days[t] = pool[Math.floor(Math.random() * pool.length)].id;
+      App.save(true);
+      return r.days[t];
+    },
+    async importPack(f, progress) {
+      const entries = (await zipEntries(f)).filter(e => !e.name.endsWith('/'));
+      const idxE = entries.find(e => /(^|\/)index\.json$/.test(e.name));
+      if (!idxE) throw new Error('This zip is not an article pack (no index.json inside)');
+      const prefix = idxE.name.slice(0, idxE.name.length - 'index.json'.length);
+      const mine = entries.filter(e => e.name.startsWith(prefix) && /\.(json|webp|jpg|png)$/.test(e.name));
+      await tx('readwrite', st => st.clear());
+      let done = 0;
+      for (let i = 0; i < mine.length; i += 25) {
+        const batch = [];
+        for (const e of mine.slice(i, i + 25)) {
+          const path = e.name.slice(prefix.length), isJson = path.endsWith('.json');
+          const blob = await zipBlob(f, e, isJson ? 'application/json' : 'image/' + (path.split('.').pop() === 'jpg' ? 'jpeg' : path.split('.').pop()));
+          batch.push([path, isJson ? await blob.text() : blob]);
+        }
+        // index.json goes in last, so a pack that stops half-way is not taken for a whole one
+        await tx('readwrite', st => batch.forEach(([k, v]) => { if (k !== 'index.json') st.put(v, k); }));
+        done += batch.length;
+        if (progress) progress(done, mine.length);
+      }
+      const idxText = await (await zipBlob(f, idxE, 'application/json')).text();
+      JSON.parse(idxText);   // throws on a broken index
+      await tx('readwrite', st => st.put(idxText, 'index.json'));
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      await App.articles.reload();
+      return list.length;
+    },
+    async removePack() { await tx('readwrite', st => st.clear()); await App.articles.reload(); }
+  };
+  App.articles.ready();
+
+  // ---------- Today: the helper cards ----------
+  App.articles.todayHTML = () => '<section class="helpers" id="helpers">' + helpersInner() + '</section>';
+  function helpersInner() {
+    const r = reading(), t = App.today(), pod = r.podcasts[t];
+    let art;
+    if (!loaded) art = '<div class="card helper loading"><span class="spinner"></span></div>';
+    else if (!list.length) art = '<div class="card helper"><p class="eyebrow">Article of the day</p><h3>Add your article pack</h3><p class="small muted">Read one magazine article a day and tap any word for its Uzbek meaning.</p><a class="btn ghost small" href="#/settings">Add it in Settings</a></div>';
+    else {
+      const a = byId(App.articles.todayId()), done = a && r.read[a.id];
+      art = a ? '<a class="card helper art-today' + (done ? ' is-done' : '') + '" href="#/articles/' + a.id + '"><img class="art-cover" data-cover="' + a.id + '" alt="" width="76" height="' + Math.round(76 * (a.ratio || 1.4)) + '">' +
+        '<div><p class="eyebrow">Article of the day · ' + (a.topic ? esc(a.topic) + ' · ' : '') + minutes(a) + ' min</p><h3>' + esc(a.title) + '</h3>' +
+        (done ? '<p class="done-line">✓ Read</p>' : '<p class="small muted">Select or double-tap any word to see it in Uzbek.</p>') + '</div></a>' : '';
+    }
+    const podcast = '<div class="card helper pod' + (pod ? ' is-done' : '') + '"><p class="eyebrow">Podcast</p>' +
+      (pod ? '<h3>✓ Listened today</h3><input id="podTitle" class="small-input" placeholder="What was it? (optional)" value="' + esc(pod.title || '') + '" aria-label="Podcast title"><button class="link small muted" id="podUndo">Not today after all</button>'
+        : '<h3>One episode in English</h3><p class="small muted">Pick one you enjoy and take notes in your notebook.</p><button class="btn ghost small" id="podDone">I listened today</button>') + '</div>';
+    return '<div class="row between"><h2>Helpers <small class="muted">optional</small></h2><a class="link" href="#/articles">All articles →</a></div><div class="helper-grid">' + art + podcast + '</div>';
+  }
+  App.articles.wireToday = el => {
+    const box = App.$('#helpers', el);
+    if (!box) return;
+    const wire = () => {
+      App.$$('img[data-cover]', box).forEach(img => file(img.dataset.cover + '/cover.webp', 'image/webp').then(u => { if (u) img.src = u; }));
+      const r = reading(), t = App.today();
+      const d = App.$('#podDone', box), u = App.$('#podUndo', box), ti = App.$('#podTitle', box);
+      if (d) d.onclick = () => { r.podcasts[t] = { at: Date.now(), title: '' }; App.save(); redraw(); };
+      if (u) u.onclick = () => { delete r.podcasts[t]; App.save(); redraw(); };
+      if (ti) ti.onchange = () => { r.podcasts[t].title = ti.value.trim(); App.save(); };
+    };
+    const redraw = () => { box.innerHTML = helpersInner(); wire(); };
+    wire();
+    App.articles.ready().then(() => { if (document.body.contains(box)) redraw(); });
+  };
+
+  // ---------- the pages ----------
+  App.views.articles = function (el, params) {
+    if (params[0]) return reader(el, params[0]);
+    el.innerHTML = '<div class="page wide"><div class="loading card"><span class="spinner"></span></div></div>';
+    App.articles.ready().then(() => { if (App.currentHash.startsWith('#/articles') && !params[0]) library(el); });
+  };
+
+  function library(el) {
+    const r = reading(), todayId = App.articles.todayId();
+    const month = App.today().slice(0, 7), pods = Object.keys(r.podcasts).filter(k => k.startsWith(month)).length;
+    if (!list.length) {
+      el.innerHTML = '<div class="page narrow"><h1>Articles</h1><section class="card"><h2>No articles yet</h2>' +
+        '<p>Add your article pack and one article will be waiting for you every day. Select any word in it to see the Uzbek.</p>' + packControls() + '</section></div>';
+      wirePack(el);
+      return;
+    }
+    const sorted = list.slice().sort((a, b) => (a.id === todayId ? -1 : b.id === todayId ? 1 : 0) || ((r.read[a.id] ? 1 : 0) - (r.read[b.id] ? 1 : 0)) || a.n - b.n);
+    el.innerHTML = '<div class="page wide articles"><header class="page-head"><div><h1>Articles</h1><p class="muted">' + App.articles.readCount() + ' of ' + list.length + ' read' +
+      (pods ? ' · ' + pods + ' podcast' + (pods === 1 ? '' : 's') + ' this month' : '') + '. One a day is plenty — read for pleasure, look up only the words you need.</p></div></header>' +
+      '<ul class="art-grid">' + sorted.map(a => '<li><a class="art-card' + (r.read[a.id] ? ' was-read' : '') + '" href="#/articles/' + a.id + '">' +
+        '<span class="art-thumb" style="aspect-ratio:1/' + (a.ratio || 1.4) + '"><img loading="lazy" data-cover="' + a.id + '" alt=""></span>' +
+        '<span class="art-meta">' + (a.id === todayId ? '<b class="tag">Today</b>' : '') + (r.read[a.id] ? '<b class="tag done">✓ Read</b>' : '') +
+        '<span class="art-title">' + esc(a.title) + '</span><span class="small muted">' + (a.topic ? esc(a.topic) + ' · ' : '') + minutes(a) + ' min · ' + a.pages + ' page' + (a.pages === 1 ? '' : 's') + '</span></span></a></li>').join('') + '</ul></div>';
+    const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting) return;
+      io.unobserve(e.target);
+      file(e.target.dataset.cover + '/cover.webp', 'image/webp').then(u => { if (u) e.target.src = u; });
+    }), { rootMargin: '600px' }) : null;
+    App.$$('img[data-cover]', el).forEach(img => io ? io.observe(img) : file(img.dataset.cover + '/cover.webp').then(u => { img.src = u; }));
+    App.onLeave(() => io && io.disconnect());
+  }
+
+  // the text over the page image: each word placed on the word underneath and stretched to its width, so a selection
+  // lights up exactly the printed word (sizes in cqw = % of the page width, so zooming needs no new layout).
+  // The space after a word has no width: it is there for copying, without spilling over the next word.
+  let ctx = null;
+  function wordSpan(x, w, y, h, ratio, t) {
+    const ref = 1000, fs = h * ratio * ref * 0.9;
+    ctx.font = fs + 'px sans-serif';
+    const nat = ctx.measureText(t).width, sx = nat > 0 ? (w * ref) / nat : 1;
+    return '<span style="left:' + (x * 100).toFixed(3) + '%;top:' + (y * 100).toFixed(3) + '%;font-size:' + (h * ratio * 90).toFixed(3) + 'cqw;line-height:' + (h * ratio * 100).toFixed(3) + 'cqw;transform:scaleX(' + sx.toFixed(4) + ')">' + esc(t) + '<i> </i></span>';
+  }
+  function lineSpan(l, ratio) {
+    const [x, y, w, h, t, , boxes] = l;
+    if (!t || h <= 0) return '';
+    ctx = ctx || document.createElement('canvas').getContext('2d');
+    const words = t.split(' ');
+    if (!boxes || boxes.length !== words.length) return wordSpan(x, w, y, h, ratio, t);
+    return words.map((wd, i) => wordSpan(boxes[i][0], boxes[i][1], y, h, ratio, wd)).join('');
+  }
+  // the same text as paragraphs, for the Easy read view
+  function paragraphs(data) {
+    const out = [];
+    data.pages.forEach(pg => {
+      const hs = pg.lines.map(l => l[3]).filter(h => h > 0).sort((a, b) => a - b), med = hs[Math.floor(hs.length / 2)] || 0.01;
+      let cur = null;
+      pg.lines.forEach(l => {
+        const t = String(l[4] || '').trim();
+        if (!t || /@articles\d+/i.test(t) || /^[\d\s|•·.,–-]+$/.test(t)) return;
+        const big = l[3] > med * 1.7;
+        if (!cur || cur.block !== l[5] || cur.big !== big) { cur = { block: l[5], big, text: '' }; out.push(cur); }
+        cur.text = cur.text ? (/[A-Za-z]-$/.test(cur.text) && /^[a-z]/.test(t) ? cur.text.slice(0, -1) + t : cur.text + ' ' + t) : t;
+      });
+    });
+    return out.filter(p => p.text.length > 2 && /[A-Za-z]{2}/.test(p.text))
+      .map(p => p.big ? '<h2>' + esc(p.text) + '</h2>' : '<p>' + esc(p.text) + '</p>').join('');
+  }
+
+  function reader(el, id) {
+    el.innerHTML = '<div class="page wide"><div class="loading card"><span class="spinner"></span> Opening the article…</div></div>';
+    App.articles.ready().then(async () => {
+      const a = byId(id);
+      if (!a) { el.innerHTML = '<div class="page narrow"><h1>Article not found</h1><p class="muted">It may not be in the pack on this device.</p><a class="btn" href="#/articles">All articles</a></div>'; return; }
+      let data;
+      try { data = await json(id + '/text.json'); } catch (e) { el.innerHTML = '<div class="page narrow"><h1>Could not open it</h1><p class="muted">' + esc(e.message) + '</p><a class="btn" href="#/articles">All articles</a></div>'; return; }
+      if (App.currentHash !== '#/articles/' + id) return;
+      const r = reading(), set = App.state.settings;
+      let mode = set.articleMode || (window.innerWidth < 700 ? 'text' : 'mag'), zoom = 1;
+      el.innerHTML = '<div class="page reader">' +
+        '<header class="reader-bar"><a class="link" href="#/articles">← Articles</a>' +
+        '<div class="seg" role="group" aria-label="View"><button data-mode="mag">Magazine</button><button data-mode="text">Easy read</button></div>' +
+        '<div class="zoom" role="group" aria-label="Zoom"><button data-z="-1" aria-label="Smaller">−</button><button data-z="1" aria-label="Bigger">+</button></div></header>' +
+        '<p class="reader-info small muted">' + minutes(a) + ' min read · select or double-tap any word for its Uzbek meaning</p>' +
+        '<div class="mag-wrap"><div class="mag">' + data.pages.map((pg, i) => '<figure class="apage" data-i="' + i + '" style="aspect-ratio:' + pg.w + '/' + pg.h + '"><img alt="Page ' + (i + 1) + '" data-page="' + (i + 1) + '"><div class="tl"></div></figure>').join('') + '</div></div>' +
+        '<article class="easy" hidden><img class="easy-cover" alt="" data-page="1"><h1>' + esc(a.title) + '</h1>' + paragraphs(data) + '</article>' +
+        '<section class="card reader-end"><h2>Words you looked up</h2><div id="looked"></div>' +
+        '<div class="row wrap">' + (r.read[id] ? '<p class="done-line">✓ You read this on ' + esc(App.niceDate(new Date(r.read[id]).toISOString().slice(0, 10), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="unread">Mark as not read</button>'
+          : '<button class="btn" id="readDone">I\'ve read it ✓</button>') + '<a class="btn ghost" href="#/today">Back to Today</a></div></section></div>';
+      const mag = App.$('.mag', el), easy = App.$('.easy', el), wrap = App.$('.mag-wrap', el);
+      const pages = new Set();
+      const fill = fig => {
+        const i = Number(fig.dataset.i), pg = data.pages[i], img = App.$('img', fig);
+        if (!img.src) file(id + '/' + (i + 1) + '.webp', 'image/webp').then(u => { if (u) img.src = u; });
+        if (!pages.has(i)) { pages.add(i); App.$('.tl', fig).innerHTML = pg.lines.map(l => lineSpan(l, pg.h / pg.w)).join(''); }
+      };
+      const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) fill(e.target); }), { rootMargin: '1200px 0px' }) : null;
+      App.$$('.apage', el).forEach(f => io ? io.observe(f) : fill(f));
+      App.$$('img.easy-cover', el).forEach(img => file(id + '/1.webp', 'image/webp').then(u => { if (u) img.src = u; }));
+      const show = () => {
+        wrap.hidden = mode !== 'mag'; easy.hidden = mode !== 'text';
+        App.$$('[data-mode]', el).forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+        App.$('.zoom', el).hidden = mode !== 'mag';
+        mag.style.setProperty('--zoom', zoom);
+      };
+      App.$$('[data-mode]', el).forEach(b => b.onclick = () => { mode = b.dataset.mode; set.articleMode = mode; App.save(true); show(); });
+      App.$$('[data-z]', el).forEach(b => b.onclick = () => { zoom = Math.min(2.5, Math.max(1, Math.round((zoom + Number(b.dataset.z) * 0.5) * 2) / 2)); show(); });
+      show();
+
+      // the words you look up here are kept with the article
+      const words = r.words[id] = r.words[id] || [];
+      const drawWords = () => {
+        App.$('#looked', el).innerHTML = words.length ? '<ul class="looked">' + words.map(w => '<li><b>' + esc(w.text) + '</b><span lang="uz">' + esc(w.uz) + '</span></li>').join('') + '</ul>' +
+          '<button class="link small" id="saveAll">Save them all to my phrase bank</button>' : '<p class="small muted">None yet. Select a word you don\'t know and its Uzbek meaning appears — it is listed here too.</p>';
+        const sa = App.$('#saveAll', el);
+        if (sa) sa.onclick = () => {
+          let n = 0;
+          words.forEach(w => { if (!App.state.phrases.some(p => App.norm(p.text) === App.norm(w.text))) { App.state.phrases.push({ text: w.text, uz: w.uz, added: Date.now() }); n++; } });
+          App.save(); App.toast(n ? n + ' saved to your phrase bank' : 'They are all in your phrase bank already');
+        };
+      };
+      drawWords();
+      const stop = App.uz.listen((text, v) => {
+        if (App.currentHash !== '#/articles/' + id || words.some(w => App.norm(w.text) === App.norm(text))) return;
+        words.push({ text, uz: v.uz, at: Date.now() });
+        if (words.length > 80) words.shift();
+        App.save(); drawWords();
+      });
+      App.onLeave(() => { stop(); if (io) io.disconnect(); });
+      const rd = App.$('#readDone', el), un = App.$('#unread', el);
+      if (rd) rd.onclick = () => { r.read[id] = Date.now(); App.save(); App.toast('Well done — see you tomorrow with a new one'); App.render(); };
+      if (un) un.onclick = () => { delete r.read[id]; App.save(); App.render(); };
+    });
+  }
+
+  // ---------- Settings: the article pack ----------
+  function packControls() {
+    return '<label class="btn small">Choose the article pack (.zip)<input type="file" id="packFile" accept=".zip,application/zip" hidden></label><p class="small muted" id="packState"></p>';
+  }
+  function wirePack(el) {
+    const inp = App.$('#packFile', el), st = App.$('#packState', el);
+    if (inp) inp.onchange = async () => {
+      const f = inp.files[0];
+      if (!f) return;
+      st.textContent = 'Opening ' + f.name + '…';
+      try {
+        const n = await App.articles.importPack(f, (d, t) => { st.textContent = 'Saving on this device… ' + Math.round(d / t * 100) + '%'; });
+        App.toast(n + ' articles added');
+        App.render();
+      } catch (e) { st.innerHTML = '<span class="warnc">' + esc(e.message) + '</span>'; }
+    };
+    const rm = App.$('#packRemove', el);
+    if (rm) rm.onclick = async () => { if (confirm('Remove the articles from this device? What you read stays in your progress.')) { await App.articles.removePack(); App.render(); } };
+  }
+  App.articles.settingsHTML = () => '<section class="card" id="artCard"><h2>Articles</h2>' + (
+    source === 'device' ? '<p class="small">' + list.length + ' articles are saved on this device.</p><div class="row wrap"><button class="link small danger" id="packRemove">Remove them from this device</button></div>' + '<p class="small muted">To replace them, choose a new pack: </p>' + packControls()
+      : source === 'site' ? '<p class="small">' + list.length + ' articles come with the site.</p>'
+      : '<p class="small muted">Add the article pack (a .zip file) to get one article a day. It is kept on this device only — add it on each phone or computer you use.</p>' + packControls()) + '</section>';
+  App.articles.wireSettings = el => {
+    App.articles.ready().then(() => {
+      const card = App.$('#artCard', el);
+      if (!card) return;
+      card.outerHTML = App.articles.settingsHTML();
+      wirePack(el);
+    });
+  };
+})();

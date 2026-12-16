@@ -62,11 +62,13 @@
       (day.rest ? '' : '<div class="tasks">' + cards + '</div>') +
       (pending ? '<a class="card notice" href="#/attempt/' + pending.id + '"><b>Finish the analysis</b> of “' + esc((App.getTest(pending.testId) || {}).title || '') + '” — keyword table, synonyms and the quiz are waiting. →</a>' : '') +
       (due.length ? '<section class="card warm"><div><h2>Word warm-up</h2><p class="muted">' + Math.min(10, due.length) + ' synonym' + (due.length === 1 ? '' : 's') + ' to review · about 2 minutes</p></div><a class="btn" href="#/words">Review</a></section>' : '') +
+      (App.articles ? App.articles.todayHTML() : '') +
       (App.install ? App.install.hintHTML() : '') +
       '<section class="card"><div class="row between"><h2>This week</h2><a class="link" href="#/progress">All progress →</a></div><ul class="week">' + week + '</ul></section>' +
       (!day.rest && !done && !Object.keys(day.done).length ? (App.plan.canRest() ? '<p class="center"><button class="link" id="rest">Not today? Take a rest day</button> <span class="muted small">(one a week, keeps your streak)</span></p>' : '') : '') +
       '</div>';
 
+    if (App.articles) App.articles.wireToday(el);
     const on = (id, fn) => { const b = App.$('#' + id, el); if (b) b.onclick = fn; };
     on('obSave', () => { s.settings.examDate = App.$('#obDate', el).value; s.settings.targetBand = Number(App.$('#obBand', el).value); s.settings.onboarded = true; App.save(); App.render(); });
     on('obSkip', () => { s.settings.onboarded = true; App.save(); App.render(); });

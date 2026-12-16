@@ -78,6 +78,9 @@
   };
 
   // ---------- select or double-tap any word: a popup with its Uzbek translation ----------
+  // pages can listen to the words you look up (the article reader lists them)
+  const listeners = new Set();
+  App.uz.listen = fn => { listeners.add(fn); return () => listeners.delete(fn); };
   let pop = null, shownFor = '', timer = null, down = false, lastTap = null;
   const elOf = n => n && (n.nodeType === 1 ? n : n.parentElement);
   const blocked = n => {
@@ -118,6 +121,7 @@
   function draw(s, msg) {
     if (!pop) return;
     const v = App.uz.get(s.text);
+    if (v && !s.told) { s.told = true; listeners.forEach(fn => { try { fn(s.text, v); } catch (e) { console.error(e); } }); }
     pop.innerHTML = '<div class="uz-head"><b>' + esc(s.text) + '</b>' + (v && v.pos ? ' <i>' + esc(v.pos) + '</i>' : '') +
       '<button class="uz-x" aria-label="Close">×</button></div>' +
       (v ? '<p class="uz-word" lang="uz">' + esc(v.uz) + '</p>' + (v.en ? '<p class="uz-en">' + esc(v.en) + '</p>' : '') +

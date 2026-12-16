@@ -37,6 +37,7 @@ Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `ma
 | **Reading / Listening** | exam-style screen with a timer (Listening: the recording, or the computer reads the transcript) → **analysis in 4 steps**: your mistakes with the answer sentence highlighted in the passage/transcript (tag *why* you missed each one; retype missed gap answers) → **keyword table** you fill in → **synonym table** (short pairs of 1–3 words, with Uzbek under each) → **synonym quiz**. Synonyms go to your word bank and come back after 1, 2, 4, 7, 15 and 30 days |
 | **Writing** | timer, word counter, chart drawn for Task 1 → **AI check** (band for each of the 4 criteria, mistakes with corrections, better words, 3 tips, your essay one band higher) + self-check list + model answer + useful phrases |
 | **Speaking** | Part 1/3 questions or a Part 2 cue card with 1 minute to prepare → each answer recorded (kept on the device) and written down by the browser → playback, words per minute, filler words → **AI feedback** on fluency, vocabulary and grammar + sample answer |
+| **Articles** (helper) | one magazine article a day on Today, picked at random from those you have not read; shown as its own pages (the original look) with an invisible text layer, so you can select or double-tap any word for its Uzbek meaning; an *Easy read* view with plain paragraphs for phones; the words you looked up are listed at the end; *I've read it* marks it. A **podcast** tick sits next to it |
 | **Progress** | estimated band per skill and overall, band trends, accuracy by question type (your weakest type), why you lose marks, this week vs last week, **mistake notebook**, word bank, phrase bank, writing history, speaking archive |
 | **Constructor** | build your own tests for all four skills; mark the answer sentences by selecting them in the preview, or press **Fill with AI** to find them and the synonyms; export/import as a file |
 | **Settings** | exam date and target band, the AI checker's address, **sync between phone and laptop**, Uzbek translations on/off, installing the app, backup/restore |
@@ -50,6 +51,15 @@ for sync). The site expects it at the address in `js/config.js`; change it there
 Check it at `https://<worker address>/status`.
 
 Without the worker the site still works: Writing shows the self-check list, Speaking shows the stats and the sample.
+
+## Articles
+
+`articles/index.json` lists them (`id`, `title`, `topic`, `pages`, `words`, `ratio`); each article has a folder with
+`1.webp`, `2.webp`… (the pages), `cover.webp` and `text.json` (for every page, the lines of text with their position on
+the page and the position of each word: `[x, y, w, h, text, block, [[x, w]…]]`, all as fractions of the page).
+The articles are not in this repository: add the article pack (a .zip with an `ielts-articles/` folder in that shape) in
+Settings → *Articles*, once on each device. It is kept in the browser's storage (IndexedDB), not synced. If an
+`articles/` folder is ever published with the site, devices without a pack use it.
 
 ## Tests
 
