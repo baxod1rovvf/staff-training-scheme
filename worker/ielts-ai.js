@@ -24,7 +24,7 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-16a';
+const VERSION = '2026-12-16b';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const PER_MODEL_SECONDS = 25, TOTAL_SECONDS = 50;                 // the site waits 70 s
 const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, save: 40, load: 40 };   // per visitor (IP) per minute
@@ -60,16 +60,19 @@ function overall(bands) {
   return rest >= 0.75 ? whole + 1 : rest >= 0.25 ? whole + 0.5 : whole;
 }
 
-// Asks Gemini: the first model that answers wins (404 = no such model → the next one).
+// Asks Gemini: the first model that answers wins. A model that doesn't exist here (404), is busy (500/503/504) or has used
+// up its free limit for today (429) gives way to the next one; each model has its own limit. Only a refused key stops.
+const NEXT_MODEL = [404, 429, 500, 502, 503, 504];
 async function askGemini(env, system, prompt, config) {
-  const models = [env.GEMINI_MODEL, DEFAULT_MODEL, 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.0-flash']
+  const models = [env.GEMINI_MODEL, DEFAULT_MODEL, 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-2.0-flash']
     .filter((m, i, a) => m && a.indexOf(m) === i);
   const started = Date.now();
-  let res = null, why = '';
+  let last = null;   // { status, why } of the last model that didn't answer
   for (const model of models) {
     const left = TOTAL_SECONDS * 1000 - (Date.now() - started);
-    if (left < 3000) { why = why || 'Google took too long'; res = null; break; }
+    if (left < 3000) break;
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), Math.min(PER_MODEL_SECONDS * 1000, left));
+    let res;
     try {
       res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
         method: 'POST', signal: ctrl.signal,
@@ -77,20 +80,22 @@ async function askGemini(env, system, prompt, config) {
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: config })
       });
-    } catch (e) { clearTimeout(timer); res = null; why = model + ' took too long'; continue; }
+    } catch (e) { clearTimeout(timer); last = { status: 504, why: model + ' took too long' }; continue; }
     clearTimeout(timer);
-    if (res.ok) break;
+    if (res.ok) {
+      const data = await res.json();
+      const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
+      return { ok: true, model, text: parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim() };
+    }
+    let why = '';
     try { why = ((await res.json()).error || {}).message || ''; } catch (e) { why = ''; }
-    if (res.status !== 404) break;
+    last = { status: res.status, why };
+    if (!NEXT_MODEL.includes(res.status)) break;
   }
-  if (!res) return { ok: false, status: 504, error: 'Google took too long (' + why + ')' };
-  if (!res.ok) {
-    const plain = res.status === 400 || res.status === 403 ? 'Google refused the key' : res.status === 429 ? "today's free limit is used up" : 'Google is busy';
-    return { ok: false, status: 502, error: plain + ' (' + res.status + (why ? ': ' + why.slice(0, 160) : '') + ')' };
-  }
-  const data = await res.json();
-  const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
-  return { ok: true, text: parts.filter(p => typeof p.text === 'string' && !p.thought).map(p => p.text).join('').trim() };
+  if (!last) return { ok: false, status: 504, error: 'Google took too long' };
+  const plain = last.status === 400 || last.status === 401 || last.status === 403 ? 'Google refused the key'
+    : last.status === 429 ? "today's free limit is used up — try again tomorrow" : last.status === 504 ? 'Google took too long' : 'Google is busy — try again in a minute';
+  return { ok: false, status: 502, error: plain + ' (' + last.status + (last.why ? ': ' + last.why.slice(0, 160) : '') + ')' };
 }
 async function askJson(env, system, prompt) {
   const r = await askGemini(env, system, prompt, { maxOutputTokens: 8000, temperature: 0.2, responseMimeType: 'application/json' });
