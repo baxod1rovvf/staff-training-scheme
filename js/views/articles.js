@@ -227,6 +227,13 @@
     return words.map((wd, i) => wordSpan(boxes[i][0], boxes[i][1], y, h, ratio, wd)).join('');
   }
   // the same text as paragraphs, for the Easy read view
+  // lines Easy read leaves out: letter-spaced labels the scanner split up ("P R E V E N T IO N") and photo credits
+  function noise(t) {
+    const w = t.split(' ');
+    if (w.length >= 4 && !/[a-z]/.test(t) && w.filter(x => x.length === 1 && !/[AI&•·–-]/.test(x)).length / w.length >= 0.5) return true;
+    return w.length <= 6 && (/^©|^(photo(graph)?s?|photography|illustrations?|images|words)\s*:|^(photo(graph)?s?|photography|illustrations?|words) by |getty|shutterstock|alamy|istock/i.test(t) ||
+      /^(WORDS|Words|PHOTOS?|IMAGES) [A-Z][a-z]+ [A-Z]/.test(t));
+  }
   function paragraphs(data) {
     const out = [];
     data.pages.forEach(pg => {
@@ -234,7 +241,7 @@
       let cur = null;
       pg.lines.forEach(l => {
         const t = String(l[4] || '').trim();
-        if (!t || /@articles\d+/i.test(t) || /^[\d\s|•·.,–-]+$/.test(t)) return;
+        if (!t || /@articles\d+/i.test(t) || /^[\d\s|•·.,–-]+$/.test(t) || noise(t)) return;
         const big = l[3] > med * 1.7;
         if (!cur || cur.block !== l[5] || cur.big !== big) { cur = { block: l[5], big, text: '' }; out.push(cur); }
         cur.text = cur.text ? (/[A-Za-z]-$/.test(cur.text) && /^[a-z]/.test(t) ? cur.text.slice(0, -1) + t : cur.text + ' ' + t) : t;
