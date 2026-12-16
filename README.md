@@ -14,6 +14,13 @@ The full Speaking test runs like the exam: about 10 Part 1 questions (up to 4 pe
 notepad + 1 minute, then a red 10-second countdown after which the recording starts by itself, up to 2 minutes), and
 Part 3 questions on the same subject. The AI gives feedback after every answer, then one estimated band.
 
+Submitted something by mistake? Every analysis page (and a done task on Today) has **Mark as not done**: Reading,
+Listening and Writing open again with your answers and time kept; a speaking try is removed. The day's task is unticked.
+
+**Install it as an app** (the green "I" icon): Settings → *App on your phone or computer* has the Install button
+(Chrome, Edge, Android) or the steps (iPhone: Share → Add to Home Screen; Safari on a Mac: File → Add to Dock).
+`sw.js` lets it open offline; it always fetches the newest version first when online.
+
 Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `main` branch
 (Settings → Pages → Deploy from a branch → `main`, `/ (root)`).
 

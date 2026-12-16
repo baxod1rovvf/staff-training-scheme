@@ -246,6 +246,18 @@
   };
 
   // ---------- small timer helper ----------
+  // "Submitted by mistake? Mark as not done" — the same on every analysis page and on Today
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-undo]');
+    if (!b) return;
+    const a = App.state.attempts[b.dataset.undo];
+    if (!a || !a.finishedAt) return;
+    if (!confirm(App.undoText(a))) return;
+    const next = App.undoAttempt(a);
+    App.toast(a.skill === 'speaking' ? 'Marked as not done' : 'Marked as not done — carry on where you stopped');
+    App.go(next);
+  });
+
   App.countdown = (seconds, onTick, onEnd) => {
     const end = Date.now() + seconds * 1000;
     const id = setInterval(() => { const left = (end - Date.now()) / 1000; onTick(Math.max(0, left)); if (left <= 0) { clearInterval(id); onEnd && onEnd(); } }, 250);

@@ -62,7 +62,7 @@
     const render = () => {
       const step = r.step || 0;
       el.innerHTML = '<div class="page wide review">' +
-        '<header class="page-head"><div><p class="eyebrow">' + App.skillName[test.skill] + ' · analysis</p><h1>' + esc(test.title) + '</h1></div>' +
+        '<header class="page-head"><div><p class="eyebrow">' + App.skillName[test.skill] + ' · analysis</p><h1>' + esc(test.title) + '</h1><p class="undo-line">' + App.undoButton(a) + '</p></div>' +
         '<div class="scorebox"><span class="big">' + a.score + '<small>/' + a.total + '</small></span><span>band ' + App.bandText(a.band) + '<br><small>' + App.fmtTime(a.elapsed || 0) + (a.overTime ? ' · over time' : '') + (isL && a.plays > 1 ? ' · heard ' + a.plays + '×' : '') + '</small></span></div></header>' +
         App.stepper(STEPS, r.done ? 4 : step) + '<div id="stepBody"></div></div>';
       App.$$('.stepper li', el).forEach((li, i) => { if (r.done || i <= (r.maxStep || 0)) { li.classList.add('clickable'); li.onclick = () => go(i); } });

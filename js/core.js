@@ -198,6 +198,34 @@
   App.attemptsBySkill = skill => Object.values(App.state.attempts)
     .filter(a => a.skill === skill && a.finishedAt).sort((a, b) => a.finishedAt - b.finishedAt);
 
+  // "Submitted by mistake": the day's task is unticked, and
+  //  - Reading, Listening, Writing open again where you stopped (answers or text and time kept, the result removed);
+  //  - a speaking try is removed with its recordings (a recording can't be continued).
+  // Returns the page to go to next.
+  App.undoAttempt = a => {
+    Object.values(App.state.days).forEach(d => Object.keys(d.done || {}).forEach(k => {
+      if (d.done[k] === a.id) { delete d.done[k]; delete d.finishedAt; }
+    }));
+    if (a.skill === 'speaking') {
+      (a.answers || []).forEach(x => { if (x.clip) App.clips.del(x.clip).catch(() => {}); });
+      delete App.state.attempts[a.id];
+      App.save();
+      return '#/today';
+    }
+    const key = App.partsKey(a.parts);
+    Object.values(App.state.attempts).forEach(x => {      // only one open try per test
+      if (x.id !== a.id && x.testId === a.testId && !x.finishedAt && App.partsKey(x.parts) === key) delete App.state.attempts[x.id];
+    });
+    ['finishedAt', 'score', 'total', 'results', 'band', 'overTime', 'review', 'ai', 'aiError', 'words', 'selfCheck'].forEach(k => delete a[k]);
+    App.save();
+    return '#/test/' + encodeURIComponent(a.testId) + (key ? '/' + key : '');
+  };
+  App.undoText = a => a.skill === 'speaking'
+    ? 'Mark this speaking test as not done?\n\nThis try is removed, with its recordings and feedback, and the day\'s task is unticked.'
+    : 'Mark this ' + (App.skillName[a.skill] || 'test').toLowerCase() + ' test as not done?\n\nIt opens again with your ' + (a.skill === 'writing' ? 'text' : 'answers') +
+      ' and time kept, so you can finish it. This result is removed and the day\'s task is unticked.';
+  App.undoButton = (a, short) => '<button class="link small muted undo" data-undo="' + a.id + '">' + (short ? 'Mark as not done' : 'Submitted by mistake? Mark as not done') + '</button>';
+
   // ---------- page switcher ----------
   let leaveFns = [];
   App.onLeave = fn => leaveFns.push(fn);

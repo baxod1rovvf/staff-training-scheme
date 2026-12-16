@@ -41,7 +41,7 @@
       return '<article class="task' + (att ? ' is-done' : '') + '">' + App.skillIcon(t.skill) +
         '<div class="task-body"><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(test, t.parts) + (t.redo ? ' · redo' : '') + '</p><h3>' + esc(test.title) + '</h3>' +
         (test.source && t.skill !== 'speaking' ? '<p class="small muted">' + esc(test.source) + '</p>' : '') +
-        (att ? '<p class="done-line">✓ ' + esc(resultLine(att)) + '</p>' : '') + '</div>' +
+        (att ? '<p class="done-line">✓ ' + esc(resultLine(att)) + '</p><p class="undo-line">' + App.undoButton(att, true) + '</p>' : '') + '</div>' +
         '<a class="btn' + (att ? ' ghost' : '') + '" href="' + open + '">' + (att ? 'See analysis' : draft ? 'Continue' : 'Start') + '</a></article>';
     }).join('');
 
@@ -62,6 +62,7 @@
       (day.rest ? '' : '<div class="tasks">' + cards + '</div>') +
       (pending ? '<a class="card notice" href="#/attempt/' + pending.id + '"><b>Finish the analysis</b> of “' + esc((App.getTest(pending.testId) || {}).title || '') + '” — keyword table, synonyms and the quiz are waiting. →</a>' : '') +
       (due.length ? '<section class="card warm"><div><h2>Word warm-up</h2><p class="muted">' + Math.min(10, due.length) + ' synonym' + (due.length === 1 ? '' : 's') + ' to review · about 2 minutes</p></div><a class="btn" href="#/words">Review</a></section>' : '') +
+      (App.install ? App.install.hintHTML() : '') +
       '<section class="card"><div class="row between"><h2>This week</h2><a class="link" href="#/progress">All progress →</a></div><ul class="week">' + week + '</ul></section>' +
       (!day.rest && !done && !Object.keys(day.done).length ? (App.plan.canRest() ? '<p class="center"><button class="link" id="rest">Not today? Take a rest day</button> <span class="muted small">(one a week, keeps your streak)</span></p>' : '') : '') +
       '</div>';

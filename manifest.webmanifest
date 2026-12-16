@@ -1,9 +1,22 @@
 {
+  "id": "./",
   "name": "IELTS Daily",
-  "short_name": "IELTS",
+  "short_name": "IELTS Daily",
+  "description": "A calm daily IELTS plan: two tasks a day, analysis of every mistake, synonyms and progress.",
   "start_url": "./#/today",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#f6f4ef",
   "theme_color": "#f6f4ef",
-  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Today", "url": "./#/today", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Tests", "url": "./#/library", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Progress", "url": "./#/progress", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
 }

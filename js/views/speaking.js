@@ -141,7 +141,7 @@
       else if (state === 'busy') aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is reading your answers…</div>';
       else aiBox = '<div class="card"><h3>AI feedback</h3><p class="muted">' + (a.aiError ? esc(a.aiError) : !App.ai.url() ? 'The AI checker is not set up yet — see Settings.' : totalWords < 15 ? 'Not enough words were written down. Fix or type the transcripts below, then check.' : 'Not checked yet.') + '</p>' +
         (App.ai.url() ? '<button class="btn" id="check">Check with AI</button>' : '') + '<p class="small muted">The AI reads the transcript, so it judges fluency, vocabulary and grammar — not pronunciation. Listen to yourself for that.</p></div>';
-      el.innerHTML = '<div class="page wide sresult"><header class="page-head"><div><p class="eyebrow">Speaking Part ' + test.part + ' · analysis</p><h1>' + esc(test.title) + '</h1><p class="muted">' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</p></div></header>' +
+      el.innerHTML = '<div class="page wide sresult"><header class="page-head"><div><p class="eyebrow">Speaking Part ' + test.part + ' · analysis</p><h1>' + esc(test.title) + '</h1><p class="muted">' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div></header>' +
         '<div class="cols"><div>' + aiBox + '</div><div>' +
         a.answers.map((x, i) => {
           const st = App.speechStats(x.transcript, x.seconds);
@@ -451,7 +451,7 @@
           '<label class="field small">Transcript (fix anything the browser misheard)<textarea rows="3" data-t="' + i + '">' + esc(x.transcript) + '</textarea></label>' +
           answerFeedback(x) + (!x.checking && (x.fbError || x.edited) && App.ai.url() ? '<button class="btn small ghost" data-recheck="' + i + '">Check this answer again</button>' : '') + '</details></section>';
       };
-      el.innerHTML = '<div class="page wide sresult"><header class="page-head"><div><p class="eyebrow">Speaking · full test · analysis</p><h1>' + esc(a.plan.card ? a.plan.card.title : test.title) + '</h1><p class="muted">' + new Date(a.finishedAt).toLocaleDateString('en-GB') + ' · ' + a.answers.length + ' answers' + (pending ? ' · ' + pending + ' still being checked' : '') + '</p></div></header>' +
+      el.innerHTML = '<div class="page wide sresult"><header class="page-head"><div><p class="eyebrow">Speaking · full test · analysis</p><h1>' + esc(a.plan.card ? a.plan.card.title : test.title) + '</h1><p class="muted">' + new Date(a.finishedAt).toLocaleDateString('en-GB') + ' · ' + a.answers.length + ' answers' + (pending ? ' · ' + pending + ' still being checked' : '') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div></header>' +
         '<div class="cols"><div>' + head + '</div><div>' +
         [1, 2, 3].map(p => {
           const xs = a.answers.filter(x => x.part === p);
