@@ -6,7 +6,7 @@
     async call(body, seconds) {
       const url = App.ai.url();
       if (!url) throw new Error('The AI checker is not set up — add its address in Settings');
-      const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), (seconds || 70) * 1000);
+      const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), (seconds || 120) * 1000);
       let res;
       try {
         res = await fetch(url + '/', { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

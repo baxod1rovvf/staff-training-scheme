@@ -243,7 +243,7 @@
       if (ai) ai.onclick = async () => {
         const qs = App.questionsOf(d).filter(q => q.text && String(q.answer).trim());
         if (!d.paragraphs.length || !qs.length) { App.toast('Add the passage and questions with answers first'); return; }
-        ai.disabled = true; ai.textContent = 'The AI is reading… (up to a minute)';
+        ai.disabled = true; ai.textContent = 'The AI is reading… (usually under a minute)';
         try {
           const r = await App.ai.call({ job: 'analyse', paragraphs: d.paragraphs.map(p => p.text), questions: qs.map(q => ({ n: q.n, text: q.text, answer: String(q.answer).split('|')[0] })) });
           let ev = 0;

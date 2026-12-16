@@ -24,9 +24,9 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-16c';
+const VERSION = '2026-12-16d';
 const DEFAULT_MODEL = 'gemini-flash-latest';
-const PER_MODEL_SECONDS = 25, TOTAL_SECONDS = 50;                 // the site waits 70 s
+const PER_MODEL_SECONDS = 55, TOTAL_SECONDS = 100;                // the site waits 120 s (Cloudflare doesn't count waiting time)
 const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, save: 40, load: 40 };   // per visitor (IP) per minute
 const MAX_SYNC_BYTES = 4 * 1024 * 1024;
 const seen = new Map();
@@ -99,6 +99,8 @@ async function askGemini(env, system, prompt, config) {
   const started = Date.now();
   let last = null;   // { status, why } of the last model that didn't answer
   for (const model of models) {
+   // a little thinking: enough for marking, much faster. A model that doesn't take the setting is asked again without it.
+   for (const think of [thinking(model), null]) {
     const left = TOTAL_SECONDS * 1000 - (Date.now() - started);
     if (left < 3000) break;
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), Math.min(PER_MODEL_SECONDS * 1000, left));
@@ -108,9 +110,9 @@ async function askGemini(env, system, prompt, config) {
         method: 'POST', signal: ctrl.signal,
         headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: config })
+          contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: think ? Object.assign({ thinkingConfig: think }, config) : config })
       });
-    } catch (e) { clearTimeout(timer); last = { status: 504, why: model + ' took too long' }; continue; }
+    } catch (e) { clearTimeout(timer); last = { status: 504, why: model + ' took too long' }; break; }
     clearTimeout(timer);
     if (res.ok) {
       const data = await res.json();
@@ -120,13 +122,21 @@ async function askGemini(env, system, prompt, config) {
     let why = '';
     try { why = ((await res.json()).error || {}).message || ''; } catch (e) { why = ''; }
     last = { status: res.status, why };
-    if (!NEXT_MODEL.includes(res.status)) break;
+    if (think && res.status === 400 && /think/i.test(why)) continue;   // the setting was refused → same model, without it
+    if (!NEXT_MODEL.includes(res.status)) return failure(last);
+    break;
+   }
   }
+  return failure(last);
+}
+function failure(last) {
   if (!last) return { ok: false, status: 504, error: 'Google took too long' };
   const plain = last.status === 400 || last.status === 401 || last.status === 403 ? 'Google refused the key'
     : last.status === 429 ? "today's free limit is used up — try again tomorrow" : last.status === 504 ? 'Google took too long' : 'Google is busy — try again in a minute';
   return { ok: false, status: 502, error: plain + ' (' + last.status + (last.why ? ': ' + last.why.slice(0, 160) : '') + ')' };
 }
+// Gemini 2.x takes a thinking budget (tokens); Gemini 3 and the "-latest" names take a level.
+function thinking(model) { return /^gemini-2\./.test(model) ? { thinkingBudget: 1024 } : { thinkingLevel: 'low' }; }
 async function askJson(env, system, prompt) {
   const r = await askGemini(env, system, prompt, { maxOutputTokens: 8000, temperature: 0.2, responseMimeType: 'application/json' });
   if (!r.ok) return r;

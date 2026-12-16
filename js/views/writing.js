@@ -49,7 +49,7 @@
       const ai = a.ai, aiOn = !!App.ai.url();
       let aiBox;
       if (ai) aiBox = App.feedbackHTML(ai);
-      else if (state === 'busy') aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is reading your answer… (up to a minute)</div>';
+      else if (state === 'busy') aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is reading your answer… (usually under a minute)</div>';
       else aiBox = '<div class="card"><h3>AI check</h3><p class="muted">' + (a.aiError ? esc(a.aiError) : aiOn ? 'Not checked yet.' : 'The AI checker is not set up yet — see Settings.') + '</p>' + (aiOn ? '<button class="btn" id="check">Check with AI</button>' : '<a class="btn ghost" href="#/settings">Settings</a>') + '</div>';
       el.innerHTML = '<div class="page wide wresult">' +
         '<header class="page-head"><div><p class="eyebrow">Writing Task ' + test.task + ' · analysis</p><h1>' + esc(test.title) + '</h1>' +
