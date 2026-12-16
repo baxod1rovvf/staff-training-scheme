@@ -38,7 +38,10 @@
     .replace(/\s+/g, ' ').trim().replace(/^[.\-]+|[.\-]+$/g, '');
   // Synonym pairs worth learning are short: a word or a phrase of up to 3 words on each side, not whole sentences.
   App.wordCount = s => (String(s || '').trim().match(/\S+/g) || []).length;
-  App.shortPair = x => !!(x && x.q && x.p && App.wordCount(x.q) <= 3 && App.wordCount(x.p) <= 3);
+  // …and really different words: not "raising = raise" or "metal can opener = can opener"
+  const stems = s => String(s).toLowerCase().split(/[^a-z']+/).filter(Boolean).map(w => w.length > 4 ? w.slice(0, 4) : w);
+  App.samePair = (q, p) => { const a = stems(q), b = stems(p); return a.every(w => b.includes(w)) || b.every(w => a.includes(w)); };
+  App.shortPair = x => !!(x && x.q && x.p && App.wordCount(x.q) <= 3 && App.wordCount(x.p) <= 3 && !App.samePair(x.q, x.p));
   // "(the) river" accepts "river" and "the river"; "|" separates other accepted answers.
   App.variants = (answer, accept) => {
     const out = [];
