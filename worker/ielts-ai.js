@@ -5,8 +5,12 @@
 //   - "speaking": { part: 1|2|3, questions: [..], answers: [{ question, transcript, seconds }] } → { result } (fluency,
 //                 vocabulary, grammar; pronunciation can't be judged from a transcript, so it is left out).
 //   - "analyse":  { paragraphs: [text], questions: [{ n, text, answer }] } → { result: { evidence: { n: sentence },
-//                 synonyms: [{ n, q, p }] } } — the Constructor's "Fill with AI" button. Sentences not found word for word
-//                 in the passage are dropped, so the site never highlights something that isn't there.
+//                 synonyms: [{ n, q, p, uq, up }] } } — the answer sentences and the synonym table (the Constructor's
+//                 "Fill with AI" button, and tests that came without them). Sentences not found word for word in the
+//                 passage are dropped, so the site never highlights something that isn't there. Synonyms are 1–3 words
+//                 a side, copied from the question and the passage; uq / up are their Uzbek translations.
+//   - "translate": { items: [{ text, context }] } → { result: { items: [{ text, uz, pos, en }] } } — a word or short phrase
+//                 in Uzbek (Latin script) as it is used in its sentence, for the "select a word" popup and the word lists.
 //   - "save" / "load": { code, data, updatedAt } — keeps your progress in sync between devices (needs a KV storage bound as
 //                 IELTS_KV). The code is a long random "sync code" made by the site; whoever has it can read that progress.
 // GET /status says whether the key and the storage are set up (never shows the key).
@@ -24,10 +28,10 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-16e';
+const VERSION = '2026-12-17a';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
-const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
+const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, translate: 30, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
 const MAX_SYNC_BYTES = 4 * 1024 * 1024;
 const seen = new Map();
 
@@ -260,25 +264,56 @@ async function analyse(q, env) {
     'You help build IELTS Reading and Listening practice. For every question you get its correct answer. ' +
     'For each question find the place in the passage/transcript that gives the answer and copy it EXACTLY, character for ' +
     'character (one sentence, or the shortest part of one that proves the answer; for NOT GIVEN answers copy the sentence ' +
-    'about the same topic that a student would check). Then list the paraphrases: pairs of a word or short phrase from the ' +
-    'question ("q") and the word or phrase in the passage that means the same ("p"), 1–3 pairs per question where they exist. ' +
-    'Reply with JSON only: {"items":[{"n":1,"evidence":"","synonyms":[{"q":"","p":""}]}]}';
+    'about the same topic that a student would check). Then list the paraphrases for the synonym table: pairs of words ' +
+    'from the question ("q") and words in the passage that mean the same ("p"). Rules for every pair: q and p are each ' +
+    '1 to 3 words — a single word or a short phrase, never a clause or a sentence; copy q exactly as it is written in the ' +
+    'question or its answer and p exactly as it is written in the passage; q and p must really mean the same thing (a ' +
+    'synonym or a paraphrase, e.g. "rapid" = "fast", "make money" = "earn"); leave out names, numbers and words that are ' +
+    'the same in both. 1–4 pairs per question where they exist, none when there are none. For each pair also give "uq" and ' +
+    '"up": the Uzbek translation (Latin script, 1–4 words) of q and of p as they are used here. ' +
+    'Reply with JSON only: {"items":[{"n":1,"evidence":"","synonyms":[{"q":"","p":"","uq":"","up":""}]}]}';
   const prompt = 'PASSAGE:\n' + paragraphs.join('\n\n') + '\n\nQUESTIONS (number, question, correct answer):\n' +
     questions.map(x => x.n + '. ' + x.text + ' — answer: ' + x.answer).join('\n');
   const r = await askJson(env, system, prompt);
   if (!r.ok) return { error: r.error, status: r.status };
-  const whole = paragraphs.join('\n'), evidence = {}, synonyms = [];
+  const whole = paragraphs.join('\n'), low = whole.toLowerCase(), evidence = {}, synonyms = [];
   for (const it of list(r.json.items, 60)) {
-    const n = Number(it && it.n);
-    if (!questions.some(x => x.n === n)) continue;
+    const n = Number(it && it.n), qq = questions.find(x => x.n === n);
+    if (!qq) continue;
     const e = squash(clip(it.evidence, 1000));
     if (e && whole.includes(e)) evidence[n] = e;
+    const asked = (qq.text + ' ' + qq.answer).toLowerCase();
     for (const s of list(it.synonyms, 4)) {
-      const qw = squash(clip(s && s.q, 80)), pw = squash(clip(s && s.p, 80));
-      if (qw && pw && qw.toLowerCase() !== pw.toLowerCase()) synonyms.push({ n, q: qw, p: pw });
+      const qw = squash(clip(s && s.q, 60)), pw = squash(clip(s && s.p, 60));
+      // short pairs only, really in the question and in the passage, and not the same word
+      if (!qw || !pw || words(qw) > 3 || words(pw) > 3 || qw.toLowerCase() === pw.toLowerCase()) continue;
+      if (!asked.includes(qw.toLowerCase()) || !low.includes(pw.toLowerCase())) continue;
+      if (synonyms.some(x => x.n === n && x.q.toLowerCase() === qw.toLowerCase() && x.p.toLowerCase() === pw.toLowerCase())) continue;
+      synonyms.push({ n, q: qw, p: pw, uq: squash(clip(s.uq, 60)), up: squash(clip(s.up, 60)) });
     }
   }
   return { result: { evidence, synonyms } };
+}
+
+// ---------- Uzbek translations of words (the "select a word" popup, the synonym table, the word bank) ----------
+async function translate(q, env) {
+  const items = list(q.items, 40).map(x => ({ text: squash(clip(x && x.text, 80)), context: squash(clip(x && x.context, 400)) }))
+    .filter(x => x.text && words(x.text) <= 6);
+  if (!items.length) return { error: 'Nothing to translate', status: 400 };
+  const system =
+    'You are an English–Uzbek dictionary for a student preparing for IELTS. For each English word or short phrase give ' +
+    '"uz": its Uzbek translation in Latin script, 1–4 words, with the meaning it has in the given sentence (translate a ' +
+    'phrase as a whole); "pos": its part of speech in English (noun, verb, adjective, adverb, phrase, …); "en": a very ' +
+    'simple English explanation of that meaning, at most 10 words. Keep the items in the same order. ' +
+    'Reply with JSON only: {"items":[{"text":"","uz":"","pos":"","en":""}]}';
+  const prompt = items.map((x, i) => (i + 1) + '. "' + x.text + '"' + (x.context ? ' — in: "' + x.context + '"' : '')).join('\n');
+  const r = await askJson(env, system, prompt);
+  if (!r.ok) return { error: r.error, status: r.status };
+  const got = list(r.json.items, 40);
+  return { result: { items: items.map((x, i) => {
+    const g = got.find(o => o && squash(o.text).toLowerCase() === x.text.toLowerCase()) || got[i] || {};
+    return { text: x.text, uz: squash(clip(g.uz, 80)), pos: squash(clip(g.pos, 30)), en: squash(clip(g.en, 120)) };
+  }).filter(x => x.uz) } };
 }
 
 // ---------- Sync between devices ----------
@@ -312,7 +347,7 @@ async function diag(env, origin) {
   return reply({ version: VERSION, models: rows }, 200, origin);
 }
 
-const JOBS = ['writing', 'speaking', 'analyse', 'save', 'load', 'diag'];
+const JOBS = ['writing', 'speaking', 'analyse', 'translate', 'save', 'load', 'diag'];
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
@@ -333,10 +368,11 @@ export default {
     if (job === 'load') return load(q, env, origin);
     if (!env.GEMINI_API_KEY) return reply({ error: 'The AI key is not saved in the worker yet (GEMINI_API_KEY)' }, 503, origin);
     if (job === 'diag') return diag(env, origin);
-    const r = job === 'writing' ? await checkWriting(q, env) : job === 'speaking' ? await checkSpeaking(q, env) : await analyse(q, env);
+    const r = job === 'writing' ? await checkWriting(q, env) : job === 'speaking' ? await checkSpeaking(q, env)
+      : job === 'translate' ? await translate(q, env) : await analyse(q, env);
     return r.error ? reply({ error: r.error }, r.status || 500, origin) : reply({ result: r.result }, 200, origin);
   }
 };
 
 // for the tests (node): the pure helpers
-export { overall, checkWriting, checkSpeaking, analyse, pickModels };
+export { overall, checkWriting, checkSpeaking, analyse, translate, pickModels };

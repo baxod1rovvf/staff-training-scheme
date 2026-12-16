@@ -99,11 +99,21 @@
     const all = App.words.all(), due = App.words.due(), ph = App.state.phrases;
     box.innerHTML = '<div class="cols"><section class="card"><div class="row between"><h2>Word bank <small class="muted">' + all.length + '</small></h2>' + (due.length ? '<a class="btn small" href="#/words">Review ' + Math.min(10, due.length) + ' due</a>' : '<span class="small muted">Nothing due today</span>') + '</div>' +
       (all.length ? '<div class="table-wrap"><table class="syn"><thead><tr><th>Question word</th><th></th><th>Passage word</th><th>Strength</th><th>Next</th></tr></thead><tbody>' +
-        all.map(w => '<tr><td>' + esc(w.q) + '</td><td class="eq">≈</td><td><b>' + esc(w.p) + '</b></td><td><span class="dots" title="level ' + w.box + ' of 5">' + [0, 1, 2, 3, 4].map(i => '<i class="' + (i < w.box ? 'on' : '') + '"></i>').join('') + '</span></td><td class="small">' + (w.due <= App.today() ? 'today' : App.niceDate(w.due, { day: 'numeric', month: 'short' })) + '</td></tr>').join('') + '</tbody></table></div>'
+        all.map(w => '<tr><td>' + esc(w.q) + App.uz.line(w.q, w.uq) + '</td><td class="eq">≈</td><td><b>' + esc(w.p) + '</b>' + App.uz.line(w.p, w.up) + '</td><td><span class="dots" title="level ' + w.box + ' of 5">' + [0, 1, 2, 3, 4].map(i => '<i class="' + (i < w.box ? 'on' : '') + '"></i>').join('') + '</span></td><td class="small">' + (w.due <= App.today() ? 'today' : App.niceDate(w.due, { day: 'numeric', month: 'short' })) + '</td></tr>').join('') + '</tbody></table></div>'
         : '<p class="muted small">Synonyms from each test\'s analysis come here.</p>') + '</section>' +
-      '<section class="card"><h2>Phrase bank <small class="muted">' + ph.length + '</small></h2>' + (ph.length ? '<ul class="phrases">' + ph.slice().reverse().map(p => '<li><span>' + esc(p.text) + '</span><button class="link small" data-del="' + esc(p.text) + '">Remove</button></li>').join('') + '</ul>'
+      '<section class="card"><h2>Phrase bank <small class="muted">' + ph.length + '</small></h2>' + (ph.length ? '<ul class="phrases">' + ph.slice().reverse().map(p => '<li><span>' + esc(p.text) + (App.wordCount(p.text) <= 5 ? App.uz.line(p.text, p.uz) : '') + '</span><button class="link small" data-del="' + esc(p.text) + '">Remove</button></li>').join('') + '</ul>'
         : '<p class="muted small">Save useful phrases from model answers and the AI\'s “better words” — then use them in your next essay or talk.</p>') +
       '<form class="row" id="addPhrase"><input name="p" placeholder="Add your own phrase…" aria-label="New phrase"><button class="btn small">Add</button></form></section></div>';
+    // keep the Uzbek on the words themselves too, so it syncs to your other devices
+    App.uz.fill(box).then(() => {
+      let changed = false;
+      all.forEach(w => {
+        const a = !w.uq && App.uz.get(w.q), b = !w.up && App.uz.get(w.p);
+        if (a) { w.uq = a.uz; changed = true; }
+        if (b) { w.up = b.uz; changed = true; }
+      });
+      if (changed) App.save(true);
+    });
     App.$$('[data-del]', box).forEach(b => b.onclick = () => { App.state.phrases = App.state.phrases.filter(p => p.text !== b.dataset.del); App.save(); words(box); });
     App.$('#addPhrase', box).onsubmit = e => { e.preventDefault(); const v = e.target.p.value.trim(); if (v) { App.state.phrases.push({ text: v, added: Date.now() }); App.save(); words(box); } };
   }

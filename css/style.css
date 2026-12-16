@@ -483,3 +483,29 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .install-hint > div:not(.row) { flex: 1 1 220px; }
 .install-hint p { margin: 2px 0 0; }
 .good-line { color: var(--good, #2e7d4f); font-weight: 600; }
+
+/* ---------- Uzbek translations ---------- */
+.uz { display: block; margin-top: 2px; font-size: .8em; font-weight: 500; line-height: 1.3; color: var(--muted); }
+.uz.wait::before { content: '…'; letter-spacing: .1em; }
+.uz.none { display: none; }
+.uz-legend { margin-top: 8px; }
+.ex-pair { display: inline-flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; vertical-align: top; }
+.ex-pair > span { display: inline-flex; flex-direction: column; }
+.phrases .uz { font-size: .78em; }
+.uz-pop { position: fixed; z-index: 60; width: max-content; max-width: min(300px, calc(100vw - 16px)); padding: 10px 12px 8px;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm); box-shadow: 0 6px 24px rgba(29, 27, 24, .16);
+  font: 14px/1.45 var(--ui); color: var(--ink); animation: uzIn .14s var(--ease); }
+.uz-head { display: flex; align-items: baseline; gap: 6px; padding-right: 22px; }
+.uz-head b { font-weight: 700; }
+.uz-head i { color: var(--muted); font-size: .85em; }
+.uz-x { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; border-radius: 6px; }
+.uz-x:hover { background: rgba(0, 0, 0, .05); color: var(--ink); }
+.uz-word { margin: 4px 0 2px; font-size: 1.08rem; font-weight: 700; color: var(--accent); }
+.uz-en { margin: 0 0 4px; color: var(--muted); font-size: .88rem; }
+.uz-busy { display: flex; align-items: center; gap: 8px; margin: 6px 0 4px; color: var(--muted); }
+.uz-busy .spinner { width: 14px; height: 14px; border-width: 2px; }
+.uz-err { margin: 6px 0 4px; color: var(--bad); font-size: .88rem; }
+.uz-save { padding: 2px 0; }
+.uz-save:disabled { color: var(--good); cursor: default; text-decoration: none; }
+@keyframes uzIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .uz-pop { animation: none; } }

@@ -21,14 +21,15 @@
     return String(q.answer).split('|').join(' / ');
   };
   App.withAnalysis = test => {
-    const an = App.state.analysis && App.state.analysis[keyOf(test)];
-    if (!an) return test;
-    const ev = an.evidence || {}, own = test.synonyms || [];
+    // only short pairs (up to 3 words a side) are shown and learned
+    const an = App.state.analysis && App.state.analysis[keyOf(test)], own = (test.synonyms || []).filter(App.shortPair);
+    if (!an) return Object.assign({}, test, { synonyms: own });
+    const ev = an.evidence || {};
     const groups = (test.groups || []).map(g => Object.assign({}, g, { questions: g.questions.map(q => q.evidence || !ev[q.n] ? q : Object.assign({}, q, { evidence: ev[q.n], aiEvidence: true })) }));
-    const extra = (an.synonyms || []).filter(x => !own.some(y => App.norm(y.q) === App.norm(x.q) && App.norm(y.p) === App.norm(x.p)));
+    const extra = (an.synonyms || []).filter(App.shortPair).filter(x => !own.some(y => App.norm(y.q) === App.norm(x.q) && App.norm(y.p) === App.norm(x.p)));
     return Object.assign({}, test, { groups, synonyms: own.concat(extra) });
   };
-  App.needsAnalysis = test => !(App.state.analysis || {})[keyOf(test)] && (App.questionsOf(test).some(q => !q.evidence) || !(test.synonyms || []).length);
+  App.needsAnalysis = test => !(App.state.analysis || {})[keyOf(test)] && (App.questionsOf(test).some(q => !q.evidence) || !(test.synonyms || []).some(App.shortPair));
   const inflight = {};
   App.analyseTest = test => {
     const key = keyOf(test);
@@ -163,21 +164,26 @@
       return out;
     }
     function synonymTable(body) {
-      const pairs = (test.synonyms || []).slice().sort((x, y) => x.n - y.n);
-      const mine = myPairs().filter(m => !pairs.some(p => App.norm(p.q) === App.norm(m.q) && App.norm(p.p) === App.norm(m.p)));
+      const pairs = (test.synonyms || []).filter(App.shortPair).sort((x, y) => x.n - y.n);
+      const mine = myPairs().filter(App.shortPair).filter(m => !pairs.some(p => App.norm(p.q) === App.norm(m.q) && App.norm(p.p) === App.norm(m.p)));
       const missed = new Set(wrongNs);
+      const qOf = n => qs.find(q => q.n === n) || {};
       body.innerHTML = '<div class="narrowish"><p class="lead">These are the paraphrases in this test. Read them slowly — they go into your word bank and come back in warm-ups after 1, 2, 4, 7, 15 and 30 days.</p>' +
         (pairs.length ? '<div class="table-wrap"><table class="syn"><thead><tr><th>#</th><th>In the question</th><th></th><th>In the ' + (isL ? 'recording' : 'passage') + '</th></tr></thead><tbody>' +
-          pairs.map(p => '<tr class="' + (missed.has(p.n) ? 'was-wrong' : '') + '"><td>' + p.n + '</td><td>' + esc(p.q) + '</td><td class="eq">≈</td><td><b>' + esc(p.p) + '</b></td></tr>').join('') + '</tbody></table></div>'
+          pairs.map(p => '<tr class="' + (missed.has(p.n) ? 'was-wrong' : '') + '"><td>' + p.n + '</td><td>' + esc(p.q) + App.uz.line(p.q, p.uq, App.plainText(qOf(p.n).text || '')) + '</td><td class="eq">≈</td>' +
+            '<td><b>' + esc(p.p) + '</b>' + App.uz.line(p.p, p.up, qOf(p.n).evidence || '') + '</td></tr>').join('') + '</tbody></table></div>' +
+          (App.uz.linesOn() ? '<p class="small muted uz-legend">The grey lines are the Uzbek meanings. Select or double-tap any other word to translate it.</p><p class="small warnc uz-note" hidden></p>' : '')
           : aiState === 'busy' ? '<p class="card loading"><span class="spinner"></span> The AI is making the synonym table for this test…</p>'
           : '<p class="muted">This test has no prepared synonym table' + (aiState ? ' (' + esc(aiState.replace(/^error: /, '')) + ')' : App.ai.url() ? '' : ' — the AI checker in Settings can make one') + '. Your own pairs from the keyword table are below.</p>') +
         (mine.length ? '<h3>Your own pairs from the keyword table</h3><ul class="mine">' + mine.map((m, i) => '<li><label><input type="checkbox" data-mine="' + i + '" checked> ' + esc(m.q) + ' ≈ <b>' + esc(m.p) + '</b></label></li>').join('') + '</ul>' : '') +
         (missed.size ? '<p class="small muted">Rows in colour belong to questions you missed.</p>' : '') +
         '<div class="row between"><button class="btn ghost" id="back">← Keyword table</button><button class="btn" id="next">' + (pairs.length || mine.length ? 'Learned them — take the quiz →' : 'Finish') + '</button></div></div>';
+      App.uz.fill(body);
       App.$('#back', body).onclick = () => go(1);
       App.$('#next', body).onclick = () => {
         const chosen = mine.filter((m, i) => { const c = App.$('[data-mine="' + i + '"]', body); return c && c.checked; });
-        r.quizPairs = pairs.concat(chosen).map(p => ({ n: p.n, q: p.q, p: p.p }));
+        const uzOf = (t, known) => known || (App.uz.get(t) || {}).uz || '';
+        r.quizPairs = pairs.concat(chosen).map(p => ({ n: p.n, q: p.q, p: p.p, uq: uzOf(p.q, p.uq), up: uzOf(p.p, p.up) }));
         App.words.add(r.quizPairs, test.id);
         if (!r.quizPairs.length) { r.done = true; App.save(); App.go('#/today'); return; }
         App.save();
@@ -187,7 +193,7 @@
 
     // ---------- 4. quiz ----------
     function quiz(body) {
-      const pairs = (r.quizPairs || test.synonyms || []).map(p => Object.assign({ id: App.words.idOf(p.q, p.p) }, p));
+      const pairs = (r.quizPairs || test.synonyms || []).filter(App.shortPair).map(p => Object.assign({ id: App.words.idOf(p.q, p.p) }, p));
       if (!pairs.length) { body.innerHTML = '<p>No synonyms to practise.</p>'; return; }
       App.runQuiz(body, {
         title: 'Synonym quiz', pairs, max: 8,

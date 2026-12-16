@@ -21,6 +21,11 @@ Listening and Writing open again with your answers and time kept; a speaking try
 (Chrome, Edge, Android) or the steps (iPhone: Share → Add to Home Screen; Safari on a Mac: File → Add to Dock).
 `sw.js` lets it open offline; it always fetches the newest version first when online.
 
+**Uzbek translations**: select (or double-tap on a phone) any English word or short phrase on any page and a small box
+shows it in Uzbek, with its part of speech and a simple English meaning; *Save* puts it in your phrase bank. The synonym
+table, the word bank, the phrase bank and the quiz answers show the Uzbek under each word. Translations come from the
+worker's `translate` job and are kept on the device (Settings → *Uzbek translations* turns both off or on).
+
 Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `main` branch
 (Settings → Pages → Deploy from a branch → `main`, `/ (root)`).
 
@@ -29,12 +34,12 @@ Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `ma
 | Part | What you get |
 |---|---|
 | **Today** | the day's two tasks, a 2-minute synonym warm-up, streak, exam countdown, this week at a glance |
-| **Reading / Listening** | exam-style screen with a timer (Listening: the recording, or the computer reads the transcript) → **analysis in 4 steps**: your mistakes with the answer sentence highlighted in the passage/transcript (tag *why* you missed each one; retype missed gap answers) → **keyword table** you fill in → **synonym table** → **synonym quiz**. Synonyms go to your word bank and come back after 1, 2, 4, 7, 15 and 30 days |
+| **Reading / Listening** | exam-style screen with a timer (Listening: the recording, or the computer reads the transcript) → **analysis in 4 steps**: your mistakes with the answer sentence highlighted in the passage/transcript (tag *why* you missed each one; retype missed gap answers) → **keyword table** you fill in → **synonym table** (short pairs of 1–3 words, with Uzbek under each) → **synonym quiz**. Synonyms go to your word bank and come back after 1, 2, 4, 7, 15 and 30 days |
 | **Writing** | timer, word counter, chart drawn for Task 1 → **AI check** (band for each of the 4 criteria, mistakes with corrections, better words, 3 tips, your essay one band higher) + self-check list + model answer + useful phrases |
 | **Speaking** | Part 1/3 questions or a Part 2 cue card with 1 minute to prepare → each answer recorded (kept on the device) and written down by the browser → playback, words per minute, filler words → **AI feedback** on fluency, vocabulary and grammar + sample answer |
 | **Progress** | estimated band per skill and overall, band trends, accuracy by question type (your weakest type), why you lose marks, this week vs last week, **mistake notebook**, word bank, phrase bank, writing history, speaking archive |
 | **Constructor** | build your own tests for all four skills; mark the answer sentences by selecting them in the preview, or press **Fill with AI** to find them and the synonyms; export/import as a file |
-| **Settings** | exam date and target band, the AI checker's address, **sync between phone and laptop**, backup/restore |
+| **Settings** | exam date and target band, the AI checker's address, **sync between phone and laptop**, Uzbek translations on/off, installing the app, backup/restore |
 
 ## The AI checker (Cloudflare, like Loom)
 
@@ -60,7 +65,8 @@ Reading/Listening format (see `tests/reading-sample-bees.js`):
 - `groups`: `type` = `tfng`, `ynng`, `mcq`, `gap` (write `___` for the gap), `match` (shared `options`);
   each question has `n`, `text`, `answer` (`|` between other accepted answers, `(…)` = optional words) and
   **`evidence`** — the exact words in the passage that give the answer (highlighted after the test)
-- `synonyms`: `{ n, q: 'word in the question', p: 'word in the passage' }`
+- `synonyms`: `{ n, q: 'word in the question', p: 'word in the passage', uq, up }` — each side 1–3 words, copied
+  exactly; `uq` / `up` are the Uzbek. Longer pairs (whole clauses) are not shown or learned
 
 Writing: `task`, `prompt`, `chart` (bar/line data) or `image`, `model`, `phrases`.
 Speaking: `part`, `questions` (Part 2: `cueCard: { topic, points }`), `sample`, `phrases`.
@@ -72,6 +78,7 @@ Speaking: `part`, `questions` (Part 2: `cueCard: { topic, points }`), `sample`, 
 | `js/core.js` | helpers, saved progress, page switcher, band tables |
 | `js/plan.js` | the daily plan, streak, word bank (spaced review), quiz builder |
 | `js/ai.js` | calls to the worker; sync |
+| `js/uzbek.js` | Uzbek translations: the select-a-word box and the Uzbek lines under words |
 | `js/ui.js` | passage highlighting, question inputs, charts, AI feedback, voice storage |
 | `js/views/*.js` | one file per page |
 | `css/style.css` | look and feel |

@@ -82,7 +82,7 @@
       return;
     }
     App.runQuiz(el, {
-      title: 'Word warm-up', pairs: due.map(w => ({ q: w.q, p: w.p, id: w.id })),
+      title: 'Word warm-up', pairs: due.map(w => ({ q: w.q, p: w.p, uq: w.uq, up: w.up, id: w.id })),
       onAnswer: (pair, right) => App.words.mark(pair.id, right),
       onEnd: (score, total) => { App.save(); return '<a class="btn" href="#/today">Back to Today</a>'; }
     });
@@ -92,6 +92,12 @@
   App.runQuiz = (el, o) => {
     const qs = App.makeQuiz(o.pairs, o.max || o.pairs.length);
     let i = 0, score = 0;
+    // fetch the Uzbek for the answers now, so it is there when each answer is shown
+    if (App.uz.linesOn() && App.ai.url()) {
+      const need = [];
+      qs.forEach(x => { if (!x.pair.uq) need.push({ text: x.pair.q }); if (!x.pair.up) need.push({ text: x.pair.p }); });
+      if (need.length) App.uz.fetch(need).catch(() => {});
+    }
     const show = () => {
       if (i >= qs.length) {
         const extra = o.onEnd(score, qs.length) || '';
@@ -111,8 +117,10 @@
         if (!right) b.classList.add('wrong');
         const ex = App.$('.explain', el);
         ex.hidden = false;
-        ex.innerHTML = (right ? '✓ ' : '✗ ') + '<b>' + esc(q.pair.q) + '</b> ≈ <b>' + esc(q.pair.p) + '</b>';
-        setTimeout(() => { i++; show(); }, right ? 900 : 2000);
+        ex.innerHTML = (right ? '✓ ' : '✗ ') + '<span class="ex-pair"><span><b>' + esc(q.pair.q) + '</b>' + App.uz.line(q.pair.q, q.pair.uq) + '</span> ≈ ' +
+          '<span><b>' + esc(q.pair.p) + '</b>' + App.uz.line(q.pair.p, q.pair.up) + '</span></span>';
+        App.uz.fill(ex);
+        setTimeout(() => { i++; show(); }, right ? (App.uz.linesOn() ? 1300 : 900) : 2200);
       });
     };
     show();

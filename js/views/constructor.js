@@ -249,7 +249,7 @@
           let ev = 0;
           d.groups.forEach(g => g.questions.forEach(q => { const e = r.result.evidence[q.n]; if (e && !q.evidence) { q.evidence = e; ev++; } }));
           const have = new Set(d.synonyms.map(s => App.norm(s.q) + '~' + App.norm(s.p)));
-          const add = r.result.synonyms.filter(s => !have.has(App.norm(s.q) + '~' + App.norm(s.p)));
+          const add = r.result.synonyms.filter(App.shortPair).filter(s => !have.has(App.norm(s.q) + '~' + App.norm(s.p))).map(s => ({ n: s.n, q: s.q, p: s.p }));
           d.synonyms = d.synonyms.concat(add).sort((x, y) => x.n - y.n);
           markDirty(); render();
           App.toast(ev + ' answer sentence' + (ev === 1 ? '' : 's') + ' and ' + add.length + ' synonym pair' + (add.length === 1 ? '' : 's') + ' added — check them');

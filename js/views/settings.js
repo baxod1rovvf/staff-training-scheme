@@ -17,6 +17,7 @@
         : '<div class="row wrap"><button class="btn small" id="newCode">Turn on (new code)</button><span class="muted small">or</span><input id="enterCode" placeholder="Paste the code from your other device" aria-label="Sync code"><button class="btn ghost small" id="useCode">Use this code</button></div>') +
       '</section>' +
 
+      App.uz.html() +
       (App.install ? App.install.html() : '') +
       '<section class="card"><h2>Backup</h2><p class="small muted">Everything is saved in this browser. Download a backup file now and then.</p><div class="row wrap"><button class="btn ghost small" id="export">Download backup</button><label class="btn ghost small">Restore from a file<input type="file" id="restore" accept=".json" hidden></label><button class="link small danger" id="reset">Delete all my progress…</button></div></section>' +
       '<p class="small muted center">IELTS Daily · version ' + App.VERSION + ' · a 4-day cycle: Reading + Speaking · Listening 2 & 4 + Writing Task 1 · Reading + Speaking · Listening 1 & 3 + Writing Task 2</p></div>';
@@ -45,6 +46,7 @@
     if ($('useRemote')) $('useRemote').onclick = () => { if (confirm('Replace everything on this device with the synced copy?')) after(App.sync.pull(true).then(() => App.toast('Done'))); };
     if ($('syncOff')) $('syncOff').onclick = () => { if (confirm('Stop syncing on this device? Your progress stays here.')) { s.syncCode = ''; App.save(true); App.render(); } };
 
+    App.uz.wire(el);
     $('export').onclick = () => App.download('ielts-daily-backup-' + App.today() + '.json', JSON.stringify(App.state, null, 1));
     $('restore').onchange = e => {
       const f = e.target.files[0]; if (!f) return;

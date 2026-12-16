@@ -116,13 +116,16 @@
     idOf: wordId,
     add(pairs, testId) {
       let added = 0;
+      let changed = false;
       pairs.forEach(x => {
-        const id = wordId(x.q, x.p);
-        if (!x.q || !x.p || App.state.words[id]) return;
-        App.state.words[id] = { id, q: x.q, p: x.p, testId: testId || '', added: Date.now(), box: 0, due: App.addDays(App.today(), 1), seen: 0, right: 0 };
+        const id = wordId(x.q, x.p), had = App.state.words[id];
+        if (!x.q || !x.p) return;
+        // a word you already have keeps its progress; it only gets the Uzbek it was missing
+        if (had) { if ((!had.uq && x.uq) || (!had.up && x.up)) { had.uq = had.uq || x.uq || ''; had.up = had.up || x.up || ''; changed = true; } return; }
+        App.state.words[id] = { id, q: x.q, p: x.p, uq: x.uq || '', up: x.up || '', testId: testId || '', added: Date.now(), box: 0, due: App.addDays(App.today(), 1), seen: 0, right: 0 };
         added++;
       });
-      if (added) App.save();
+      if (added || changed) App.save();
       return added;
     },
     mark(id, right) {
@@ -132,9 +135,10 @@
       if (right) { w.right++; w.box = Math.min(GAPS.length - 1, w.box + 1); w.due = App.addDays(App.today(), GAPS[w.box]); }
       else { w.box = 0; w.due = App.addDays(App.today(), 1); }
     },
-    due() { const t = App.today(); return Object.values(App.state.words).filter(w => w.due <= t).sort((a, b) => a.due.localeCompare(b.due)); },
-    all() { return Object.values(App.state.words).sort((a, b) => b.added - a.added); },
-    learned() { return Object.values(App.state.words).filter(w => w.box >= 3).length; }
+    // long pairs (whole clauses) from older tables stay saved but are left out: only short ones are learned
+    due() { const t = App.today(); return Object.values(App.state.words).filter(w => w.due <= t && App.shortPair(w)).sort((a, b) => a.due.localeCompare(b.due)); },
+    all() { return Object.values(App.state.words).filter(App.shortPair).sort((a, b) => b.added - a.added); },
+    learned() { return Object.values(App.state.words).filter(w => w.box >= 3 && App.shortPair(w)).length; }
   };
 
   // Words that look like answers but aren't, for quizzes with few words.
