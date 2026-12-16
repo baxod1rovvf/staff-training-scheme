@@ -17,7 +17,12 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin || req.headers.has('range')) return;
-  e.respondWith(fetch(req).then(res => {
+  // pages and the app manifest: ask GitHub every time (it lets a browser reuse its copy for 10 minutes),
+  // so a new version, name or icon shows at once
+  const path = new URL(req.url).pathname;
+  const net = req.mode === 'navigate' ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
+    : /\.webmanifest$/.test(path) ? fetch(req, { cache: 'no-cache' }) : fetch(req);
+  e.respondWith(net.then(res => {
     if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {}); }
     return res;
   }).catch(() => caches.match(req, { ignoreSearch: true })
