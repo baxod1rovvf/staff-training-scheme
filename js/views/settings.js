@@ -19,7 +19,7 @@
 
       (App.install ? App.install.html() : '') +
       '<section class="card"><h2>Backup</h2><p class="small muted">Everything is saved in this browser. Download a backup file now and then.</p><div class="row wrap"><button class="btn ghost small" id="export">Download backup</button><label class="btn ghost small">Restore from a file<input type="file" id="restore" accept=".json" hidden></label><button class="link small danger" id="reset">Delete all my progress…</button></div></section>' +
-      '<p class="small muted center">IELTS Daily · a 4-day cycle: Reading + Speaking · Listening 2 & 4 + Writing Task 1 · Reading + Speaking · Listening 1 & 3 + Writing Task 2</p></div>';
+      '<p class="small muted center">IELTS Daily · version ' + App.VERSION + ' · a 4-day cycle: Reading + Speaking · Listening 2 & 4 + Writing Task 1 · Reading + Speaking · Listening 1 & 3 + Writing Task 2</p></div>';
 
     const $ = id => App.$('#' + id, el);
     $('exam').onchange = () => { s.examDate = $('exam').value; App.save(); };
