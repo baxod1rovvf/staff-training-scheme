@@ -4,26 +4,30 @@
   const App = window.App, esc = App.esc;
 
   App.views.test = function (el, params) {
-    const test = App.getTest(params[0]);
-    if (!test) { el.innerHTML = '<div class="page"><h1>Test not found</h1><a class="btn" href="#/library">Open the library</a></div>'; return; }
+    if (!App.getTest(params[0])) { el.innerHTML = '<div class="page"><h1>Test not found</h1><a class="btn" href="#/library">Open the library</a></div>'; return; }
+    const test = App.needTest(el, params[0]);
+    if (!test) return;
     if (test.skill === 'writing') return App.writingTest(el, test);
-    if (test.skill === 'speaking') return App.speakingTest(el, test);
-    return examRL(el, test);
+    if (test.skill === 'speaking') return test.exam ? App.speakingExam(el, test) : App.speakingTest(el, test);
+    return examRL(el, test, test.parts ? App.parseParts(params[1]) : null);
   };
   App.views.attempt = function (el, params) {
-    const a = App.state.attempts[params[0]], test = a && App.getTest(a.testId);
-    if (!a || !test) { el.innerHTML = '<div class="page"><h1>Not found</h1><a class="btn" href="#/today">Back to Today</a></div>'; return; }
-    if (!a.finishedAt) return App.go('#/test/' + test.id);
+    const a = App.state.attempts[params[0]];
+    if (!a || !App.getTest(a.testId)) { el.innerHTML = '<div class="page"><h1>Not found</h1><a class="btn" href="#/today">Back to Today</a></div>'; return; }
+    const test = App.needTest(el, a.testId);
+    if (!test) return;
+    if (!a.finishedAt) return App.go('#/test/' + test.id + (a.parts ? '/' + App.partsKey(a.parts) : ''));
     if (a.skill === 'writing') return App.writingResult(el, test, a);
-    if (a.skill === 'speaking') return App.speakingResult(el, test, a);
-    return App.reviewRL(el, test, a, params[1]);
+    if (a.skill === 'speaking') return a.exam ? App.speakingExamResult(el, test, a) : App.speakingResult(el, test, a);
+    return App.reviewRL(el, App.partView(test, a.parts), a, params[1]);
   };
 
-  // The unfinished try at this test, or a new one.
-  App.openAttempt = (test, extra) => {
-    let a = Object.values(App.state.attempts).find(x => x.testId === test.id && !x.finishedAt);
+  // The unfinished try at this test (and these listening parts), or a new one.
+  App.openAttempt = (test, extra, parts) => {
+    const key = App.partsKey(parts);
+    let a = Object.values(App.state.attempts).find(x => x.testId === test.id && !x.finishedAt && App.partsKey(x.parts) === key);
     if (!a) {
-      a = Object.assign({ id: App.uid(), testId: test.id, skill: test.skill, startedAt: Date.now(), elapsed: 0 }, extra || {});
+      a = Object.assign({ id: App.uid(), testId: test.id, skill: test.skill, startedAt: Date.now(), elapsed: 0 }, parts && parts.length ? { parts } : {}, extra || {});
       App.state.attempts[a.id] = a;
       App.save(true);
     }
@@ -31,18 +35,21 @@
   };
 
   // ---------- Reading / Listening exam ----------
-  function examRL(el, test) {
-    const a = App.openAttempt(test, { answers: {}, plays: 0 });
+  function examRL(el, full, parts) {
+    if (parts && !parts.length) parts = null;
+    const test = App.partView(full, parts);
+    const a = App.openAttempt(full, { answers: {}, plays: 0 }, parts);
     const isL = test.skill === 'listening', limit = (test.minutes || (isL ? 8 : 20)) * 60;
     App.focusMode();
     App.guard('Leave the test? Your answers so far are kept and you can continue later.');
 
     el.innerHTML = '<div class="exam ' + test.skill + '">' +
-      '<header class="exam-bar"><a class="btn ghost small" href="#/today">Exit</a><div class="exam-title"><span class="eyebrow">' + App.skillName[test.skill] + ' · ' + App.testSubtitle(test) + '</span><b>' + esc(test.title) + '</b></div>' +
+      '<header class="exam-bar"><a class="btn ghost small" href="#/today">Exit</a><div class="exam-title"><span class="eyebrow">' + App.skillName[test.skill] + ' · ' + App.testSubtitle(full, parts) + '</span><b>' + esc(test.title) + '</b></div>' +
       '<span class="timer" id="timer" aria-live="off"></span><button class="btn" id="submit">Submit</button></header>' +
       (isL ? '<section class="player card" id="player"></section><div class="questions solo" id="qs">' + App.renderGroups(test, a.answers) + '</div>'
         : '<div class="tabs mobile-only" role="tablist"><button class="on" data-pane="passage">Passage</button><button data-pane="qs">Questions</button></div>' +
-          '<div class="split"><article class="passage" id="passage"><h2>' + esc(test.title) + '</h2>' + App.renderPassage(test, {}) + '</article>' +
+          '<div class="split"><article class="passage" id="passage"><h2>' + esc(test.title) + '</h2>' + (test.subtitle ? '<p class="psub">' + esc(test.subtitle) + '</p>' : '') +
+          (App.safeSrc(test.image) ? '<img class="gimg" src="' + esc(test.image) + '" alt="" loading="lazy">' : '') + App.renderPassage(test, {}) + '</article>' +
           '<aside class="questions" id="qs">' + App.renderGroups(test, a.answers) + '</aside></div>') +
       '<div class="exam-foot"><span class="muted small" id="answered"></span><button class="btn" id="submit2">Submit answers</button></div></div>';
 
@@ -76,14 +83,8 @@
       const blank = total - count();
       if (blank && !confirm(blank + ' question' + (blank === 1 ? ' is' : 's are') + ' empty. Submit anyway?')) return;
       if (isL) App.stopPlayer();
-      const results = {};
-      let score = 0;
-      App.questionsOf(test).forEach(q => {
-        const ok = App.isCorrect(q, a.answers[q.n]);
-        if (ok) score++;
-        results[q.n] = { given: a.answers[q.n] || '', ok, type: App.typeLabel(q.group) };
-      });
-      Object.assign(a, { results, score, total, band: App.bandFromScore(test.skill, score, total), finishedAt: Date.now(), overTime: a.elapsed > limit, review: { step: 0 } });
+      const m = App.markAll(test, a.answers);
+      Object.assign(a, m, { band: App.bandFromScore(test.skill, m.score, m.total), finishedAt: Date.now(), overTime: a.elapsed > limit, review: { step: 0 } });
       App.plan.taskDone(test.skill, a.id);
       App.save();
       App.guardMsg = null;
@@ -96,9 +97,10 @@
   // ---------- the listening player: the recording, or the computer reading the transcript ----------
   let stopFn = null;
   App.stopPlayer = () => { if (stopFn) stopFn(); stopFn = null; };
-  App.player = (box, test, onPlay) => {
+  const note = '<p class="muted small">In the real exam you hear the recording <b>once</b>. Try to answer while you listen.</p>';
+  App.player = (box, test, onPlay, opts) => {
     App.onLeave(App.stopPlayer);
-    const note = '<p class="muted small">In the real exam you hear the recording <b>once</b>. Try to answer while you listen.</p>';
+    if (Array.isArray(test.audio)) return partsPlayer(box, test, onPlay, opts || {});
     if (test.audio) {
       box.innerHTML = '<audio controls preload="auto" src="' + esc(test.audio) + '"></audio>' + note;
       const au = App.$('audio', box);
@@ -151,4 +153,67 @@
     };
     App.$('#stop', box).onclick = () => { stopFn(); i = 0; App.$('#play', box).textContent = '▶ Play'; App.$('#stop', box).disabled = true; App.$('#pstate', box).textContent = 'Stopped'; };
   };
+
+  // A real recording of a whole test, played part by part: only the chosen parts, one after the other.
+  // Part start times come from the test file; ±10 s fixes a start that is slightly off.
+  function partsPlayer(box, test, onPlay, opts) {
+    const sources = test.audio.filter(Boolean);
+    const all = (test.parts || []).slice().sort((x, y) => x.n - y.n);
+    const chosen = (test.chosenParts || all.map(p => p.n));
+    const segs = all.map((p, i) => ({ n: p.n, from: p.start || 0, to: all[i + 1] ? all[i + 1].start : null })).filter(s => chosen.includes(s.n));
+    let src = 0, seg = 0, counted = false, wantPlay = false;
+    box.innerHTML = '<audio preload="metadata"></audio>' +
+      '<div class="pp"><button class="btn" id="pp-play">▶ Play</button>' +
+      '<div class="pp-main"><div class="pp-top"><b id="pp-part"></b><span class="muted small" id="pp-time">0:00</span></div><div class="pp-bar" id="pp-bar"><i></i></div></div>' +
+      '<button class="btn ghost small" id="pp-back" title="Back 10 seconds">−10 s</button><button class="btn ghost small" id="pp-fwd" title="Forward 10 seconds">+10 s</button></div>' +
+      (segs.length > 1 ? '<div class="row small pp-segs">Jump to: ' + segs.map((s, i) => '<button class="link" data-seg="' + i + '">Part ' + s.n + '</button>').join(' ') + '</div>' : '') +
+      (opts.review ? '' : note) + '<p class="small muted" id="pp-msg"></p>';
+    const au = App.$('audio', box), play = App.$('#pp-play', box), msg = App.$('#pp-msg', box);
+    const end = s => s.to != null ? s.to : (isFinite(au.duration) ? au.duration : s.from + 600);
+    const label = () => {
+      const s = segs[seg], t = Math.max(0, au.currentTime - s.from), len = Math.max(1, end(s) - s.from);
+      App.$('#pp-part', box).textContent = 'Part ' + s.n + (segs.length > 1 ? ' (' + (seg + 1) + ' of ' + segs.length + ')' : '');
+      App.$('#pp-time', box).textContent = App.fmtTime(t) + ' / ' + App.fmtTime(len);
+      App.$('#pp-bar i', box).style.width = Math.min(100, t / len * 100) + '%';
+    };
+    const load = () => { au.src = sources[src]; };
+    au.addEventListener('error', () => {
+      if (src + 1 < sources.length) { const t = au.currentTime; src++; load(); au.addEventListener('loadedmetadata', () => { au.currentTime = t; if (wantPlay) au.play().catch(() => {}); }, { once: true }); msg.textContent = 'Trying another copy of the recording…'; }
+      else msg.textContent = 'The recording could not be loaded. Check the internet and try again.';
+    });
+    au.addEventListener('timeupdate', () => {
+      const s = segs[seg];
+      if (au.currentTime >= end(s) - 0.2 && s.to != null) {
+        if (seg + 1 < segs.length) { seg++; au.currentTime = segs[seg].from; }
+        else { au.pause(); au.currentTime = s.from; msg.textContent = 'Finished. ' + (opts.review ? '' : 'Check your answers, then submit.'); counted = false; }
+      }
+      label();
+    });
+    au.addEventListener('ended', () => { play.textContent = '▶ Play'; counted = false; });
+    au.addEventListener('play', () => { play.textContent = '❚❚ Pause'; msg.textContent = ''; if (!counted) { counted = true; onPlay(); } });
+    au.addEventListener('pause', () => { play.textContent = '▶ Play'; });
+    au.addEventListener('loadedmetadata', label);
+    const jump = (i, t) => { seg = i; wantPlay = true; au.currentTime = t != null ? t : segs[i].from; au.play().catch(() => { msg.textContent = 'Tap Play to start.'; }); label(); };
+    play.onclick = () => {
+      if (!au.paused) { au.pause(); wantPlay = false; return; }
+      wantPlay = true;
+      const s = segs[seg];
+      if (au.currentTime < s.from - 1 || au.currentTime > end(s)) au.currentTime = s.from;
+      au.play().catch(() => { msg.textContent = 'The browser blocked the sound — tap Play again.'; });
+    };
+    App.$('#pp-back', box).onclick = () => { au.currentTime = Math.max(segs[seg].from - 30, au.currentTime - 10); label(); };
+    App.$('#pp-fwd', box).onclick = () => { au.currentTime = au.currentTime + 10; label(); };
+    App.$$('[data-seg]', box).forEach(b => b.onclick = () => jump(Number(b.dataset.seg)));
+    load();
+    au.addEventListener('loadedmetadata', () => { if (!au.currentTime) au.currentTime = segs[0].from; }, { once: true });
+    stopFn = () => { wantPlay = false; au.pause(); };
+    label();
+    // the analysis uses this to play the bit of the recording around an answer
+    return {
+      seek(t) {
+        const i = Math.max(0, segs.findIndex(s => t >= s.from && t < end(s)));
+        jump(i, Math.max(segs[i].from, t));
+      }
+    };
+  }
 })();

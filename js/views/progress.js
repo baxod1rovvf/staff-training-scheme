@@ -67,10 +67,22 @@
 
   function mistakes(box) {
     const s = App.state, rows = [];
+    const stubs = new Set();
     Object.values(s.attempts).filter(a => a.results).sort((a, b) => b.finishedAt - a.finishedAt).forEach(a => {
       const test = App.getTest(a.testId); if (!test) return;
-      App.questionsOf(test).forEach(q => { const r = a.results[q.n]; if (r && !r.ok) rows.push({ a, test, q, r, reason: (a.review && a.review.reasons || {})[q.n] || '' }); });
+      if (App.isStub(test)) stubs.add(test.id);
+      const full = App.withAnalysis(App.partView(test, a.parts)), byN = {};
+      App.questionsOf(full).forEach(q => { byN[q.n] = q; });
+      Object.keys(a.results).map(Number).sort((x, y) => x - y).forEach(n => {
+        const r = a.results[n], q = byN[n] || { n, text: r.text || '', answer: r.answer || '' };
+        if (r && !r.ok) rows.push({ a, test, q: Object.assign({}, q, { answer: r.answer || q.answer }), r, reason: (a.review && a.review.reasons || {})[n] || '' });
+      });
     });
+    // the sentences live in the test files: load them, then draw again
+    if (stubs.size && !box.dataset.loading) {
+      box.dataset.loading = '1';
+      Promise.all(Array.from(stubs).map(id => App.loadTest(id).catch(() => null))).then(() => { if (box.isConnected) mistakes(box); });
+    }
     const f = box.dataset.filter || '';
     const reasons = Array.from(new Set(rows.map(x => x.reason).filter(Boolean)));
     const shown = rows.filter(x => !f || x.a.skill === f || x.reason === f);
@@ -106,7 +118,7 @@
     const list = App.attemptsBySkill('speaking').reverse();
     box.innerHTML = list.length ? '<p class="small muted">Listen to an old recording next to a new one — it\'s the clearest way to hear your progress. Recordings stay on the device you used.</p><ul class="history">' + list.map(a => {
       const t = App.getTest(a.testId) || {}, first = (a.answers || []).find(x => x.clip);
-      return '<li class="card hrow"><span class="eyebrow">Part ' + (t.part || '?') + ' · ' + when(a.finishedAt) + '</span><b><a href="#/attempt/' + a.id + '">' + esc(t.title || '(deleted)') + '</a></b>' + (first ? '<audio controls data-clip="' + esc(first.clip) + '"></audio>' : '<span></span>') + '<span class="bandpill">' + (a.ai ? App.bandText(a.ai.band) : '–') + '</span></li>';
+      return '<li class="card hrow"><span class="eyebrow">' + (a.exam ? 'Full test' : 'Part ' + (t.part || '?')) + ' · ' + when(a.finishedAt) + '</span><b><a href="#/attempt/' + a.id + '">' + esc(t.title || '(deleted)') + '</a></b>' + (first ? '<audio controls data-clip="' + esc(first.clip) + '"></audio>' : '<span></span>') + '<span class="bandpill">' + (a.ai ? App.bandText(a.ai.band) : '–') + '</span></li>';
     }).join('') + '</ul>' : '<p class="muted">Your speaking recordings will be kept here, so you can compare month 1 with month 3.</p>';
     App.$$('audio[data-clip]', box).forEach(au => App.clips.get(au.dataset.clip).then(b => { if (b) au.src = URL.createObjectURL(b); else au.remove(); }).catch(() => au.remove()));
   }

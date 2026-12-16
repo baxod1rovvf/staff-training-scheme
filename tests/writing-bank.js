@@ -1,0 +1,55 @@
+// Writing tasks from your PDF (IELTS Writing Practice 1–12). Task 1 shows the original picture; `chartData` is the same
+// information written out as text, which is what the AI examiner reads when it checks your report.
+(function () {
+  const T1 = '\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.\n\nWrite at least 150 words.';
+  const T2 = '\n\nGive reasons for your answer and include any relevant examples from your own knowledge or experience.\n\nWrite at least 250 words.';
+  const SRC = 'IELTS Writing Practice';
+  const task1 = [
+    ['Car ownership by household, 1971–2006', 'The graph below gives information about car ownership by household in one European country from 1971 to 2006.',
+      'Line graph, percentage of households, one European country, 1971–2006 (values read from the graph, approximate).\nOne car: about 44% in 1971, almost flat at 43–45% the whole time, about 43% in 2006 — the most common category from about 1975 on.\nNo car: 48% in 1971 (the largest group then), falling steadily: about 44% in 1975, 40% in 1981, 37% in 1987, 32% in 1991, 30% in 1995, 26% in 2001, about 24% in 2006.\nTwo cars: about 6% in 1971, 10% in 1975–1979, 13% in 1981, 15% in 1987, 19% in 1991, 21% in 1995, 23% in 2001, about 25% in 2006 — it overtakes "no car" around 2004–2005.\nThree or more cars: about 1–2% in 1971, slowly rising to about 4% in 1990, 5% in 1997 and 6% in 2006.'],
+    ['Making bottled and canned fizzy drinks', 'The diagram below shows the process for producing bottled and canned carbonate drinks.',
+      'Process diagram, five stages.\nStage 1, water cleaning: raw water from the factory goes through a filter and a water softener, then chemicals are added; a pump moves it on.\nStage 2, heating, evaporation and carbonation: electric heaters heat the water, it passes through a cooling pipe into a tank where carbon dioxide is added, making carbonated water.\nStage 3, mixing: the carbonated water goes into a mixing tank where colouring, syrup and flavour are added.\nStage 4, filtering and filling: the mixture passes through another filter and is filled into bottles and cans.\nStage 5, packaging: the bottles and cans are packed into boxes and taken by lorry to supermarkets.'],
+    ['A bus company: punctuality and complaints, 1999–2003', 'The charts below show the performance of a bus company in terms of punctuality, both actual and target (what actually happened compared to what the company was trying to achieve), and the number of complaints from passengers.',
+      'Chart 1, percentage of services arriving on time, actual vs target: 1999 actual 84, target 86; 2000 actual about 81.5, target 86; 2001 actual about 83.5, target 85; 2002 actual about 83.5, target 85; 2003 actual about 84.5, target 84 (the only year the target was beaten).\nChart 2, number of complaints per thousand passenger journeys: 1999 about 69; 2000 about 100; 2001 about 89; 2002 about 104; 2003 about 125.'],
+    ['Bridgetown, 1700 and 2000', 'The maps below show the changes that took place in a town called Bridgetown between 1700 and 2000.',
+      'Two maps of Bridgetown, 1700 and 2000.\n1700: a river runs from west to east through the middle. A road runs from the north-west to the south-east and crosses the river by a bridge. North of the river: a market place (north-west of the bridge), woods, and a castle in the north-east. South of the river and in the east: farmland.\n2000: the river, the bridge, the market place and the woods are still there. The castle has been replaced by a school. A railway line now crosses the north-east part of the town. All the farmland has gone: south of the river there are built-up areas with houses, and new roads with two roundabouts (one in the west, one in the east) and a road that loops round the built-up area.'],
+    ['Men, women and housework', 'The first chart shows the percentage of women and men in a country involved in some kinds of home tasks (cooking, cleaning, pet caring and repairing the house). The second chart shows the amount of time each gender spent on each task per day.',
+      'Two bar charts (values approximate).\nChart 1, percentage of males / females who do each task: cooking 70% / 83%; cleaning 46% / 62%; pet care 22% / 20%; house repairs 19% / 8%.\nChart 2, average minutes per day, males / females: cooking 70 / 83; cleaning 53 / 65; pet care 21 / 20; house repairs 19 / 7.'],
+    ['New car sales in Australia, 1994–2013', 'The charts below show the sales of new cars in Australia in 1994, 2004 and 2013.',
+      'Three pie charts, sales of new cars in Australia in April.\nApril 1994 (total 42,900 cars): sedans 74%, SUVs 7%, others 19%.\nApril 2004 (total 71,000): sedans 62%, SUVs 17%, others 21%.\nApril 2013 (total 85,000): sedans 51%, SUVs 17%, others 32%.'],
+    ['Snow depth at a ski resort in Canada', 'The chart below shows the depth of snow (cm) in a particular ski resort in Canada in three years.',
+      'Bar chart, average snow depth by month in cm, for year one / year two / year three (approximate):\nNovember 97 / 80 / 107; December 137 / 65 / 145; January 152 / 117 / 165; February 450 / 388 / 337; March 460 / 388 / 338; April 395 / 460 / 290.'],
+    ['Households with cars, 1971–2001', 'The chart below shows the changes in the percentage of households with cars in one European country between 1971 and 2001.',
+      'Bar chart, percentage of households, one European country (approximate):\n1971: no car 50%, one car 34%, two cars 17%.\n1981: no car 42%, one car 33%, two cars 27%.\n1991: no car 30%, one car 50%, two cars 21%.\n2001: no car 30%, one car 45%, two cars 30%.'],
+    ['Films produced by five countries', 'The chart below shows the number of films produced by five countries in three years.',
+      'Bar chart, number of films produced by countries A–E in 2007 / 2008 / 2009 (approximate):\nA 88 / 88 / 80; B 48 / 50 / 70; C 8 / 15 / 19; D 17 / 10 / 14; E 10 / 11 / 12.'],
+    ['Growing pineapples', 'The diagram below illustrates the process of growing pineapples and preparing them for consumption or processing into various products.',
+      'Process diagram.\nGrowing: a crown (26 cm) is planted and grows at 23–30°C. After 7 months the plant is sprayed with ethaline. After 5 more months the pineapple is ready: about 30 cm tall and 2 kg. The fruit is picked and washed.\nThen three uses: (1) juice — the top is cut off, the fruit is peeled and put into an extractor, and the juice is packed into cartons; (2) canned fruit — the top is cut off, the fruit is peeled, cut in half and sliced into rings and pieces, which are put into cans; (3) export — whole fruit is sprayed with wax, packed into crates and shipped abroad.'],
+    ['Where Australians travelled, 1999 and 2009', 'The table shows information about the numbers of Australian people who visited the seven most popular destinations in 1999 and 2009.',
+      'Table, number of Australian visitors in 1999 / 2009 / growth rate:\nNew Zealand 500,700 / 1,064,000 / 113%\nUnited Kingdom 400,000 / 640,000 / 60%\nUnited States 300,000 / 400,000 / 33%\nIndonesia 150,000 / 340,000 / 127%\nFiji 120,000 / 257,000 / 114%\nJapan 100,000 / 250,000 / 150%\nChina 86,000 / 300,000 / 249%'],
+    ['Staff qualifications in an advertising company', 'The charts below show the qualifications of staff in an advertising company in 1990 and 2010.',
+      'Two pie charts, staff qualifications, 1990 → 2010:\nPh.D. – Science 12% → 30%\nPh.D. – Art 2% → 5%\nMaster – Science 29% → 29%\nMaster – Art 21% → 23%\nFirst degree – Science 20% → 11%\nFirst degree – Art 15% → 2%']
+  ];
+  const task2 = [
+    ['Sports sponsorship by companies', 'Some companies sponsor sports as a way to advertise themselves. Some people think this is good, while others think there are disadvantages. Discuss both views and give your opinion.'],
+    ['Should university students do other activities?', 'Full-time university students spend a lot of time studying. Some say they should do other activities too. To what extent do you agree or disagree?'],
+    ['Violent films and computer games', 'Films and computer games that contain violence are very popular. Some people believe they have a negative effect on society and should therefore be banned. Others, however, argue that they are harmless and help people to relax. Discuss both views and give your own opinion.'],
+    ['Printed books in the digital era', 'Some people think that printed books are no longer necessary in this digital era, as all writing can be stored electronically. Others think that printed books still play an important role. Discuss both views and give your opinion.'],
+    ['English as a global language', 'The advantages of the spread of English as a global language will continue to outweigh its disadvantages. To what extent do you agree or disagree?'],
+    ['Intelligence and leaders', 'Intelligence is the most important quality for a leader. Do you agree or disagree?'],
+    ['Live performances or screens?', 'There is no need to go out to see live performances, such as concerts, because it is better to watch them on television or a computer screen. To what extent do you agree or disagree?'],
+    ['Is the news a waste of time?', 'Some people say that reading newspapers and watching TV news is a waste of time because the news has no direct connection with people’s lives. To what extent do you agree or disagree?'],
+    ['Environmental problems: individuals or governments?', 'Some people think that environmental problems are too big for individuals to solve, while others think that the government cannot solve these problems unless individuals take action. Discuss both views and give your own opinion.'],
+    ['Class size in language learning', 'Some people believe that smaller class sizes are more beneficial for language learning, while others argue that class size does not matter when learning a language. Discuss both views and give your own opinion.'],
+    ['Measuring a country’s success', 'Economic progress is often used to measure a country’s success. However, some people believe that other factors are more important. What other factors should be considered when measuring a country’s success? Do you think one factor is more important than the others?'],
+    ['Preventing illness: pollution and housing', 'Some people say that to prevent illness and disease, governments should focus more on reducing environmental pollution and housing problems. To what extent do you agree or disagree?']
+  ];
+  task1.forEach((t, i) => App.addTest({
+    id: 'w1-practice-' + (i + 1), skill: 'writing', task: 1, minutes: 20, order: 100 + i, source: SRC + ' ' + (i + 1), group: 'Task 1 · from your PDF',
+    title: t[0], prompt: t[1] + T1, image: 'tests/img/writing/t1-' + String(i + 1).padStart(2, '0') + '.jpg', chartData: t[2]
+  }));
+  task2.forEach((t, i) => App.addTest({
+    id: 'w2-practice-' + (i + 1), skill: 'writing', task: 2, minutes: 40, order: 100 + i, source: SRC + ' ' + (i + 1), group: 'Task 2 · from your PDF',
+    title: t[0], prompt: t[1] + T2
+  }));
+})();

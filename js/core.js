@@ -45,6 +45,32 @@
     return Array.from(new Set(out.map(App.norm).filter(Boolean)));
   };
   App.isCorrect = (q, given) => given != null && App.norm(given) !== '' && App.variants(q.answer, q.accept).includes(App.norm(given));
+  // Marks a whole Reading/Listening try. In a "Choose TWO letters" group each right letter counts once, in whichever box.
+  App.markAll = (test, answers) => {
+    const results = {};
+    let score = 0, total = 0;
+    (test.groups || []).forEach(g => {
+      const type = App.typeLabel(g);
+      if (g.type === 'multi') {
+        const right = String(g.questions[0].answer).split('|');
+        const given = Array.from(new Set(g.questions.map(q => answers[q.n]).filter(Boolean)));
+        const hits = given.filter(x => right.includes(x)), order = hits.concat(given.filter(x => !right.includes(x)));
+        const missing = right.filter(x => !hits.includes(x));
+        g.questions.forEach((q, i) => {
+          const v = order[i] || '', ok = right.includes(v);
+          total++; if (ok) score++;
+          results[q.n] = { given: v, ok, type, text: q.text, answer: ok ? v : (missing.shift() || right[0]) };
+        });
+        return;
+      }
+      g.questions.forEach(q => {
+        const ok = App.isCorrect(q, answers[q.n]);
+        total++; if (ok) score++;
+        results[q.n] = { given: answers[q.n] || '', ok, type, text: q.text, answer: String(q.answer).split('|')[0] };
+      });
+    });
+    return { results, score, total };
+  };
 
   // Raw score → band. One passage/part is scaled to 40 questions; these are the usual Academic tables.
   const LISTENING = [[39, 9], [37, 8.5], [35, 8], [32, 7.5], [30, 7], [26, 6.5], [23, 6], [18, 5.5], [16, 5], [13, 4.5], [10, 4], [8, 3.5], [6, 3], [4, 2.5], [1, 1]];
@@ -66,16 +92,71 @@
   App.questionsOf = test => (test.groups || []).flatMap(g => g.questions.map(q => Object.assign({ group: g }, q)));
 
   // ---------- the test library (built-in files + your own from the Constructor) ----------
-  App.addTest = t => { if (!App.builtIn[t.id]) App.builtInOrder.push(t.id); App.builtIn[t.id] = t; };
-  App.getTest = id => App.builtIn[id] || (App.state.customTests || {})[id] || null;
+  // Big tests are listed in tests/catalog.js (title, skill, parts…) and their full file is loaded only when you open one.
+  App.catalog = Object.create(null);
+  App.addCatalog = list => list.forEach(m => { App.catalog[m.id] = m; });
+  App.addTest = t => {
+    const m = App.catalog[t.id];      // a test loaded on demand keeps what the catalog says about it (its library section, question count…)
+    if (m) Object.keys(m).forEach(k => { if (t[k] == null) t[k] = m[k]; });
+    if (!App.builtIn[t.id]) App.builtInOrder.push(t.id);
+    App.builtIn[t.id] = t;
+  };
+  App.getTest = id => App.builtIn[id] || (App.state.customTests || {})[id] || App.catalog[id] || null;
+  App.isStub = t => !!(t && t.file && !App.builtIn[t.id]);
+  const loading = {};
+  App.loadTest = id => {
+    const t = App.getTest(id);
+    if (!t) return Promise.reject(new Error('Test not found'));
+    if (!App.isStub(t)) return Promise.resolve(t);
+    return loading[id] || (loading[id] = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = t.file;
+      s.onload = () => App.builtIn[id] ? res(App.builtIn[id]) : rej(new Error('The test file is broken'));
+      s.onerror = () => { delete loading[id]; s.remove(); rej(new Error('Could not load the test — check the internet')); };
+      document.head.appendChild(s);
+    }));
+  };
+  // A view that needs the whole test: shows "Loading…" and draws itself again once the file is in.
+  App.needTest = (el, id) => {
+    const t = App.getTest(id);
+    if (!App.isStub(t)) return t;
+    const hash = location.hash;
+    el.innerHTML = '<div class="page narrow"><p class="muted"><span class="spinner"></span> Loading the test…</p></div>';
+    App.loadTest(id).then(() => { if (location.hash === hash) App.render(); })
+      .catch(e => { if (location.hash === hash) el.innerHTML = '<div class="page narrow"><h1>Could not open the test</h1><p class="muted">' + App.esc(e.message) + '</p><button class="btn" onclick="location.reload()">Try again</button></div>'; });
+    return null;
+  };
+  const ord = t => (t.order != null ? t.order : 9000);     // tests without an order (the old samples) come after the ones from your files
   App.allTests = skill => {
     const own = Object.values(App.state.customTests || {}).sort((a, b) => (a.created || 0) - (b.created || 0));
-    return App.builtInOrder.map(id => App.builtIn[id]).concat(own).filter(t => !skill || t.skill === skill);
+    const listed = Object.values(App.catalog).map(m => App.builtIn[m.id] || m);
+    const files = App.builtInOrder.filter(id => !App.catalog[id]).map(id => App.builtIn[id]);
+    const ordered = listed.concat(files).map((t, i) => [t, i]).sort((a, b) => (ord(a[0]) - ord(b[0])) || a[1] - b[1]).map(x => x[0]);
+    return ordered.concat(own).filter(t => !skill || t.skill === skill);
   };
-  App.testSubtitle = t => {
+
+  // ---------- listening tests in parts ----------
+  // "2-4" ↔ [2, 4]. A listening test with `parts` can be done in pieces: Parts 2 & 4 one day, Parts 1 & 3 another.
+  App.partsKey = parts => (parts || []).join('-');
+  App.parseParts = s => String(s || '').split('-').map(Number).filter(n => n >= 1 && n <= 4);
+  App.partsName = parts => !parts || !parts.length ? 'Full test' : (parts.length > 1 ? 'Parts ' : 'Part ') + parts.join(' & ');
+  // The test as one exam made of the chosen parts (or all of them).
+  App.partView = (test, parts) => {
+    if (!test.parts) return test;
+    const chosen = test.parts.filter(p => !parts || !parts.length || parts.includes(p.n));
+    return Object.assign({}, test, {
+      chosenParts: chosen.map(p => p.n),
+      groups: chosen.flatMap(p => p.groups),
+      paragraphs: chosen.flatMap(p => [{ heading: 'Part ' + p.n + (p.title ? ' · ' + p.title : '') }].concat(p.paragraphs)),
+      minutes: Math.max(8, chosen.length * 8)
+    });
+  };
+  App.testSubtitle = (t, parts) => {
     if (t.skill === 'reading') return 'Passage · ' + (t.minutes || 20) + ' min';
+    if (t.skill === 'listening' && t.parts) return App.partsName(parts) + ' · about ' + (parts && parts.length ? parts.length * 8 : 32) + ' min';
     if (t.skill === 'listening') return 'Part ' + (t.part || 1) + ' · about ' + (t.minutes || 8) + ' min';
     if (t.skill === 'writing') return 'Task ' + t.task + ' · ' + (t.minutes || (t.task === 1 ? 20 : 40)) + ' min';
+    if (t.skill === 'speaking' && t.exam) return 'Parts 1, 2 & 3 · about 14 min';
     if (t.skill === 'speaking') return 'Part ' + t.part + ' · about ' + ({ 1: 5, 2: 4, 3: 5 }[t.part] || 5) + ' min';
     return '';
   };
@@ -85,7 +166,8 @@
   const fresh = () => ({
     version: 1, updatedAt: 0,
     settings: { examDate: '', targetBand: 7, aiUrl: '', syncCode: '', onboarded: false },
-    days: {},          // 'YYYY-MM-DD' → { type: 'A'|'B', tasks: [{ skill, testId }], done: { skill: attemptId }, rest: false }
+    days: {},          // 'YYYY-MM-DD' → { type: 1–4, tasks: [{ skill, testId, parts? }], done: { skill: attemptId }, rest: false }
+    analysis: {},      // testId → { evidence, synonyms } found by the AI for tests that came without them
     attempts: {},      // id → one try at a test (any skill)
     words: {},         // id → a synonym pair in your word bank (spaced review)
     phrases: [],       // saved useful phrases

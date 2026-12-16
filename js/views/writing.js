@@ -57,7 +57,7 @@
         '<div class="cols"><div>' + aiBox +
         '<details class="card"' + (ai ? '' : ' open') + '><summary><h3>Self-check</h3></summary><ul class="checklist">' + CHECK[test.task].map((t, i) => '<li><label><input type="checkbox" data-c="' + i + '"' + (a.selfCheck[i] ? ' checked' : '') + '> ' + esc(t) + '</label></li>').join('') + '</ul></details></div>' +
         '<div><details class="card" open><summary><h3>Your answer</h3></summary><div class="essay">' + esc(a.text).replace(/\n/g, '<br>') + '</div></details>' +
-        '<details class="card"><summary><h3>The task</h3></summary><p>' + esc(test.prompt).replace(/\n/g, '<br>') + '</p>' + (test.chart ? App.chartSVG(test.chart) : '') + '</details>' +
+        '<details class="card"><summary><h3>The task</h3></summary><p>' + esc(test.prompt).replace(/\n/g, '<br>') + '</p>' + (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + '</details>' +
         (test.model ? '<details class="card"><summary><h3>Model answer</h3></summary><div class="essay">' + esc(test.model).replace(/\n/g, '<br>') + '</div></details>' : '') +
         (test.phrases && test.phrases.length ? '<section class="card"><h3>Useful phrases</h3><ul class="phrases">' + test.phrases.map(p => '<li><span>' + esc(p) + '</span><button class="link save-phrase" data-phrase="' + esc(p) + '">' + (App.state.phrases.some(x => x.text === p) ? 'Saved ✓' : '+ Save') + '</button></li>').join('') + '</ul></section>' : '') +
         '</div></div><div class="row center"><a class="btn" href="#/today">Back to Today</a><button class="btn ghost" id="again">Write this task again</button></div></div>';
@@ -69,7 +69,7 @@
     const check = async () => {
       render('busy');
       try {
-        const r = await App.ai.call({ job: 'writing', task: test.task, prompt: test.prompt, chart: App.chartText(test.chart), text: a.text });
+        const r = await App.ai.call({ job: 'writing', task: test.task, prompt: test.prompt, chart: test.chartData || App.chartText(test.chart), text: a.text });
         a.ai = r.result; a.aiError = '';
       } catch (e) { a.aiError = e.message; }
       App.save();

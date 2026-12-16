@@ -1,12 +1,18 @@
 # IELTS Daily
 
-A calm, daily IELTS plan. Two tasks a day, never more:
+A calm, daily IELTS plan. Two tasks a day, never more, in a 4-day cycle:
 
-- **Day A** — one Listening part + one Writing task
-- **Day B** — one Speaking part + one Reading passage
+- **Day 1** — one Reading passage + a full Speaking test
+- **Day 2** — Listening Parts 2 & 4 + Writing Task 1
+- **Day 3** — one Reading passage + a full Speaking test
+- **Day 4** — Listening Parts 1 & 3 (of the same test as day 2) + Writing Task 2
 
-A day you don't finish is not carried over: tomorrow is still just two tasks, and the day type only switches after a
+A day you don't finish is not carried over: tomorrow is still just two tasks, and the cycle only moves on after a
 finished day. One rest day a week keeps the streak.
+
+The full Speaking test runs like the exam: about 10 Part 1 questions (up to 4 per topic), a Part 2 card (press **Prep**:
+notepad + 1 minute, then a red 10-second countdown after which the recording starts by itself, up to 2 minutes), and
+Part 3 questions on the same subject. The AI gives feedback after every answer, then one estimated band.
 
 Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `main` branch
 (Settings → Pages → Deploy from a branch → `main`, `/ (root)`).
@@ -35,8 +41,11 @@ Without the worker the site still works: Writing shows the self-check list, Spea
 
 ## Tests
 
-The `tests/` folder has one file per test (or a few per file) and `tests/manifest.js` lists them in order — the daily
-plan takes them in that order. The tests there now are **original samples** to show the format; real tests replace them.
+`tests/catalog.js` lists the Reading passages and Listening tests (converted from HTML files) in the order the daily
+plan takes them; each test's body (`tests/reading/*.js`, `tests/listening/*.js`) loads only when it is opened.
+Listening tests have `parts: [{ n, title, start }]` (start = seconds into the recording) so they can be done in halves.
+`tests/speaking-bank.js` holds the Part 1 topics and Part 2/3 cards for the full speaking test, `tests/writing-bank.js`
+the Writing tasks. `tests/manifest.js` loads these plus a few original samples (listed last).
 
 Reading/Listening format (see `tests/reading-sample-bees.js`):
 

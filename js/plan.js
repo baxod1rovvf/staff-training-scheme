@@ -1,49 +1,82 @@
-// The daily plan (Day A = Listening + Writing, Day B = Speaking + Reading), the streak and the word bank.
+// The daily plan — a 4-day cycle:
+//   Day 1: one Reading passage + a full Speaking test      Day 2: Listening Parts 2 & 4 + Writing Task 1
+//   Day 3: one Reading passage + a full Speaking test      Day 4: Listening Parts 1 & 3 (same test) + Writing Task 2
+// Also the streak and the word bank.
 (function () {
   const App = window.App;
-  const DAY_SKILLS = { A: ['listening', 'writing'], B: ['speaking', 'reading'] };
-  App.DAY_SKILLS = DAY_SKILLS;
+  const DAYS = {
+    1: [{ skill: 'reading' }, { skill: 'speaking' }],
+    2: [{ skill: 'listening', parts: [2, 4] }, { skill: 'writing', task: 1 }],
+    3: [{ skill: 'reading' }, { skill: 'speaking' }],
+    4: [{ skill: 'listening', parts: [1, 3] }, { skill: 'writing', task: 2 }]
+  };
+  App.DAYS = DAYS;
+  const OLD = { A: 3, B: 2 };      // the old 2-day plan: after "Listening + Writing" comes Reading + Speaking, and the other way round
+  const nextType = type => OLD[type] || (Number(type) % 4) + 1;
+  App.dayLabel = type => (DAYS[type] || DAYS[1]).map(t => App.skillName[t.skill] + (t.parts ? ' ' + t.parts.join(' & ') : t.task ? ' Task ' + t.task : '')).join(' + ');
 
   const isComplete = day => day && !day.rest && day.tasks.every(t => day.done[t.skill]);
   const counts = day => day && (day.rest || isComplete(day));
+  const lastDone = (testId, ok) => { const a = App.attemptsOf(testId, true).filter(ok || (() => true)); return a.length ? a[a.length - 1].finishedAt : 0; };
 
   // The next test for a skill: the first one you have never finished; when all are done, the one done longest ago.
-  function nextTest(skill, avoid) {
-    const tests = App.allTests(skill).filter(t => !(avoid || []).includes(t.id));
+  // Tests listed first in the library come first (the samples come last).
+  function nextTest(skill, want) {
+    want = want || {};
+    if (skill === 'speaking') return { testId: 'speaking-exam', redo: false };
+    if (skill === 'listening') return nextListening(want.parts || [1, 2, 3, 4]);
+    let tests = App.allTests(skill).filter(t => !(want.avoid || []).includes(t.id));
+    if (skill === 'writing' && want.task && tests.some(t => t.task === want.task)) tests = tests.filter(t => t.task === want.task);
     if (!tests.length) return null;
-    let pool = tests;
-    if (skill === 'writing') {   // take turns: Task 1, then Task 2
-      const last = App.attemptsBySkill('writing').slice(-1)[0];
-      const lastTask = last && (App.getTest(last.testId) || {}).task;
-      const other = tests.filter(t => t.task !== lastTask && !App.attemptsOf(t.id, true).length);
-      if (lastTask && other.length) pool = other;
-    }
-    const fresh = pool.find(t => !App.attemptsOf(t.id, true).length) || tests.find(t => !App.attemptsOf(t.id, true).length);
+    const fresh = tests.find(t => !App.attemptsOf(t.id, true).length);
     if (fresh) return { testId: fresh.id, redo: false };
     const oldest = tests.slice().sort((a, b) => lastDone(a.id) - lastDone(b.id))[0];
     return { testId: oldest.id, redo: true };
   }
-  function lastDone(testId) { const a = App.attemptsOf(testId, true); return a.length ? a[a.length - 1].finishedAt : 0; }
+  // Listening comes in halves of one test: Parts 2 & 4 first, Parts 1 & 3 of the same test on the next listening day.
+  function nextListening(parts) {
+    const key = App.partsKey(parts), tests = App.allTests('listening').filter(t => t.parts);
+    if (!tests.length) return null;
+    const did = (t, k) => App.attemptsOf(t.id, true).some(a => !a.parts || App.partsKey(a.parts) === k ||
+      (a.parts.length && App.parseParts(k).every(n => a.parts.includes(n))));
+    const other = key === '1-3' ? '2-4' : key === '2-4' ? '1-3' : '';
+    const half = other && tests.find(t => did(t, other) && !did(t, key));
+    if (half) return { testId: half.id, parts, redo: false };
+    const fresh = tests.find(t => !did(t, key) && !(other && did(t, other)));
+    if (fresh) return { testId: fresh.id, parts, redo: false };
+    const any = tests.find(t => !did(t, key));
+    if (any) return { testId: any.id, parts, redo: false };
+    const oldest = tests.slice().sort((a, b) => lastDone(a.id) - lastDone(b.id))[0];
+    return { testId: oldest.id, parts, redo: true };
+  }
+  const makeTasks = type => DAYS[type].map(w => Object.assign({ skill: w.skill }, w.parts ? { parts: w.parts } : {}, w.task ? { task: w.task } : {},
+    nextTest(w.skill, w) || { testId: null }));
 
   // Today's two tasks. A day you didn't finish is NOT carried over: tomorrow is still just two tasks,
-  // and the day type only switches after a finished day.
+  // and the day type only moves on after a finished day.
   App.plan = {
     isComplete, counts,
     today() {
       const key = App.today(), s = App.state;
       let day = s.days[key];
+      // a day made by the old 2-day plan with nothing done yet → make it again with the new plan
+      if (day && !DAYS[day.type] && !Object.keys(day.done).length && !day.rest) day = null;
       if (!day) {
         const past = Object.keys(s.days).filter(k => k < key).sort();
         const lastFinished = past.reverse().map(k => s.days[k]).find(isComplete);
-        const type = lastFinished ? (lastFinished.type === 'A' ? 'B' : 'A') : 'A';
-        day = { type, tasks: DAY_SKILLS[type].map(skill => Object.assign({ skill }, nextTest(skill) || { testId: null })), done: {}, rest: false };
+        const type = lastFinished ? nextType(lastFinished.type) : 1;
+        day = { type, tasks: makeTasks(type), done: {}, rest: false };
         s.days[key] = day;
         App.save(true);
       }
       // a task's test may have been removed (Constructor) → pick again
-      day.tasks.forEach(t => { if (!day.done[t.skill] && (!t.testId || !App.getTest(t.testId))) Object.assign(t, nextTest(t.skill) || { testId: null }); });
+      day.tasks.forEach(t => {
+        if (!day.done[t.skill] && (!t.testId || !App.getTest(t.testId))) Object.assign(t, nextTest(t.skill, t) || { testId: null });
+      });
       return day;
     },
+    // The link that opens a task.
+    taskHref(t) { return '#/test/' + encodeURIComponent(t.testId) + (t.parts ? '/' + App.partsKey(t.parts) : ''); },
     // Called when you finish any test: it ticks today's task for that skill.
     taskDone(skill, attemptId) {
       const day = App.plan.today();
@@ -73,7 +106,7 @@
       return n;
     },
     nextTest,
-    tomorrowType() { const d = App.plan.today(); return isComplete(d) ? (d.type === 'A' ? 'B' : 'A') : d.type; }
+    tomorrowType() { const d = App.plan.today(); return isComplete(d) ? nextType(d.type) : d.type; }
   };
 
   // ---------- word bank (synonyms you learn), reviewed after 1, 2, 4, 7, 15, 30 days ----------

@@ -390,3 +390,81 @@ blockquote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--warm
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- converted tests: layouts, pictures, "choose two", teacher's notes ---------- */
+.group .kind { display: inline-block; font-size: .74rem; font-weight: 700; color: var(--muted); background: var(--bg); border-radius: 999px; padding: 2px 10px; margin: -2px 0 6px; }
+.gimg { display: block; max-width: 100%; height: auto; margin: 6px 0 14px; border-radius: var(--r-sm); border: 1px solid var(--line); background: #fff; }
+.layout { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 14px 16px; margin-bottom: 12px; font-size: .95rem; line-height: 1.7; overflow-x: auto; }
+.layout ul, .layout ol { margin: 4px 0 8px; padding-left: 20px; }
+.layout li { margin: 3px 0; }
+.layout p { margin: 0 0 6px; }
+.layout table { border-collapse: collapse; width: 100%; margin: 4px 0 8px; font-size: .9rem; }
+.layout th, .layout td { border: 1px solid var(--line-2); padding: 6px 8px; vertical-align: top; text-align: left; }
+.layout th { background: var(--bg); }
+.layout .lt-title { font-weight: 800; text-align: center; margin-bottom: 8px; }
+.layout .lt-sub { font-weight: 700; margin: 10px 0 4px; }
+.layout .lt-box, .layout .summary-box, .layout .notes-box { border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 10px 12px; margin-bottom: 10px; }
+.layout .lt-flow { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+.layout .lt-step { border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 8px 12px; background: #fff; }
+.layout .lt-arrow { text-align: center; color: var(--muted); line-height: 1.2; }
+.layout .sbs { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.layout .sbs > * { flex: 1 1 220px; }
+.layout img { max-width: 100%; height: auto; }
+.slot { white-space: nowrap; }
+.layout input.gap { width: 130px; min-height: 30px; margin: 2px 4px; }
+select.gapsel { min-height: 32px; margin: 2px 4px; padding: 2px 6px; font-weight: 700; max-width: 230px; }
+input.gap::placeholder { color: var(--line-2); font-weight: 700; }
+.multi-stem { font-weight: 600; }
+.phead { font: 800 .82rem var(--ui); text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin: 22px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.phead:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.psub { color: var(--muted); font-style: italic; }
+em.tnote { font: 600 .78rem var(--ui); font-style: normal; color: #8a5a12; background: var(--warm-soft); border-radius: 6px; padding: 1px 6px; margin: 0 2px; white-space: nowrap; }
+.tnote-box { font-size: .88rem; background: var(--warm-soft); border-radius: var(--r-sm); padding: 6px 10px; }
+
+/* the listening player for a recording played part by part */
+.pp { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pp-main { flex: 1 1 220px; min-width: 0; }
+.pp-top { display: flex; justify-content: space-between; gap: 8px; font-size: .9rem; margin-bottom: 4px; }
+.pp-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.pp-bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .25s linear; }
+.pp-segs { margin-top: 8px; gap: 10px; }
+#pp-play { min-width: 104px; }
+
+/* library: sections you can fold */
+details.libsec > summary { list-style: none; cursor: pointer; }
+details.libsec > summary::-webkit-details-marker { display: none; }
+details.libsec > summary h2::before { content: '▸'; color: var(--muted); margin-right: 8px; transition: transform .15s var(--ease); display: inline-block; }
+details.libsec[open] > summary h2::before { transform: rotate(90deg); }
+.trow.was-done b { color: var(--muted); }
+.library .subtabs small { color: var(--muted); font-weight: 600; }
+
+/* the full speaking test */
+.steps-list { padding-left: 20px; }
+.steps-list li { margin-bottom: 8px; }
+.check { display: flex; align-items: center; gap: 8px; margin: 6px 0 16px; font-weight: 600; }
+.rec.wait { background: var(--bg); color: var(--muted); }
+.rec.wait .dot { background: var(--muted); animation: none; }
+.question.small { font-size: 1.2rem; margin: 4px 0 10px; }
+.transcript { font: 1rem/1.6 var(--serif); color: var(--ink); background: var(--surface); border-left: 3px solid var(--line-2); padding: 8px 14px; border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.notepad textarea { min-height: 150px; font: 1rem/1.5 var(--ui); background: #fffdf3; }
+.redten { text-align: center; background: var(--bad); color: #fff; border-radius: var(--r); padding: 18px 16px 14px; margin-bottom: 16px; animation: pulse-red 1s ease-in-out infinite; }
+.redten p { margin: 0; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.redten b { display: block; font: 800 4.2rem/1 var(--ui); font-variant-numeric: tabular-nums; margin: 6px 0; }
+.redten small { opacity: .9; }
+@keyframes pulse-red { 50% { background: #8f3420; } }
+@media (prefers-reduced-motion: reduce) { .redten { animation: none; } .pp-bar i { transition: none; } }
+/* phones: a library row puts its buttons under the title; the player keeps Play and ±10 s on one line, the bar below */
+@media (max-width: 600px) {
+  .trow { flex-direction: column; align-items: stretch; }
+  .trow > .row { justify-content: flex-start; }
+  .pp-main { order: 3; flex-basis: 100%; }
+}
+.fbmini { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; margin: 10px 0 16px; }
+.fbmini.loading { display: flex; gap: 10px; align-items: center; color: var(--muted); }
+.fbmini.warn { background: var(--warm-soft); border-color: transparent; }
+.fbmini-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 8px; }
+.fbmini .bandpill, .eyebrow .bandpill { grid-column: auto; grid-row: auto; font-size: 1.2rem; }
+.eyebrow .bandpill { font-size: .9rem; text-transform: none; }
+.fbmini ul { margin: 6px 0; }
+.parthead { margin: 18px 0 10px; font-size: 1rem; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
+.cuecard.small { padding: 12px 16px; font-size: .92rem; }

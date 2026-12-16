@@ -36,10 +36,11 @@
     const cards = day.tasks.map(t => {
       const test = t.testId && App.getTest(t.testId), att = day.done[t.skill] && s.attempts[day.done[t.skill]];
       if (!test) return '<article class="task empty">' + App.skillIcon(t.skill) + '<div class="task-body"><h3>' + App.skillName[t.skill] + '</h3><p class="muted">No ' + t.skill + ' tests in the library yet. Add one in the <a href="#/constructor">Constructor</a>.</p></div></article>';
-      const open = att ? '#/attempt/' + att.id : '#/test/' + test.id;
-      const draft = !att && (s.drafts[test.id] || Object.values(s.attempts).some(a => a.testId === test.id && !a.finishedAt));
+      const open = att ? '#/attempt/' + att.id : App.plan.taskHref(t);
+      const draft = !att && t.skill !== 'speaking' && (s.drafts[test.id] || Object.values(s.attempts).some(a => a.testId === test.id && !a.finishedAt && App.partsKey(a.parts) === App.partsKey(t.parts)));
       return '<article class="task' + (att ? ' is-done' : '') + '">' + App.skillIcon(t.skill) +
-        '<div class="task-body"><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(test) + (t.redo ? ' · redo' : '') + '</p><h3>' + esc(test.title) + '</h3>' +
+        '<div class="task-body"><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(test, t.parts) + (t.redo ? ' · redo' : '') + '</p><h3>' + esc(test.title) + '</h3>' +
+        (test.source && t.skill !== 'speaking' ? '<p class="small muted">' + esc(test.source) + '</p>' : '') +
         (att ? '<p class="done-line">✓ ' + esc(resultLine(att)) + '</p>' : '') + '</div>' +
         '<a class="btn' + (att ? ' ghost' : '') + '" href="' + open + '">' + (att ? 'See analysis' : draft ? 'Continue' : 'Start') + '</a></article>';
     }).join('');
@@ -51,11 +52,11 @@
 
     const nextType = App.plan.tomorrowType();
     let status = '';
-    if (day.rest) status = '<section class="card calm"><h2>Rest day 🌿</h2><p>Enjoy it — your streak is safe. Tomorrow: ' + App.DAY_SKILLS[day.type].map(x => App.skillName[x]).join(' + ') + '.</p><button class="btn ghost" id="unrest">I want to study after all</button></section>';
-    else if (done) status = '<section class="card calm"><h2>Today is done ✓</h2><p>That\'s enough for today — stopping here is part of the plan. Tomorrow: <b>' + App.DAY_SKILLS[nextType].map(x => App.skillName[x]).join(' + ') + '</b>.</p></section>';
+    if (day.rest) status = '<section class="card calm"><h2>Rest day 🌿</h2><p>Enjoy it — your streak is safe. Tomorrow: ' + esc(App.dayLabel(day.type)) + '.</p><button class="btn ghost" id="unrest">I want to study after all</button></section>';
+    else if (done) status = '<section class="card calm"><h2>Today is done ✓</h2><p>That\'s enough for today — stopping here is part of the plan. Tomorrow: <b>' + esc(App.dayLabel(nextType)) + '</b>.</p></section>';
 
     el.innerHTML = '<div class="page today">' +
-      '<header class="page-head"><div><p class="eyebrow">' + esc(App.niceDate(App.today())) + '</p><h1>' + (day.rest ? 'Rest day' : 'Day ' + day.type + ' · ' + App.DAY_SKILLS[day.type].map(x => App.skillName[x]).join(' + ')) + '</h1>' +
+      '<header class="page-head"><div><p class="eyebrow">' + esc(App.niceDate(App.today())) + (day.rest ? '' : ' · day ' + day.type + ' of 4') + '</p><h1>' + (day.rest ? 'Rest day' : esc(App.dayLabel(day.type))) + '</h1>' +
       (!done && !day.rest ? '<p class="muted">Two tasks. That\'s the whole day.</p>' : '') + '</div><div class="chips">' + chips.join('') + '</div></header>' +
       onboarding + status +
       (day.rest ? '' : '<div class="tasks">' + cards + '</div>') +

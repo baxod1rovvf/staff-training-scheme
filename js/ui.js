@@ -10,12 +10,16 @@
     if (i < 0) i = text.toLowerCase().indexOf(ev.toLowerCase());
     return i;
   }
-  App.findEvidence = (test, ev) => (test.paragraphs || []).some(p => locate(p.text, ev) >= 0);
-  App.renderPassage = (test, marks) => {
-    marks = marks || {};
+  App.findEvidence = (test, ev) => (test.paragraphs || []).some(p => p.text && locate(p.text, ev) >= 0);
+  // ⟦…⟧ in a transcript = the teacher's note about a trap; shown in the analysis, hidden elsewhere
+  const notes = (html, show) => html.replace(/⟦([^⟧]*)⟧/g, show ? '<em class="tnote">$1</em>' : '').replace(/[⟦⟧]/g, '');
+  App.plainText = t => String(t || '').replace(/\s*⟦[^⟧]*⟧\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  App.renderPassage = (test, marks, opts) => {
+    marks = marks || {}; opts = opts || {};
     const qs = App.questionsOf(test).filter(q => marks[q.n] && q.evidence);
     return (test.paragraphs || []).map((p, pi) => {
-      const text = p.text, ranges = [];
+      if (p.heading) return '<h3 class="phead">' + esc(p.heading) + '</h3>';
+      const text = p.text || '', ranges = [];
       qs.forEach(q => { const s = locate(text, q.evidence); if (s >= 0) ranges.push({ s, e: s + q.evidence.length, n: q.n }); });
       let html = '';
       if (!ranges.length) html = esc(text);
@@ -32,7 +36,7 @@
         }
       }
       const head = p.label ? '<span class="plabel">' + esc(p.label) + '</span>' : p.speaker ? '<span class="speaker">' + esc(p.speaker) + '</span>' : '';
-      return '<p class="para' + (p.speaker ? ' line' : '') + '" data-i="' + pi + '">' + head + '<span class="ptext">' + html + '</span></p>';
+      return '<p class="para' + (p.speaker ? ' line' : '') + '" data-i="' + pi + '">' + head + '<span class="ptext">' + notes(html, opts.notes) + '</span></p>';
     }).join('');
   };
   // Click a question → scroll the passage to its sentence and make it pulse.
@@ -46,33 +50,88 @@
 
   // ---------- question inputs ----------
   const CHOICES = { tfng: ['TRUE', 'FALSE', 'NOT GIVEN'], ynng: ['YES', 'NO', 'NOT GIVEN'] };
-  App.choicesOf = (g, q) => CHOICES[g.type] ? CHOICES[g.type].map(k => ({ k, t: k })) : g.type === 'mcq' ? (q.options || []) : g.type === 'match' ? (g.options || []) : [];
-  App.renderGroups = (test, answers, opts) => {
-    answers = answers || {}; opts = opts || {};
+  App.choicesOf = (g, q) => CHOICES[g.type] ? CHOICES[g.type].map(k => ({ k, t: k })) : g.type === 'mcq' ? (q.options || []) :
+    (g.type === 'match' || g.type === 'multi' || g.type === 'gap') ? (g.options || []) : [];
+
+  // The layout of a notes / table / flow-chart group comes from the test file: only plain, safe tags are kept.
+  const OK_TAGS = new Set(['DIV', 'P', 'SPAN', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'STRONG', 'B', 'EM', 'I', 'U', 'BR', 'H4', 'H5', 'H6', 'IMG', 'SUP', 'SUB', 'SMALL']);
+  const OK_CLASS = /^(lt-[a-z]+|gapslot|sbs|summary-box|notes-block|notes-box|flow-chart)$/;
+  App.safeSrc = src => /^(https:\/\/|tests\/img\/)[^"'<>\s]+$/.test(String(src || '')) ? src : '';
+  App.cleanHTML = html => {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = String(html || '');
+    const walk = node => Array.from(node.children).forEach(ch => {
+      if (!OK_TAGS.has(ch.tagName)) { ch.replaceWith(document.createTextNode(ch.textContent)); return; }
+      Array.from(ch.attributes).forEach(a => {
+        const n = a.name, v = a.value;
+        const keep = n === 'class' || n === 'alt' || (n === 'data-n' && /^\d+$/.test(v)) || ((n === 'colspan' || n === 'rowspan') && /^\d+$/.test(v)) || (n === 'src' && ch.tagName === 'IMG' && App.safeSrc(v));
+        if (!keep) ch.removeAttribute(n);
+      });
+      if (ch.hasAttribute('class')) ch.setAttribute('class', ch.getAttribute('class').split(/\s+/).filter(c => OK_CLASS.test(c)).join(' '));
+      if (ch.tagName === 'IMG') ch.setAttribute('loading', 'lazy');
+      walk(ch);
+    });
+    walk(tpl.content);
+    return tpl;
+  };
+  const letterKeys = g => g.options && g.options.length && g.options.every(o => /^([A-Z]|[ivx]{1,5})$/.test(o.k));
+  // one gap: a text box, or a drop-down of letters when the group has a box of options
+  const gapField = (g, q, v) => letterKeys(g)
+    ? '<select class="gapsel" data-n="' + q.n + '" aria-label="Answer ' + q.n + '"><option value="">' + q.n + '</option>' +
+      g.options.map(o => '<option value="' + esc(o.k) + '"' + (v === o.k ? ' selected' : '') + '>' + esc(o.k) + (o.t ? ' — ' + esc(o.t.slice(0, 40)) : '') + '</option>').join('') + '</select>'
+    : '<input class="gap" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-n="' + q.n + '" value="' + esc(v) + '" placeholder="' + q.n + '" aria-label="Answer ' + q.n + '">';
+  const optList = g => g.options && g.options.some(o => o.t && o.t !== 'Paragraph ' + o.k)
+    ? '<ul class="optlist">' + g.options.map(o => '<li><b>' + esc(o.k) + '</b> ' + esc(o.t) + '</li>').join('') + '</ul>' : '';
+
+  function questionItem(g, q, v) {
+    let field;
+    if (g.type === 'gap') {
+      const parts = String(q.text).split('___');
+      field = '<div class="qtext">' + (parts.length > 1 ? esc(parts[0]) + gapField(g, q, v) + esc(parts.slice(1).join('___')) : esc(q.text) + ' ' + gapField(g, q, v)) + '</div>';
+    } else if (g.type === 'match') {
+      field = '<div class="qtext">' + esc(q.text) + '</div><select data-n="' + q.n + '" aria-label="Answer ' + q.n + '"><option value="">Choose…</option>' +
+        g.options.map(o => '<option value="' + esc(o.k) + '"' + (v === o.k ? ' selected' : '') + '>' + esc(o.k) + (o.t && o.t !== 'Paragraph ' + o.k ? ' — ' + esc(o.t.slice(0, 60)) : '') + '</option>').join('') + '</select>';
+    } else {
+      const ch = App.choicesOf(g, q);
+      field = '<div class="qtext">' + esc(q.text) + '</div><div class="choices' + (g.type === 'mcq' ? ' stack' : '') + '" role="radiogroup">' + ch.map(o =>
+        '<label class="choice"><input type="radio" name="q' + q.n + '" data-n="' + q.n + '" value="' + esc(o.k) + '"' + (v === o.k ? ' checked' : '') + '><span>' +
+        (g.type === 'mcq' ? '<b>' + esc(o.k) + '</b> ' + esc(o.t) : esc(o.t)) + '</span></label>').join('') + '</div>';
+    }
+    return '<li class="q" data-n="' + q.n + '"><span class="qn">' + q.n + '</span><div class="qbody">' + field + '</div></li>';
+  }
+
+  App.renderGroups = (test, answers) => {
+    answers = answers || {};
     return (test.groups || []).map(g => {
-      const ns = g.questions.map(q => q.n);
+      const ns = g.questions.map(q => q.n), val = q => answers[q.n] == null ? '' : answers[q.n];
       const range = ns.length > 1 ? 'Questions ' + ns[0] + '–' + ns[ns.length - 1] : 'Question ' + ns[0];
-      const shared = g.type === 'match' && g.options && g.options.some(o => o.t && o.t !== 'Paragraph ' + o.k)
-        ? '<ul class="optlist">' + g.options.map(o => '<li><b>' + esc(o.k) + '</b> ' + esc(o.t) + '</li>').join('') + '</ul>' : '';
-      const items = g.questions.map(q => {
-        const v = answers[q.n] == null ? '' : answers[q.n];
-        let field;
-        if (g.type === 'gap') {
-          const input = '<input class="gap" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-n="' + q.n + '" value="' + esc(v) + '" aria-label="Answer ' + q.n + '">';
-          const parts = String(q.text).split('___');
-          field = '<div class="qtext">' + (parts.length > 1 ? esc(parts[0]) + input + esc(parts.slice(1).join('___')) : esc(q.text) + ' ' + input) + '</div>';
-        } else if (g.type === 'match') {
-          field = '<div class="qtext">' + esc(q.text) + '</div><select data-n="' + q.n + '" aria-label="Answer ' + q.n + '"><option value="">Choose…</option>' +
-            g.options.map(o => '<option value="' + esc(o.k) + '"' + (v === o.k ? ' selected' : '') + '>' + esc(o.k) + (o.t && o.t !== 'Paragraph ' + o.k ? ' — ' + esc(o.t.slice(0, 60)) : '') + '</option>').join('') + '</select>';
-        } else {
-          const ch = App.choicesOf(g, q);
-          field = '<div class="qtext">' + esc(q.text) + '</div><div class="choices' + (g.type === 'mcq' ? ' stack' : '') + '" role="radiogroup">' + ch.map(o =>
-            '<label class="choice"><input type="radio" name="q' + q.n + '" data-n="' + q.n + '" value="' + esc(o.k) + '"' + (v === o.k ? ' checked' : '') + '><span>' +
-            (g.type === 'mcq' ? '<b>' + esc(o.k) + '</b> ' + esc(o.t) : esc(o.t)) + '</span></label>').join('') + '</div>';
-        }
-        return '<li class="q" data-n="' + q.n + '"><span class="qn">' + q.n + '</span><div class="qbody">' + field + '</div></li>';
-      }).join('');
-      return '<section class="group"><h3>' + range + (g.title ? ' · ' + esc(g.title) : '') + '</h3><p class="instr">' + esc(g.instructions || '') + '</p>' + shared + '<ol class="qs">' + items + '</ol></section>';
+      const img = App.safeSrc(g.image) ? '<img class="gimg" src="' + esc(g.image) + '" alt="The picture for ' + range.toLowerCase() + '" loading="lazy">' : '';
+      let body = '';
+      if (g.type === 'multi') {
+        // "Choose TWO letters": one set of boxes for all its questions
+        const chosen = new Set(ns.map(n => answers[n]).filter(Boolean));
+        body = '<p class="qtext multi-stem"><b>' + ns.join(' & ') + '</b> ' + esc(g.questions[0].text) + '</p><div class="choices stack" data-multi="' + ns.join(',') + '" data-pick="' + (g.pick || ns.length) + '">' +
+          g.options.map(o => '<label class="choice"><input type="checkbox" value="' + esc(o.k) + '"' + (chosen.has(o.k) ? ' checked' : '') + '><span><b>' + esc(o.k) + '</b> ' + esc(o.t) + '</span></label>').join('') + '</div>';
+      } else if (g.type === 'gap' && g.html) {
+        // notes, tables, flow-charts: the gaps sit inside the original layout
+        const tpl = App.cleanHTML(g.html), used = new Set();
+        tpl.content.querySelectorAll('.gapslot').forEach(sl => {
+          const q = g.questions.find(x => String(x.n) === sl.getAttribute('data-n'));
+          if (!q || used.has(q.n)) { sl.remove(); return; }
+          used.add(q.n);
+          const tmp = document.createElement('span');
+          tmp.innerHTML = '<span class="slot" data-q="' + q.n + '">' + gapField(g, q, val(q)) + '</span>';
+          sl.replaceWith(tmp.firstChild);
+        });
+        const div = document.createElement('div');
+        div.appendChild(tpl.content);
+        const rest = g.questions.filter(q => !used.has(q.n));
+        body = (letterKeys(g) && !/lt-table|<table/.test(g.html) ? optList(g) : '') + '<div class="layout">' + div.innerHTML + '</div>' + (rest.length ? '<ol class="qs">' + rest.map(q => questionItem(g, q, val(q))).join('') + '</ol>' : '');
+      } else {
+        body = (g.type === 'match' || g.type === 'gap' ? optList(g) : '') + '<ol class="qs">' + g.questions.map(q => questionItem(g, q, val(q))).join('') + '</ol>';
+      }
+      return '<section class="group" data-type="' + esc(g.type) + '"><h3>' + range + (g.title ? ' · ' + esc(g.title) : '') + '</h3>' +
+        '<p class="kind">' + esc(App.typeLabel(g)) + '</p><p class="instr">' + esc(g.instructions || '') + '</p>' + img + body + '</section>';
     }).join('');
   };
   App.readAnswers = root => {
@@ -82,8 +141,21 @@
       if (el.type === 'radio') { if (el.checked) out[n] = el.value; }
       else if (el.tagName === 'INPUT' || el.tagName === 'SELECT') out[n] = el.value.trim();
     });
+    // "Choose TWO": the ticked letters, one per question, in order
+    App.$$('[data-multi]', root).forEach(box => {
+      const ns = box.dataset.multi.split(',').map(Number);
+      const ticked = App.$$('input:checked', box).map(x => x.value);
+      ns.forEach((n, i) => { out[n] = ticked[i] || ''; });
+    });
     return out;
   };
+  // never more ticks than the question asks for
+  document.addEventListener('change', e => {
+    const box = e.target.closest && e.target.closest('[data-multi]');
+    if (!box || !e.target.checked) return;
+    const pick = Number(box.dataset.pick) || 2;
+    if (App.$$('input:checked', box).length > pick) { e.target.checked = false; App.toast('Choose only ' + ({ 2: 'TWO', 3: 'THREE' }[pick] || pick) + ' letters'); }
+  }, true);
 
   // ---------- charts (simple SVG) ----------
   const COLORS = ['#1f5c4f', '#c4892b', '#5d74a6', '#b4462b'];

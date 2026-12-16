@@ -1,6 +1,9 @@
-// The list of test files the site loads, in order. To add a test: put its file in tests/ and add one line here.
-// The daily plan gives you the tests of each skill in this order (your own Constructor tests come after these).
+// The test files the site loads at the start, in order. Big Reading/Listening tests are only listed in tests/catalog.js
+// and loaded when you open one. To add a small test file: put it in tests/ and add one line here.
 window.IELTS_TEST_FILES = [
+  'tests/catalog.js',
+  'tests/speaking-bank.js',
+  'tests/writing-bank.js',
   'tests/reading-sample-bees.js',
   'tests/listening-sample-pottery.js',
   'tests/writing-samples.js',

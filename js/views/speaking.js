@@ -170,4 +170,302 @@
     const words = a.answers.reduce((n, x) => n + App.wordCount(x.transcript), 0);
     if (!a.ai && !a.aiError && App.ai.url() && words >= 15) check(); else render();
   };
+
+  // =====================================================================================================
+  // The full Speaking test, like the exam: Part 1 (about 10 questions on 3 topics), Part 2 (a cue card:
+  // press Prep → notepad + 1 minute; then 10 red seconds to start, or recording starts by itself; up to 2 minutes),
+  // Part 3 (discussion on the same subject). Every answer is checked by the AI in the background, and its
+  // feedback is shown after the answer; the summary puts it all together.
+  // =====================================================================================================
+  const LIMIT = { 1: 40, 2: 120, 3: 60 };
+  const MIN_WORDS = 15;
+  const used = kind => {
+    const n = {};
+    Object.values(App.state.attempts).filter(a => a.exam && a.plan).forEach(a => {
+      (kind === 'card' ? [a.plan.card && a.plan.card.id] : a.plan.topics || []).forEach(id => { if (id) n[id] = (n[id] || 0) + 1; });
+    });
+    return n;
+  };
+  // least-used first, random among equals
+  const leastUsed = (list, counts, k) => App.shuffle(list).sort((x, y) => (counts[x.id] || 0) - (counts[y.id] || 0)).slice(0, k);
+  function makePlan() {
+    const bank = App.speakingBank || { part1: [], cards: [] }, counts = used('topic');
+    const intro = leastUsed(bank.part1.filter(t => t.intro), counts, 1);
+    const more = leastUsed(bank.part1.filter(t => !t.intro), counts, 2);
+    const p1 = [];
+    intro.forEach(t => t.questions.slice(0, 4).forEach(q => p1.push({ topic: t.topic, q })));
+    more.forEach(t => t.questions.slice(0, 3).forEach(q => p1.push({ topic: t.topic, q })));
+    const card = leastUsed(bank.cards, used('card'), 1)[0] || null;
+    return { topics: intro.concat(more).map(t => t.id), p1: p1.slice(0, 11), card, p3: card ? card.part3.slice(0, 5) : [] };
+  }
+  App.speakingExamPlan = makePlan;
+
+  // the examiner's voice (the browser's own text-to-speech)
+  const canSpeak = 'speechSynthesis' in window;
+  function say(text) {
+    return new Promise(res => {
+      if (!canSpeak || App.state.settings.examinerVoice === false) return res();
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(text), vs = synth.getVoices().filter(v => /^en(-|_)GB/i.test(v.lang));
+      if (vs.length) u.voice = vs[0];
+      u.lang = 'en-GB'; u.rate = 0.95;
+      let done = false;
+      const end = () => { if (!done) { done = true; res(); } };
+      u.onend = end; u.onerror = end;
+      setTimeout(end, 1500 + App.wordCount(text) * 450);    // some browsers never fire onend
+      synth.speak(u);
+    });
+  }
+
+  // one answer → the AI check (in the background); the result is kept on the answer
+  function checkAnswer(a, ans) {
+    const words = App.wordCount(ans.transcript);
+    if (words < MIN_WORDS) { ans.fb = null; ans.fbError = words ? 'short' : 'empty'; App.save(); return Promise.resolve(); }
+    if (!App.ai.url()) { ans.fbError = 'off'; App.save(); return Promise.resolve(); }
+    ans.fbError = ''; ans.checking = true;
+    return App.ai.call({ job: 'speaking', part: ans.part, questions: [ans.question], answers: [{ question: ans.question, transcript: ans.transcript, seconds: ans.seconds }] })
+      .then(r => { ans.fb = r.result; }, e => { ans.fbError = e.message; })
+      .then(() => { ans.checking = false; summarise(a); App.save(); App.emit && App.emit('speaking-fb'); });
+  }
+  // listeners for feedback arriving (the screen that shows it redraws)
+  const fbListeners = new Set();
+  App.emit = name => { if (name === 'speaking-fb') fbListeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); };
+  const onFeedback = fn => { fbListeners.add(fn); App.onLeave(() => fbListeners.delete(fn)); };
+
+  // all the checks → one estimated band (the average of each criterion, then IELTS rounding)
+  const round = x => { const w = Math.floor(x), r = x - w; return r >= 0.75 ? w + 1 : r >= 0.25 ? w + 0.5 : w; };
+  function summarise(a) {
+    const fbs = a.answers.filter(x => x.fb && x.fb.criteria);
+    if (!fbs.length) { a.ai = null; return; }
+    const weight = x => x.part === 2 ? 3 : 1;      // the long turn counts more
+    const crit = {};
+    ['fluency', 'lexical', 'grammar'].forEach(k => {
+      const rows = fbs.filter(x => x.fb.criteria[k]);
+      const sum = rows.reduce((n, x) => n + x.fb.criteria[k].band * weight(x), 0), w = rows.reduce((n, x) => n + weight(x), 0);
+      const best = rows.slice().sort((x, y) => weight(y) - weight(x))[0];
+      crit[k] = { band: w ? round(sum / w) : 0, comment: best ? best.fb.criteria[k].comment : '' };
+    });
+    const take = (key, n) => { const out = []; fbs.forEach(x => (x.fb[key] || []).forEach(v => { if (out.length < n && !out.some(o => JSON.stringify(o) === JSON.stringify(v))) out.push(v); })); return out; };
+    a.ai = {
+      band: round((crit.fluency.band + crit.lexical.band + crit.grammar.band) / 3), criteria: crit,
+      strengths: take('strengths', 4), mistakes: take('mistakes', 8), better: take('better', 8),
+      tips: (a.answers.find(x => x.part === 2 && x.fb) || fbs[fbs.length - 1]).fb.tips || [], checked: fbs.length
+    };
+  }
+
+  // a short version of the AI feedback for one answer
+  const CRIT_SHORT = { fluency: 'Fluency', lexical: 'Vocabulary', grammar: 'Grammar' };
+  function answerFeedback(x) {
+    if (x.checking) return '<div class="fbmini loading"><span class="spinner"></span> The AI examiner is listening to this answer… you can go on, it will be here when you finish.</div>';
+    if (x.fbError === 'short' || x.fbError === 'empty') {
+      const w = App.wordCount(x.transcript);
+      return '<div class="fbmini warn"><b>' + (w ? 'Too short to mark (' + w + ' words).' : 'No speech was written down.') + '</b> ' +
+        (x.part === 1 ? 'A Part 1 answer should be 2–4 sentences: answer, a reason, an example.' : x.part === 2 ? 'Aim to keep talking for close to 2 minutes, covering every point on the card.' : 'A Part 3 answer should give an opinion, explain why, and add an example or a comparison.') +
+        (w ? '' : ' If you did speak, fix the transcript in the summary — this browser may not write speech down (Chrome does).') + '</div>';
+    }
+    if (x.fbError === 'off') return '<div class="fbmini muted">The AI checker is not set up — see Settings.</div>';
+    if (x.fbError) return '<div class="fbmini warn">The AI check failed: ' + esc(x.fbError) + '</div>';
+    if (!x.fb) return '';
+    const r = x.fb;
+    return '<div class="fbmini"><div class="fbmini-head"><span class="bandpill">' + App.bandText(r.band) + '</span>' +
+      Object.keys(r.criteria || {}).map(k => '<span class="small">' + (CRIT_SHORT[k] || k) + ' <b>' + App.bandText(r.criteria[k].band) + '</b></span>').join('') + '</div>' +
+      (r.mistakes && r.mistakes.length ? '<ul class="fixes">' + r.mistakes.slice(0, 4).map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
+      (r.better && r.better.length ? '<ul class="better">' + r.better.slice(0, 4).map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b></span><button class="link save-phrase" data-phrase="' + esc(b.instead) + '">+ Save</button></li>').join('') + '</ul>' : '') +
+      (r.tips && r.tips.length ? '<p class="small"><b>Tip:</b> ' + esc(r.tips[0]) + '</p>' : '') +
+      (r.improved ? '<details><summary class="small">The same answer, a band higher</summary><p class="essay small">' + esc(r.improved) + '</p></details>' : '') + '</div>';
+  }
+
+  App.speakingExam = function (el, test) {
+    Object.values(App.state.attempts).filter(x => x.testId === test.id && !x.finishedAt).forEach(x => delete App.state.attempts[x.id]);   // a half-done try starts again
+    const plan = makePlan();
+    if (!plan.p1.length || !plan.card) { el.innerHTML = '<div class="page narrow"><h1>No speaking topics</h1><p class="muted">The speaking topic file did not load.</p><a class="btn" href="#/today">Back</a></div>'; return; }
+    const a = App.openAttempt(test, { exam: true, plan, answers: [], notes: '' });
+    const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+    let stream = null, alive = true;
+    App.focusMode();
+    App.guard('Leave the speaking test? This try will be lost.');
+    App.onLeave(() => { alive = false; if (stream) stream.getTracks().forEach(t => t.stop()); if (canSpeak) window.speechSynthesis.cancel(); });
+
+    const frame = (part, inner) => {
+      el.innerHTML = '<div class="exam speaking"><header class="exam-bar"><a class="btn ghost small" href="#/today">Exit</a><div class="exam-title"><span class="eyebrow">Speaking · ' + (part ? 'Part ' + part : 'Full test') + '</span><b>' + esc(test.title) + '</b></div><span class="timer" id="timer"></span></header>' +
+        '<div class="page narrow">' + inner + '</div></div>';
+    };
+    const setTimer = (left, red) => { const t = App.$('#timer', el); if (t) { t.textContent = App.fmtTime(left); t.classList.toggle('low', !!red); } };
+    const cue = (notes) => '<div class="cuecard"><p class="cue-topic">' + esc(plan.card.cue) + '</p><p>You should say:</p><ul>' + plan.card.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' +
+      (notes != null ? '<div class="notes-mini">' + (notes ? esc(notes) : '<i class="muted">no notes</i>') + '</div>' : '') + '</div>';
+
+    // ---- intro ----
+    frame(0, '<h1>Full speaking test</h1><p class="lead">About 14 minutes, like the exam:</p><ol class="steps-list">' +
+      '<li><b>Part 1</b> — ' + plan.p1.length + ' short questions about ' + Array.from(new Set(plan.p1.map(x => x.topic))).map(esc).join(', ') + '. Answer each in 2–4 sentences.</li>' +
+      '<li><b>Part 2</b> — a topic card. Press <b>Prep</b>: you get a notepad and <b>1 minute</b>. Then you have <b>10 seconds</b> to start, or the recording starts by itself. Talk for up to <b>2 minutes</b>.</li>' +
+      '<li><b>Part 3</b> — ' + plan.p3.length + ' discussion questions on the same subject. Give longer answers with reasons and examples.</li></ol>' +
+      '<p class="muted small">After every answer the AI examiner gives you feedback (it reads what the browser wrote down, so it marks fluency, vocabulary and grammar — not pronunciation). Your voice is recorded so you can listen back; it stays on this device.' +
+      (SR ? '' : ' <b>This browser can\'t write down speech</b> — use Chrome, or type a rough transcript after each answer.') + '</p>' +
+      (canSpeak ? '<label class="check"><input type="checkbox" id="voice"' + (App.state.settings.examinerVoice === false ? '' : ' checked') + '> The examiner reads each question aloud</label>' : '') +
+      '<button class="btn big" id="go">' + (canRecord ? 'Allow the microphone and start' : 'Start') + '</button>');
+    const vb = App.$('#voice', el);
+    if (vb) vb.onchange = () => { App.state.settings.examinerVoice = vb.checked; App.save(true); };
+    App.$('#go', el).onclick = async () => {
+      if (canRecord) {
+        try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+        catch (e) { App.toast('The microphone was blocked — allow it in the browser and try again'); return; }
+      }
+      part1(0);
+    };
+
+    // ---- one question (Parts 1 and 3) ----
+    function question(part, i, list, label, next) {
+      const item = list[i];
+      frame(part, '<p class="eyebrow">' + label + '</p>' + (part === 3 && i === 0 ? '<p class="muted">We\'ve been talking about ' + esc(plan.card.title.toLowerCase()) + '. Now some more general questions about ' + esc(plan.card.part3title.toLowerCase()) + '.</p>' : '') +
+        '<h1 class="question">' + esc(item.q || item) + '</h1>' +
+        '<div class="rec wait"><span class="dot"></span><span id="recState">The examiner is asking…</span></div><p class="live muted small" id="live"></p>' +
+        (stream && SR ? '' : '<label class="field">What you said (roughly)<textarea id="typed" rows="3"></textarea></label>') +
+        '<button class="btn" id="next" disabled>Finish this answer →</button>');
+      say(item.q || item).then(() => { if (alive) record(part, item.q || item, item.topic, LIMIT[part], next); });
+    }
+    function part1(i) {
+      if (i >= plan.p1.length) return part2();
+      question(1, i, plan.p1, 'Part 1 · question ' + (i + 1) + ' of ' + plan.p1.length + ' · ' + plan.p1[i].topic, () => feedback(1, () => part1(i + 1), i + 1 < plan.p1.length ? 'Next question →' : 'Go to Part 2 →'));
+    }
+    function part3(i) {
+      if (i >= plan.p3.length) return finish();
+      question(3, i, plan.p3, 'Part 3 · question ' + (i + 1) + ' of ' + plan.p3.length, () => feedback(3, () => part3(i + 1), i + 1 < plan.p3.length ? 'Next question →' : 'Finish the test →'));
+    }
+
+    // ---- recording one answer; `limit` seconds at most ----
+    function record(part, q, topic, limit, next, prefix) {
+      const r = stream ? recorder(stream) : null, started = Date.now();
+      const st = App.$('#recState', el), btn = App.$('#next', el);
+      if (st) st.textContent = stream ? 'Recording — speak now' : 'Speak now';
+      el.querySelector('.rec') && el.querySelector('.rec').classList.remove('wait');
+      if (btn) btn.disabled = false;
+      if (r) { r.onText = t => { const live = App.$('#live', el); if (live) live.textContent = App.wordCount(t) + ' words heard'; }; r.start(); }
+      let moved = false;
+      const stop = async () => {
+        if (moved) return; moved = true;
+        stopTimer();
+        const seconds = Math.round((Date.now() - started) / 1000);
+        const ans = { part, topic: topic || '', question: q, seconds, transcript: '' };
+        if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+        if (r) {
+          const out = await r.stop();
+          ans.transcript = out.transcript;
+          const i = a.answers.length;
+          if (out.blob.size) { ans.clip = a.id + ':' + i; try { await App.clips.put(ans.clip, out.blob); } catch (e) { ans.clip = ''; } }
+        }
+        const typed = App.$('#typed', el);
+        if (typed && typed.value.trim() && !ans.transcript) ans.transcript = typed.value.trim();
+        a.answers.push(ans);
+        App.save(true);
+        checkAnswer(a, ans);
+        if (alive) next();
+      };
+      const stopTimer = App.countdown(limit, left => setTimer(left, left < 10), stop);
+      if (btn) btn.onclick = stop;
+    }
+
+    // ---- feedback after an answer ----
+    function feedback(part, go, goLabel) {
+      const idx = a.answers.length - 1, x = a.answers[idx], st = App.speechStats(x.transcript, x.seconds);
+      const draw = () => {
+        const box = alive && App.$('#fbBox[data-i="' + idx + '"]', el);
+        if (box) box.innerHTML = answerFeedback(x);
+      };
+      frame(part, '<p class="eyebrow">Part ' + part + ' · feedback</p><h2 class="question small">' + esc(x.question) + '</h2>' +
+        '<p class="stats"><span>' + App.fmtTime(x.seconds) + '</span><span>' + st.words + ' words</span><span>' + st.wpm + ' words/min</span><span' + (st.fillers > 3 ? ' class="warnc"' : '') + '>' + st.fillers + ' fillers</span></p>' +
+        (x.transcript ? '<p class="transcript">“' + esc(x.transcript) + '”</p>' : '') +
+        '<div id="fbBox" data-i="' + idx + '"></div><div class="row"><button class="btn" id="go">' + esc(goLabel) + '</button></div>');
+      setTimer(0);
+      draw();
+      onFeedback(draw);
+      App.$('#go', el).onclick = go;
+    }
+
+    // ---- Part 2 ----
+    function part2() {
+      frame(2, '<p class="eyebrow">Part 2 · the long turn</p><h1>Now I\'m going to give you a topic</h1><p class="lead">You\'ll have <b>one minute</b> to think about what to say, and you can make notes. Then talk for <b>one to two minutes</b>. I\'ll tell you when the time is up.</p>' +
+        '<button class="btn big" id="prep">Prep</button>');
+      say('Now I\'m going to give you a topic, and I\'d like you to talk about it for one to two minutes. You have one minute to think about what you are going to say. You can make some notes if you wish.');
+      App.$('#prep', el).onclick = prep;
+    }
+    function prep() {
+      if (canSpeak) window.speechSynthesis.cancel();
+      frame(2, '<p class="eyebrow">Part 2 · prepare</p>' + cue() + '<label class="field notepad">Notepad<textarea id="notes" rows="6" placeholder="key words, not sentences…"></textarea></label><button class="btn ghost" id="ready">I\'m ready — start now</button>');
+      const notes = App.$('#notes', el);
+      notes.focus();
+      notes.oninput = () => { a.notes = notes.value; };
+      let over = false;
+      const stop = App.countdown(60, left => setTimer(left, left < 10), () => { if (!over) { over = true; a.notes = notes.value; redTen(); } });
+      App.$('#ready', el).onclick = () => { if (over) return; over = true; stop(); a.notes = notes.value; talk(); };
+    }
+    // after the minute: 10 red seconds to begin, then the recording starts anyway
+    function redTen() {
+      App.save(true);
+      frame(2, '<div class="redten" role="alert"><p>Time to speak</p><b id="ten">10</b><small>The recording starts by itself when this reaches 0</small></div>' + cue(a.notes) + '<button class="btn big" id="start">Start speaking</button>');
+      say('All right? Remember you have one to two minutes for this. Please start speaking now.');
+      let gone = false;
+      const go = () => { if (gone) return; gone = true; stop(); talk(); };
+      const stop = App.countdown(10, left => { const t = App.$('#ten', el); if (t) t.textContent = Math.ceil(left); setTimer(left, true); }, go);
+      App.$('#start', el).onclick = go;
+    }
+    function talk() {
+      if (canSpeak) window.speechSynthesis.cancel();
+      frame(2, '<p class="eyebrow">Part 2 · your talk (up to 2 minutes)</p>' + cue(a.notes) +
+        '<div class="rec"><span class="dot"></span><span id="recState">Recording</span></div><p class="live muted small" id="live"></p>' +
+        (stream && SR ? '' : '<label class="field">What you said (roughly)<textarea id="typed" rows="4"></textarea></label>') +
+        '<button class="btn" id="next">I\'ve finished →</button>');
+      record(2, plan.card.cue, plan.card.title, LIMIT[2], () => feedback(2, () => part3(0), 'Go to Part 3 →'));
+    }
+
+    function finish() {
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      a.finishedAt = Date.now();
+      summarise(a);
+      App.plan.taskDone('speaking', a.id);
+      App.save();
+      App.guardMsg = null;
+      App.go('#/attempt/' + a.id);
+    }
+  };
+
+  // ---------- the summary of a full speaking test ----------
+  App.speakingExamResult = function (el, test, a) {
+    const PART_NAME = { 1: 'Part 1 · interview', 2: 'Part 2 · long turn', 3: 'Part 3 · discussion' };
+    const render = () => {
+      summarise(a);
+      const pending = a.answers.filter(x => x.checking).length;
+      const ai = a.ai;
+      const head = ai ? '<div class="fb"><div class="fb-band"><span class="big">' + App.bandText(ai.band) + '</span><span>estimated speaking band<br><small>from ' + ai.checked + ' checked answer' + (ai.checked === 1 ? '' : 's') + ' · pronunciation not marked</small></span></div>' +
+        '<div class="crits">' + Object.keys(ai.criteria).map(k => '<div class="crit"><div class="crit-head"><span>' + ({ fluency: 'Fluency & coherence', lexical: 'Lexical resource', grammar: 'Grammatical range & accuracy' }[k]) + '</span><b>' + App.bandText(ai.criteria[k].band) + '</b></div><p>' + esc(ai.criteria[k].comment) + '</p></div>').join('') + '</div>' +
+        (ai.mistakes.length ? '<h3>Mistakes to fix</h3><ul class="fixes">' + ai.mistakes.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
+        (ai.better.length ? '<h3>Better words</h3><ul class="better">' + ai.better.map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b> <small>' + esc(b.why) + '</small></span><button class="link save-phrase" data-phrase="' + esc(b.instead) + '">+ Save</button></li>').join('') + '</ul>' : '') +
+        (ai.tips.length ? '<h3>Next time</h3><ol class="tips">' + ai.tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>' : '') + '</div>'
+        : '<div class="card"><h3>AI feedback</h3><p class="muted">' + (pending ? '<span class="spinner"></span> Checking your answers…' : 'No answer could be checked yet. Fix the transcripts below (the browser may have misheard), then check again.') + '</p></div>';
+      const card = x => {
+        const i = a.answers.indexOf(x), st = App.speechStats(x.transcript, x.seconds);
+        return '<section class="card answer-card"><p class="eyebrow">' + (x.part === 2 ? 'Your talk' : 'Question') + (x.topic && x.part === 1 ? ' · ' + esc(x.topic) : '') + (x.fb ? ' · <span class="bandpill">' + App.bandText(x.fb.band) + '</span>' : '') + '</p><h3>' + esc(x.question) + '</h3>' +
+          (x.clip ? '<audio controls data-clip="' + esc(x.clip) + '"></audio>' : '') +
+          '<p class="stats"><span>' + App.fmtTime(x.seconds) + '</span><span>' + st.words + ' words</span><span>' + st.wpm + ' words/min</span><span' + (st.fillers > 3 ? ' class="warnc"' : '') + '>' + st.fillers + ' fillers</span></p>' +
+          '<details' + (x.fb || x.checking ? '' : ' open') + '><summary class="small">Transcript and feedback</summary>' +
+          '<label class="field small">Transcript (fix anything the browser misheard)<textarea rows="3" data-t="' + i + '">' + esc(x.transcript) + '</textarea></label>' +
+          answerFeedback(x) + (!x.checking && (x.fbError || x.edited) && App.ai.url() ? '<button class="btn small ghost" data-recheck="' + i + '">Check this answer again</button>' : '') + '</details></section>';
+      };
+      el.innerHTML = '<div class="page wide sresult"><header class="page-head"><div><p class="eyebrow">Speaking · full test · analysis</p><h1>' + esc(a.plan.card ? a.plan.card.title : test.title) + '</h1><p class="muted">' + new Date(a.finishedAt).toLocaleDateString('en-GB') + ' · ' + a.answers.length + ' answers' + (pending ? ' · ' + pending + ' still being checked' : '') + '</p></div></header>' +
+        '<div class="cols"><div>' + head + '</div><div>' +
+        [1, 2, 3].map(p => {
+          const xs = a.answers.filter(x => x.part === p);
+          if (!xs.length) return '';
+          return '<h2 class="parthead">' + PART_NAME[p] + '</h2>' + (p === 2 && a.plan.card ? '<div class="cuecard small"><p class="cue-topic">' + esc(a.plan.card.cue) + '</p><ul>' + a.plan.card.points.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' + (a.notes ? '<div class="notes-mini">' + esc(a.notes) + '</div>' : '') + '</div>' : '') + xs.map(card).join('');
+        }).join('') +
+        '</div></div><div class="row center"><a class="btn" href="#/today">Back to Today</a><a class="btn ghost" href="#/test/' + test.id + '">A new speaking test</a></div></div>';
+      App.$$('audio[data-clip]', el).forEach(au => App.clips.get(au.dataset.clip).then(b => { if (b) { au.src = URL.createObjectURL(b); App.onLeave(() => URL.revokeObjectURL(au.src)); } else au.replaceWith(Object.assign(document.createElement('p'), { className: 'small muted', textContent: 'The recording is on the device you used.' })); }).catch(() => {}));
+      App.$$('[data-t]', el).forEach(t => t.onchange = () => { const x = a.answers[t.dataset.t]; x.transcript = t.value; x.edited = true; App.save(); render(); });
+      App.$$('[data-recheck]', el).forEach(b => b.onclick = () => { const x = a.answers[b.dataset.recheck]; x.edited = false; checkAnswer(a, x); render(); });
+    };
+    // checks that never finished (the page was closed) → try again once
+    a.answers.forEach(x => { if (x.checking && !x._again) { x._again = true; x.checking = false; checkAnswer(a, x); } });
+    render();
+    onFeedback(() => { if (location.hash.indexOf('#/attempt/' + a.id) === 0) render(); });
+  };
 })();
