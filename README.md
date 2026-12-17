@@ -20,6 +20,8 @@ Listening and Writing open again with your answers and time kept; a speaking try
 **Install it as an app** (the green "I" icon): Settings → *App on your phone or computer* has the Install button
 (Chrome, Edge, Android) or the steps (iPhone: Share → Add to Home Screen; Safari on a Mac: File → Add to Dock).
 `sw.js` lets it open offline; it always fetches the newest version first when online.
+Every script and style in `index.html` ends in `?v=<version>` (Settings shows it): when you change a file,
+change that version in `index.html` (all lines at once), so a page never runs with files of another version.
 
 **Uzbek translations**: select (or double-tap on a phone) any English word or short phrase on any page and a small box
 shows it in Uzbek, with its part of speech and a simple English meaning; *Save* puts it in your phrase bank. The synonym

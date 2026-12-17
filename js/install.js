@@ -86,11 +86,7 @@
 
   // the service worker makes the site installable and lets it open offline (https only; localhost for testing)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').then(() => {
-      if (navigator.serviceWorker.controller || !window.caches) return;
-      // first visit: this page's files loaded before the service worker started, so save them now (same cache name as sw.js)
-      const urls = new Set(['./'].concat(performance.getEntriesByType('resource').map(r => r.name).filter(u => u.startsWith(location.origin + '/'))));
-      caches.open('ielts-daily-v1').then(c => Promise.all(Array.from(urls).map(u => c.add(u).catch(() => {})))).catch(() => {});
-    }).catch(() => {}));
+    // (on install, sw.js saves this page and its files itself, so they open offline from the first visit)
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   }
 })();
