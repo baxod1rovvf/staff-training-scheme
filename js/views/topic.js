@@ -61,7 +61,9 @@
         try {
           if (!App.ai.url()) throw new Error('The AI checker is not set up — see Settings');
           const art = App.articles.byId(id), text = await App.articles.text(id);
-          const r = await App.ai.call({ job: 'topic', title: art ? art.title : '', text }, 150);
+          const ask = () => App.ai.call({ job: 'topic', title: art ? art.title : '', text }, 150);
+          // the AI now and then answers in a broken shape: one quiet second try before showing an error
+          const r = await ask().catch(e => { if (/right shape/i.test(e.message)) return ask(); throw e; });
           const k = Object.assign({ at: Date.now(), title: art ? art.title : '' }, r.result);
           delete k.model;
           k.words = (k.words || []).map(x => Object.assign({}, x, { mine: null }));
