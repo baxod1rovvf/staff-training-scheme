@@ -35,7 +35,7 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-17b';
+const VERSION = '2026-12-17c';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
 const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, translate: 30, topic: 4, usage: 20, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
@@ -337,6 +337,12 @@ function fixChart(c) {
   series.forEach(x => { x.values = x.values.map(v => Math.round(v * 10) / 10); });
   return { type: c.type === 'line' ? 'line' : 'bar', title: squash(clip(c.title, 90)), unit: squash(clip(c.unit, 12)), categories, series };
 }
+// "four age groups" when the chart has five: a count that matches neither the labels nor the series is taken out
+const NUM = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+const fixCount = (p, chart) => p.replace(/\b(two|three|four|five|six|seven|eight|[2-8])\s+(different\s+)?(?=[a-z])/gi, (m, n) => {
+  const v = NUM[n.toLowerCase()] || Number(n);
+  return v === chart.categories.length || v === chart.series.length ? m : '';
+});
 async function topic(q, env) {
   const title = squash(clip(q.title, 200)), text = clip(q.text, 24000).trim();
   if (words(text) < 150) return { error: 'The article text is too short', status: 400 };
@@ -347,19 +353,24 @@ async function topic(q, env) {
     '2) "words": exactly 10 words or short phrases (1–3 words) taken from the article that are most useful for speaking ' +
     'and writing about this subject at band 6.5–8 — e.g. "sleep deprivation", "boost", "cognitive", "a vicious circle". ' +
     'Copy each as it is written in the article (you may give a verb in its base form). No names, no numbers, no very ' +
-    'rare or technical terms, nothing a band-6 student surely knows already. For each: "pos" (noun, verb, adjective, ' +
-    'adverb, phrase…); "uz": its Uzbek translation in Latin script, 1–4 words, with the meaning it has in the article; ' +
+    'rare or technical terms, nothing a band-6 student surely knows already; prefer words they can use again in many ' +
+    'IELTS topics. For each: "pos" (noun, verb, adjective, adverb, phrase…); "uz": the usual Uzbek word for it as a good ' +
+    'English–Uzbek dictionary gives it (Latin script, 1–4 words), with the meaning it has in the article — check it ' +
+    'carefully, a wrong translation is worse than none; ' +
     '"def": a very simple English explanation, at most 12 easy words; "ex": one short, clear example sentence (at most ' +
     '14 words) about everyday life that a band-5 student understands at once, using the word exactly as given — not ' +
     'copied from the article. ' +
-    '3) "card": a Speaking Part 2 cue card on a personal experience linked to the article\'s subject, in real IELTS style: ' +
+    '3) "card": a Speaking Part 2 cue card on a personal experience with the article\'s own subject, so that the 10 ' +
+    'words fit the answer (for an article about Mars: "Describe a science or space topic you find interesting" — never ' +
+    'a general card such as a place you would like to visit), in real IELTS style: ' +
     '"title" (a short name, e.g. "A time you did not get enough sleep"), "cue" (starts with "Describe"), "points" (exactly ' +
     '4: three short "what/when/where/who…" prompts and a last one starting "and explain"), "part3title" (the wider ' +
     'subject in 1–3 words) and "part3": exactly 5 Part 3 discussion questions on that wider subject, like the real exam ' +
     '(opinions, comparisons, society, the future). ' +
     '4) "task1": an IELTS Academic Writing Task 1 chart on a subject linked to the article, with realistic invented data: ' +
     '"prompt" (one or two sentences like "The bar chart below shows … in three countries in 2020.", without the ' +
-    '"Summarise…" instruction), "chart": {"type":"bar" or "line","title":"","unit":"%" or a short unit,"categories":[3–7 ' +
+    '"Summarise…" instruction; it must say exactly what the chart shows — the same number of groups, the same years, ' +
+    'the same unit), "chart": {"type":"bar" or "line","title":"","unit":"%" or a short unit,"categories":[3–7 ' +
     'short labels, at most 12 characters each, e.g. years or age groups],"series":[1–3 {"name": at most 12 characters, ' +
     '"values":[one number per category]}]}. ' +
     '5) "task2": {"prompt": an IELTS Academic Writing Task 2 essay question on the article\'s subject in real IELTS style ' +
@@ -370,7 +381,7 @@ async function topic(q, env) {
     '"points":["","","",""],"part3title":"","part3":["","","","",""]},"task1":{"prompt":"","chart":{"type":"bar",' +
     '"title":"","unit":"","categories":[],"series":[{"name":"","values":[]}]}},"task2":{"prompt":""}}';
   const prompt = 'ARTICLE' + (title ? ': ' + title : '') + '\n<<<\n' + text + '\n>>>';
-  const r = await askJson(env, system, prompt, 0.5);
+  const r = await askJson(env, system, prompt, 0.3);
   if (!r.ok) return { error: r.error, status: r.status };
   const o = r.json || {}, low = text.toLowerCase(), seen = new Set(), out = [];
   for (const x of list(o.words, 14)) {
@@ -388,7 +399,7 @@ async function topic(q, env) {
   const cardOk = card.title && /^describe\b/i.test(card.cue) && card.points.length >= 3 && card.part3.length >= 3;
   if (out.length < 5 || !cardOk) return { error: 'The AI did not answer in the right shape — try again', status: 502 };
   card.part3title = card.part3title || card.title;
-  const t1 = o.task1 || {}, chart = fixChart(t1.chart), p1 = squash(clip(t1.prompt, 400));
+  const t1 = o.task1 || {}, chart = fixChart(t1.chart), p1 = chart ? fixCount(squash(clip(t1.prompt, 400)), chart) : '';
   const p2 = String(clip((o.task2 || {}).prompt, 800)).trim();
   return { result: { model: r.model, topic: squash(clip(o.topic, 40)) || card.part3title, words: out, card,
     task1: chart && p1 ? { prompt: p1, chart } : null, task2: words(p2) >= 8 ? { prompt: p2 } : null } };
@@ -474,4 +485,4 @@ export default {
 };
 
 // for the tests (node): the pure helpers
-export { overall, checkWriting, checkSpeaking, analyse, translate, topic, usage, fixChart, pickModels };
+export { overall, checkWriting, checkSpeaking, analyse, translate, topic, usage, fixChart, fixCount, pickModels };
