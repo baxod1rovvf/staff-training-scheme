@@ -38,6 +38,7 @@ Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `ma
 | **Writing** | timer, word counter, chart drawn for Task 1 → **AI check** (band for each of the 4 criteria, mistakes with corrections, better words, 3 tips, your essay one band higher) + self-check list + model answer + useful phrases |
 | **Speaking** | Part 1/3 questions or a Part 2 cue card with 1 minute to prepare → each answer recorded (kept on the device) and written down by the browser → playback, words per minute, filler words → **AI feedback** on fluency, vocabulary and grammar + sample answer |
 | **Articles** (helper) | one magazine article a day on Today, picked at random from those you have not read; shown as its own pages (the original look) with an invisible text layer, so you can select or double-tap any word for its Uzbek meaning; an *Easy read* view with plain paragraphs for phones; the words you looked up are listed at the end; *I've read it* marks it. A **podcast** tick sits next to it |
+| **Words and questions from the article** | after *I've read it*, the AI picks 10 words from the article worth using: each card shows the word, its Uzbek, a button to hear it, a simple meaning and an easy example, and a box for your own sentence — the AI says whether you used the word well and gives a better sentence. Speaking Parts 2 & 3 and Writing Task 1 (a chart) and Task 2 are then on the article's subject, with its words on the screen (ticked as you use them) and a *words you used* count in the result |
 | **Progress** | estimated band per skill and overall, band trends, accuracy by question type (your weakest type), why you lose marks, this week vs last week, **mistake notebook**, word bank, phrase bank, writing history, speaking archive |
 | **Constructor** | build your own tests for all four skills; mark the answer sentences by selecting them in the preview, or press **Fill with AI** to find them and the synonyms; export/import as a file |
 | **Settings** | exam date and target band, the AI checker's address, **sync between phone and laptop**, Uzbek translations on/off, installing the app, backup/restore |
@@ -45,7 +46,7 @@ Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `ma
 ## The AI checker (Cloudflare, like Loom)
 
 `worker/ielts-ai.js` is a Cloudflare Worker that asks Google Gemini. It checks Writing and Speaking, helps the
-Constructor, and stores your progress for sync. **Set-up steps are at the top of that file** (about 5 minutes: create
+Constructor, translates words into Uzbek, makes the words and questions from an article, and stores your progress for sync. **Set-up steps are at the top of that file** (about 5 minutes: create
 the worker, paste the file, add the `GEMINI_API_KEY` secret — Loom's key works — and a KV namespace bound as `IELTS_KV`
 for sync). The site expects it at the address in `js/config.js`; change it there or on the Settings page.
 Check it at `https://<worker address>/status`.
@@ -60,6 +61,14 @@ the page and the position of each word: `[x, y, w, h, text, block, [[x, w]…]]`
 The articles are not in this repository: add the article pack (a .zip with an `ielts-articles/` folder in that shape) in
 Settings → *Articles*, once on each device. It is kept in the browser's storage (IndexedDB), not synced. If an
 `articles/` folder is ever published with the site, devices without a pack use it.
+
+**Words and questions from an article.** After *I've read it*, the site sends the article's text to the worker's
+`topic` job and keeps the answer in your progress (`reading.kits`, synced): the topic, 10 words (`w`, `pos`, `uz`, `def`,
+`ex`; your own sentence and the AI's verdict are added as `mine`), a Part 2 cue card with 5 Part 3 questions, a Task 1
+chart and a Task 2 question. Speaking and writing use the article you read **last, today or yesterday**: Today's speaking
+card becomes its Part 2 card (once — after that the topic bank again), and the writing task becomes `#/test/kit-<article>-w1`
+or `-w2`. Read nothing for two days and the plan goes back to the usual banks. The word cards are at
+`#/articles/<id>/words`; each sentence is checked by the `usage` job. The sound uses the browser's own voice.
 
 ## Tests
 

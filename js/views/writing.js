@@ -10,6 +10,7 @@
   App.writingTest = function (el, test) {
     const a = App.openAttempt(test, { text: '' });
     const limit = (test.minutes || (test.task === 1 ? 20 : 40)) * 60, min = test.task === 1 ? 150 : 250;
+    const kit = test.kit && App.topic ? App.topic.kit(test.kit) : null;    // a task on your article's subject: its words, ticked as you use them
     App.focusMode();
     App.guard('Leave the writing? Your text is saved and you can continue later.');
     el.innerHTML = '<div class="exam writing">' +
@@ -17,14 +18,14 @@
       '<span class="timer" id="timer"></span><button class="btn" id="finish">Finish &amp; check</button></header>' +
       '<div class="tabs mobile-only"><button class="on" data-pane="passage">Task</button><button data-pane="qs">My answer</button></div>' +
       '<div class="split"><article class="passage task-prompt"><p class="eyebrow">Writing Task ' + test.task + '</p>' + esc(test.prompt).replace(/\n/g, '<br>') +
-      (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + '</article>' +
+      (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + (kit ? App.topic.chips(kit, a.text) : '') + '</article>' +
       '<aside class="questions editor"><textarea id="essay" spellcheck="false" autocapitalize="sentences" placeholder="Start writing here…">' + esc(a.text) + '</textarea>' +
       '<div class="row between small"><span id="wc"></span><span class="muted">Spell-check is off, like in the exam.</span></div></aside></div></div>';
     App.$$('.tabs button', el).forEach(b => b.onclick = () => { App.$$('.tabs button', el).forEach(x => x.classList.toggle('on', x === b)); el.querySelector('.split').dataset.pane = b.dataset.pane; });
     const ta = App.$('#essay', el), wc = App.$('#wc', el);
     const count = () => { const n = App.wordCount(ta.value); wc.innerHTML = '<b>' + n + '</b> words' + (n < min ? ' · ' + (min - n) + ' to go' : ' ✓'); wc.classList.toggle('good', n >= min); return n; };
     count();
-    ta.oninput = () => { a.text = ta.value; count(); App.save(true); };
+    ta.oninput = () => { a.text = ta.value; count(); if (kit) App.topic.mark(el, kit, ta.value); App.save(true); };
     const tEl = App.$('#timer', el);
     const tick = () => { const left = limit - a.elapsed; tEl.textContent = left >= 0 ? App.fmtTime(left) : '+' + App.fmtTime(-left) + ' over'; tEl.classList.toggle('low', left < 180); };
     tick();
@@ -56,7 +57,7 @@
         '<p class="muted">' + a.words + ' words' + (a.words < min ? ' (minimum ' + min + ')' : '') + ' · ' + App.fmtTime(a.elapsed || 0) + (a.overTime ? ' · over time' : '') + ' · ' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div></header>' +
         '<div class="cols"><div>' + aiBox +
         '<details class="card"' + (ai ? '' : ' open') + '><summary><h3>Self-check</h3></summary><ul class="checklist">' + CHECK[test.task].map((t, i) => '<li><label><input type="checkbox" data-c="' + i + '"' + (a.selfCheck[i] ? ' checked' : '') + '> ' + esc(t) + '</label></li>').join('') + '</ul></details></div>' +
-        '<div><details class="card" open><summary><h3>Your answer</h3></summary><div class="essay">' + esc(a.text).replace(/\n/g, '<br>') + '</div></details>' +
+        '<div>' + (test.kit && App.topic ? App.topic.usedHTML(test.kit, a.text) : '') + '<details class="card" open><summary><h3>Your answer</h3></summary><div class="essay">' + esc(a.text).replace(/\n/g, '<br>') + '</div></details>' +
         '<details class="card"><summary><h3>The task</h3></summary><p>' + esc(test.prompt).replace(/\n/g, '<br>') + '</p>' + (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + '</details>' +
         (test.model ? '<details class="card"><summary><h3>Model answer</h3></summary><div class="essay">' + esc(test.model).replace(/\n/g, '<br>') + '</div></details>' : '') +
         (test.phrases && test.phrases.length ? '<section class="card"><h3>Useful phrases</h3><ul class="phrases">' + test.phrases.map(p => '<li><span>' + esc(p) + '</span><button class="link save-phrase" data-phrase="' + esc(p) + '">' + (App.state.phrases.some(x => x.text === p) ? 'Saved ✓' : '+ Save') + '</button></li>').join('') + '</ul></section>' : '') +

@@ -11,6 +11,13 @@
 //                 a side, copied from the question and the passage; uq / up are their Uzbek translations.
 //   - "translate": { items: [{ text, context }] } → { result: { items: [{ text, uz, pos, en }] } } — a word or short phrase
 //                 in Uzbek (Latin script) as it is used in its sentence, for the "select a word" popup and the word lists.
+//   - "topic":    { title, text } → { result: { topic, words: [{ w, pos, uz, def, ex }], card: { title, cue, points,
+//                 part3title, part3 }, task1: { prompt, chart }, task2: { prompt } } } — after you read an article: 10
+//                 words from it worth using (Uzbek, a simple meaning, an easy example) and Speaking Part 2 & 3 and Writing
+//                 Task 1 & 2 questions on its subject, so the words help with the questions. Words not in the article are
+//                 dropped; the chart is checked (3–8 labels, 1–4 series, numbers only).
+//   - "usage":    { word, meaning, sentence } → { result: { ok, comment, better } } — is the word used well in your own
+//                 sentence? (the word cards after an article)
 //   - "save" / "load": { code, data, updatedAt } — keeps your progress in sync between devices (needs a KV storage bound as
 //                 IELTS_KV). The code is a long random "sync code" made by the site; whoever has it can read that progress.
 // GET /status says whether the key and the storage are set up (never shows the key).
@@ -28,10 +35,10 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-17a';
+const VERSION = '2026-12-17b';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
-const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, translate: 30, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
+const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, translate: 30, topic: 4, usage: 20, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
 const MAX_SYNC_BYTES = 4 * 1024 * 1024;
 const seen = new Map();
 
@@ -172,8 +179,8 @@ function failure(fails) {
 }
 // Gemini 2.x takes a thinking budget (tokens); Gemini 3 and the "-latest" names take a level.
 function thinking(model) { return /^gemini-2\./.test(model) ? { thinkingBudget: 1024 } : { thinkingLevel: 'low' }; }
-async function askJson(env, system, prompt) {
-  const r = await askGemini(env, system, prompt, { maxOutputTokens: 8000, temperature: 0.2, responseMimeType: 'application/json' });
+async function askJson(env, system, prompt, temperature) {
+  const r = await askGemini(env, system, prompt, { maxOutputTokens: 8000, temperature: temperature == null ? 0.2 : temperature, responseMimeType: 'application/json' });
   if (!r.ok) return r;
   try { return { ok: true, model: r.model, json: JSON.parse(r.text.replace(/^```(?:json)?\s*|\s*```$/g, '')) }; }
   catch (e) { return { ok: false, status: 502, error: 'The AI did not answer in the right shape' }; }
@@ -316,6 +323,97 @@ async function translate(q, env) {
   }).filter(x => x.uz) } };
 }
 
+// ---------- After an article: words to use and questions on its subject ----------
+// a word counts as "in the article" when each of its words (or its stem: "deprived" for "deprive") is there
+const stem = w => w.length > 5 ? w.slice(0, w.length - 2) : w;
+const inText = (w, low) => w.toLowerCase().split(/\s+/).map(x => x.replace(/[^a-z'-]/g, '')).filter(x => x.length > 2).every(x => low.includes(stem(x)));
+function fixChart(c) {
+  if (!c || typeof c !== 'object') return null;
+  const categories = list(c.categories, 8).map(x => squash(clip(x, 16))).filter(Boolean);
+  if (categories.length < 3) return null;
+  const series = list(c.series, 4).map(x => ({ name: squash(clip(x && x.name, 18)), values: list(x && x.values, 8).map(Number) }))
+    .filter(x => x.name && x.values.length === categories.length && x.values.every(v => isFinite(v) && v >= 0));
+  if (!series.length) return null;
+  series.forEach(x => { x.values = x.values.map(v => Math.round(v * 10) / 10); });
+  return { type: c.type === 'line' ? 'line' : 'bar', title: squash(clip(c.title, 90)), unit: squash(clip(c.unit, 12)), categories, series };
+}
+async function topic(q, env) {
+  const title = squash(clip(q.title, 200)), text = clip(q.text, 24000).trim();
+  if (words(text) < 150) return { error: 'The article text is too short', status: 400 };
+  const system =
+    'You are an IELTS teacher. A student (about band 6, aiming for 7+) has just read a magazine article. Using it, prepare ' +
+    'practice that connects the article to the exam, so the words they learn help them answer the questions. ' +
+    '1) "topic": the article\'s subject in 2–4 words (e.g. "Sleep and health"). ' +
+    '2) "words": exactly 10 words or short phrases (1–3 words) taken from the article that are most useful for speaking ' +
+    'and writing about this subject at band 6.5–8 — e.g. "sleep deprivation", "boost", "cognitive", "a vicious circle". ' +
+    'Copy each as it is written in the article (you may give a verb in its base form). No names, no numbers, no very ' +
+    'rare or technical terms, nothing a band-6 student surely knows already. For each: "pos" (noun, verb, adjective, ' +
+    'adverb, phrase…); "uz": its Uzbek translation in Latin script, 1–4 words, with the meaning it has in the article; ' +
+    '"def": a very simple English explanation, at most 12 easy words; "ex": one short, clear example sentence (at most ' +
+    '14 words) about everyday life that a band-5 student understands at once, using the word exactly as given — not ' +
+    'copied from the article. ' +
+    '3) "card": a Speaking Part 2 cue card on a personal experience linked to the article\'s subject, in real IELTS style: ' +
+    '"title" (a short name, e.g. "A time you did not get enough sleep"), "cue" (starts with "Describe"), "points" (exactly ' +
+    '4: three short "what/when/where/who…" prompts and a last one starting "and explain"), "part3title" (the wider ' +
+    'subject in 1–3 words) and "part3": exactly 5 Part 3 discussion questions on that wider subject, like the real exam ' +
+    '(opinions, comparisons, society, the future). ' +
+    '4) "task1": an IELTS Academic Writing Task 1 chart on a subject linked to the article, with realistic invented data: ' +
+    '"prompt" (one or two sentences like "The bar chart below shows … in three countries in 2020.", without the ' +
+    '"Summarise…" instruction), "chart": {"type":"bar" or "line","title":"","unit":"%" or a short unit,"categories":[3–7 ' +
+    'short labels, at most 12 characters each, e.g. years or age groups],"series":[1–3 {"name": at most 12 characters, ' +
+    '"values":[one number per category]}]}. ' +
+    '5) "task2": {"prompt": an IELTS Academic Writing Task 2 essay question on the article\'s subject in real IELTS style ' +
+    '(a statement, then e.g. "To what extent do you agree or disagree?" or "Discuss both views and give your own ' +
+    'opinion."), without the "Give reasons…" and word-count lines}. ' +
+    'Choose the 10 words so that they are really useful for the cue card, the Part 3 questions and the two writing tasks. ' +
+    'Reply with JSON only: {"topic":"","words":[{"w":"","pos":"","uz":"","def":"","ex":""}],"card":{"title":"","cue":"",' +
+    '"points":["","","",""],"part3title":"","part3":["","","","",""]},"task1":{"prompt":"","chart":{"type":"bar",' +
+    '"title":"","unit":"","categories":[],"series":[{"name":"","values":[]}]}},"task2":{"prompt":""}}';
+  const prompt = 'ARTICLE' + (title ? ': ' + title : '') + '\n<<<\n' + text + '\n>>>';
+  const r = await askJson(env, system, prompt, 0.5);
+  if (!r.ok) return { error: r.error, status: r.status };
+  const o = r.json || {}, low = text.toLowerCase(), seen = new Set(), out = [];
+  for (const x of list(o.words, 14)) {
+    const w = squash(clip(x && x.w, 50)).replace(/^["“]+|["”.,;:]+$/g, '');
+    if (!w || words(w) > 4 || seen.has(w.toLowerCase()) || !inText(w, low)) continue;
+    const item = { w, pos: squash(clip(x.pos, 20)).toLowerCase(), uz: squash(clip(x.uz, 60)), def: squash(clip(x.def, 140)), ex: squash(clip(x.ex, 180)) };
+    if (!item.uz || !item.def || !item.ex) continue;
+    seen.add(w.toLowerCase());
+    out.push(item);
+    if (out.length === 10) break;
+  }
+  const c = o.card || {};
+  const card = { title: squash(clip(c.title, 80)), cue: squash(clip(c.cue, 200)), points: fixList(c.points, 5, 120).map(squash),
+    part3title: squash(clip(c.part3title, 40)), part3: fixList(c.part3, 6, 220).map(squash) };
+  const cardOk = card.title && /^describe\b/i.test(card.cue) && card.points.length >= 3 && card.part3.length >= 3;
+  if (out.length < 5 || !cardOk) return { error: 'The AI did not answer in the right shape — try again', status: 502 };
+  card.part3title = card.part3title || card.title;
+  const t1 = o.task1 || {}, chart = fixChart(t1.chart), p1 = squash(clip(t1.prompt, 400));
+  const p2 = String(clip((o.task2 || {}).prompt, 800)).trim();
+  return { result: { model: r.model, topic: squash(clip(o.topic, 40)) || card.part3title, words: out, card,
+    task1: chart && p1 ? { prompt: p1, chart } : null, task2: words(p2) >= 8 ? { prompt: p2 } : null } };
+}
+
+// ---------- Is a word used well in the student's own sentence? ----------
+async function usage(q, env) {
+  const word = squash(clip(q.word, 60)), meaning = squash(clip(q.meaning, 200)), sentence = squash(clip(q.sentence, 400));
+  if (!word || words(sentence) < 3) return { error: 'Write a sentence with the word first', status: 400 };
+  const system =
+    'You help a student preparing for IELTS learn new words. They wrote their own sentence with a word. Decide whether the ' +
+    'word is used correctly: the right meaning, the right form, natural grammar and collocations around it. Small mistakes ' +
+    'elsewhere in the sentence do not make it wrong, but mention the most important one. Be kind and short. ' +
+    '"ok": true when the word is used correctly and naturally, false otherwise. "comment": one or two short sentences in ' +
+    'simple English — if ok, say briefly what is good; if not, say exactly what is wrong with how the word is used. ' +
+    '"better": the student\'s sentence corrected and made natural, keeping their idea and the word (the same sentence if ' +
+    'nothing needs fixing). Reply with JSON only: {"ok":true,"comment":"","better":""}';
+  const prompt = 'Word: "' + word + '"' + (meaning ? ' — meaning: ' + meaning : '') + '\nThe student\'s sentence: "' + sentence + '"';
+  const r = await askJson(env, system, prompt);
+  if (!r.ok) return { error: r.error, status: r.status };
+  const o = r.json || {}, comment = squash(clip(o.comment, 400));
+  if (!comment) return { error: 'The AI did not answer in the right shape — try again', status: 502 };
+  return { result: { ok: o.ok === true || o.ok === 'true', comment, better: squash(clip(o.better, 500)) } };
+}
+
 // ---------- Sync between devices ----------
 const CODE_RE = /^[A-Za-z0-9]{20,64}$/;
 async function save(q, env, origin) {
@@ -347,7 +445,7 @@ async function diag(env, origin) {
   return reply({ version: VERSION, models: rows }, 200, origin);
 }
 
-const JOBS = ['writing', 'speaking', 'analyse', 'translate', 'save', 'load', 'diag'];
+const JOBS = ['writing', 'speaking', 'analyse', 'translate', 'topic', 'usage', 'save', 'load', 'diag'];
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
@@ -369,10 +467,11 @@ export default {
     if (!env.GEMINI_API_KEY) return reply({ error: 'The AI key is not saved in the worker yet (GEMINI_API_KEY)' }, 503, origin);
     if (job === 'diag') return diag(env, origin);
     const r = job === 'writing' ? await checkWriting(q, env) : job === 'speaking' ? await checkSpeaking(q, env)
-      : job === 'translate' ? await translate(q, env) : await analyse(q, env);
+      : job === 'translate' ? await translate(q, env) : job === 'topic' ? await topic(q, env) : job === 'usage' ? await usage(q, env)
+      : await analyse(q, env);
     return r.error ? reply({ error: r.error }, r.status || 500, origin) : reply({ result: r.result }, 200, origin);
   }
 };
 
 // for the tests (node): the pure helpers
-export { overall, checkWriting, checkSpeaking, analyse, translate, pickModels };
+export { overall, checkWriting, checkSpeaking, analyse, translate, topic, usage, fixChart, pickModels };

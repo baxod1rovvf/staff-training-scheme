@@ -151,9 +151,10 @@
     else if (!list.length) art = '<div class="card helper"><p class="eyebrow">Article of the day</p><h3>Add your article pack</h3><p class="small muted">Read one magazine article a day and tap any word for its Uzbek meaning.</p><a class="btn ghost small" href="#/settings">Add it in Settings</a></div>';
     else {
       const a = byId(App.articles.todayId()), done = a && r.read[a.id];
-      art = a ? '<a class="card helper art-today' + (done ? ' is-done' : '') + '" href="#/articles/' + a.id + '"><img class="art-cover" data-cover="' + a.id + '" alt="" width="76" height="' + Math.round(76 * (a.ratio || 1.4)) + '">' +
+      const kitReady = done && App.topic && App.topic.kit(a.id);
+      art = a ? '<a class="card helper art-today' + (done ? ' is-done' : '') + '" href="#/articles/' + a.id + (kitReady ? '/words' : '') + '"><img class="art-cover" data-cover="' + a.id + '" alt="" width="76" height="' + Math.round(76 * (a.ratio || 1.4)) + '">' +
         '<div><p class="eyebrow">Article of the day · ' + (a.topic ? esc(a.topic) + ' · ' : '') + minutes(a) + ' min</p><h3>' + esc(a.title) + '</h3>' +
-        (done ? '<p class="done-line">✓ Read</p>' : '<p class="small muted">Select or double-tap any word to see it in Uzbek.</p>') + '</div></a>' : '';
+        (App.topic ? App.topic.cardLine(a.id, done) : done ? '<p class="done-line">✓ Read</p>' : '') + (done ? '' : '<p class="small muted">Select or double-tap any word to see it in Uzbek.</p>') + '</div></a>' : '';
     }
     const podcast = '<div class="card helper pod' + (pod ? ' is-done' : '') + '"><p class="eyebrow">Podcast</p>' +
       (pod ? '<h3>✓ Listened today</h3><input id="podTitle" class="small-input" placeholder="What was it? (optional)" value="' + esc(pod.title || '') + '" aria-label="Podcast title"><button class="link small muted" id="podUndo">Not today after all</button>'
@@ -178,6 +179,10 @@
 
   // ---------- the pages ----------
   App.views.articles = function (el, params) {
+    if (params[0] && params[1] === 'words' && App.topic) {
+      el.innerHTML = '<div class="page narrow"><div class="loading card"><span class="spinner"></span></div></div>';
+      return App.articles.ready().then(() => { if (App.currentHash === '#/articles/' + params[0] + '/words') App.topic.page(el, params[0]); });
+    }
     if (params[0]) return reader(el, params[0]);
     el.innerHTML = '<div class="page wide"><div class="loading card"><span class="spinner"></span></div></div>';
     App.articles.ready().then(() => { if (App.currentHash.startsWith('#/articles') && !params[0]) library(el); });
@@ -234,7 +239,7 @@
     return w.length <= 6 && (/^©|^(photo(graph)?s?|photography|illustrations?|images|words)\s*:|^(photo(graph)?s?|photography|illustrations?|words) by |getty|shutterstock|alamy|istock/i.test(t) ||
       /^(WORDS|Words|PHOTOS?|IMAGES) [A-Z][a-z]+ [A-Z]/.test(t));
   }
-  function paragraphs(data) {
+  function blocks(data) {
     const out = [];
     data.pages.forEach(pg => {
       const hs = pg.lines.map(l => l[3]).filter(h => h > 0).sort((a, b) => a - b), med = hs[Math.floor(hs.length / 2)] || 0.01;
@@ -247,9 +252,11 @@
         cur.text = cur.text ? (/[A-Za-z]-$/.test(cur.text) && /^[a-z]/.test(t) ? cur.text.slice(0, -1) + t : cur.text + ' ' + t) : t;
       });
     });
-    return out.filter(p => p.text.length > 2 && /[A-Za-z]{2}/.test(p.text))
-      .map(p => p.big ? '<h2>' + esc(p.text) + '</h2>' : '<p>' + esc(p.text) + '</p>').join('');
+    return out.filter(p => p.text.length > 2 && /[A-Za-z]{2}/.test(p.text));
   }
+  const paragraphs = data => blocks(data).map(p => p.big ? '<h2>' + esc(p.text) + '</h2>' : '<p>' + esc(p.text) + '</p>').join('');
+  // the article as plain text (for the AI that picks its words and writes questions on its subject)
+  App.articles.text = async id => blocks(await json(id + '/text.json')).map(p => p.text).join('\n\n');
 
   function reader(el, id) {
     el.innerHTML = '<div class="page wide"><div class="loading card"><span class="spinner"></span> Opening the article…</div></div>';
@@ -270,7 +277,8 @@
         '<article class="easy" hidden><img class="easy-cover" alt="" data-page="1"><h1>' + esc(a.title) + '</h1>' + paragraphs(data) + '</article>' +
         '<section class="card reader-end"><h2>Words you looked up</h2><div id="looked"></div>' +
         '<div class="row wrap">' + (r.read[id] ? '<p class="done-line">✓ You read this on ' + esc(App.niceDate(new Date(r.read[id]).toISOString().slice(0, 10), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="unread">Mark as not read</button>'
-          : '<button class="btn" id="readDone">I\'ve read it ✓</button>') + '<a class="btn ghost" href="#/today">Back to Today</a></div></section></div>';
+          : '<button class="btn" id="readDone">I\'ve read it ✓</button>') + '<a class="btn ghost" href="#/today">Back to Today</a></div></section>' +
+        (r.read[id] && App.topic ? App.topic.readerHTML(id) : '') + '</div>';
       const mag = App.$('.mag', el), easy = App.$('.easy', el), wrap = App.$('.mag-wrap', el);
       const pages = new Set();
       const fill = fig => {
@@ -312,7 +320,13 @@
       });
       App.onLeave(() => { stop(); if (io) io.disconnect(); });
       const rd = App.$('#readDone', el), un = App.$('#unread', el);
-      if (rd) rd.onclick = () => { r.read[id] = Date.now(); App.save(); App.toast('Well done — see you tomorrow with a new one'); App.render(); };
+      if (rd) rd.onclick = () => {
+        r.read[id] = Date.now(); App.save(); App.toast('Well done! Now the words from it');
+        if (App.topic && !App.topic.kit(id) && App.ai.url()) App.topic.make(id);
+        App.render();
+        setTimeout(() => { const k = App.$('#kitBox'); if (k) k.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60);
+      };
+      if (App.topic && r.read[id]) App.topic.wireReader(el, id);
       if (un) un.onclick = () => { delete r.read[id]; App.save(); App.render(); };
     });
   }

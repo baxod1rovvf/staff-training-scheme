@@ -17,7 +17,7 @@
   App.daysBetween = (a, b) => Math.round((App.parseKey(b) - App.parseKey(a)) / 86400000);
   App.niceDate = (k, opts) => App.parseKey(k).toLocaleDateString('en-GB', opts || { weekday: 'long', day: 'numeric', month: 'long' });
   App.shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  App.VERSION = '2026-12-17b';      // shown in Settings, so you can see a phone has the newest page
+  App.VERSION = '2026-12-17c';      // shown in Settings, so you can see a phone has the newest page
   App.skillName = { reading: 'Reading', listening: 'Listening', writing: 'Writing', speaking: 'Speaking' };
   App.download = (name, text, type) => {
     const a = document.createElement('a');
@@ -108,7 +108,7 @@
     if (!App.builtIn[t.id]) App.builtInOrder.push(t.id);
     App.builtIn[t.id] = t;
   };
-  App.getTest = id => App.builtIn[id] || (App.state.customTests || {})[id] || App.catalog[id] || null;
+  App.getTest = id => App.builtIn[id] || (App.state.customTests || {})[id] || App.catalog[id] || (App.topicTest ? App.topicTest(id) : null) || null;
   App.isStub = t => !!(t && t.file && !App.builtIn[t.id]);
   const loading = {};
   App.loadTest = id => {

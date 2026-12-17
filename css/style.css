@@ -567,3 +567,41 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .looked li { display: flex; flex-direction: column; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .looked span { color: var(--muted); font-size: .9rem; }
 @media (max-width: 760px) { .reader-bar { top: 0; } }
+
+/* ---------- words from an article (#/articles/<id>/words) and the words while you answer ---------- */
+.kit-box .kit-preview, .kit-words ul, .kit-words-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.kit-preview li, .kit-words li, .kit-words-list li { padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: .86rem; }
+.kit-preview li span, .kit-words li span { color: var(--muted); }
+.kit-words { margin: 14px 0; padding: 12px 14px; border: 1px dashed var(--line-2); border-radius: var(--r-sm); background: var(--bg); }
+.kit-words p { margin-bottom: 8px; }
+.kit-words li { transition: background .2s var(--ease), border-color .2s var(--ease); }
+.kit-words li.used, .kit-words-list li.used { background: var(--good-soft); border-color: #b9dbc4; }
+.kit-words li.used b::before { content: '✓ '; color: var(--good); }
+.kit-line { margin: .35em 0 0; color: var(--muted); }
+.kit-line b { color: var(--ink); }
+.kit-hint { margin: .3em 0 0; color: var(--accent); font-weight: 600; }
+.kit-note { padding: 10px 12px; border-radius: var(--r-sm); background: var(--accent-soft); }
+.kit-progress { font-size: .92rem; color: var(--muted); }
+.kit-progress b { color: var(--good); font-size: 1.05rem; }
+.vcards { list-style: none; margin: 0 0 20px; padding: 0; display: grid; gap: 12px; }
+.vcard { padding: 16px 18px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow); }
+.vcard.is-ok { border-color: #b9dbc4; }
+.vhead { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 6px; }
+.vword { font: 700 1.3rem/1.2 var(--serif); }
+.vdash { color: var(--muted); }
+.vuz { font-weight: 700; color: var(--accent); font-size: 1.05rem; }
+.vpos { margin-left: auto; font-size: .76rem; font-style: italic; color: var(--muted); }
+.say { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--accent); cursor: pointer; }
+.say:hover { background: var(--accent-soft); }
+.say svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.vdef { margin: 0 0 4px; }
+.vex { margin: 0 0 12px; font: italic 400 1rem/1.55 var(--serif); color: #3b3832; }
+.vtry label { display: block; margin-bottom: 4px; color: var(--muted); font-weight: 600; }
+.vrow { display: flex; gap: 8px; align-items: flex-start; }
+.vrow textarea { flex: 1; min-height: 48px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: var(--r-sm); font: 400 1rem/1.5 var(--serif); background: #fff; resize: vertical; }
+.vrow .btn { flex: none; }
+.vfb p { margin: 8px 0 0; font-size: .92rem; }
+.vok { color: var(--good); font-weight: 600; }
+.vno { color: var(--bad); }
+.vbetter i { font-family: var(--serif); color: var(--ink); }
+@media (max-width: 560px) { .vrow { flex-direction: column; align-items: stretch; } .vpos { margin-left: 0; } }

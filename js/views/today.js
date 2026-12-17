@@ -33,14 +33,18 @@
       '<label class="field">Target band<select id="obBand">' + [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map(b => '<option' + (b === s.settings.targetBand ? ' selected' : '') + '>' + b + '</option>').join('') + '</select></label></div>' +
       '<div class="row"><button class="btn" id="obSave">Save</button><button class="btn ghost" id="obSkip">Skip</button></div></section>' : '';
 
+    // speaking and writing on the subject of the article you read last (today or yesterday)
+    const link = App.topic && !day.rest ? App.topic.linked() : null;
     const cards = day.tasks.map(t => {
-      const test = t.testId && App.getTest(t.testId), att = day.done[t.skill] && s.attempts[day.done[t.skill]];
+      const att = day.done[t.skill] && s.attempts[day.done[t.skill]], onTopic = link && !att && (t.skill === 'speaking' || t.skill === 'writing');
+      const kitCard = onTopic && t.skill === 'speaking' ? App.topic.speakingCard() : null, kitTest = onTopic && t.skill === 'writing' ? App.topic.writingTest(t.task) : null;
+      const test = kitTest || (t.testId && App.getTest(t.testId));
       if (!test) return '<article class="task empty">' + App.skillIcon(t.skill) + '<div class="task-body"><h3>' + App.skillName[t.skill] + '</h3><p class="muted">No ' + t.skill + ' tests in the library yet. Add one in the <a href="#/constructor">Constructor</a>.</p></div></article>';
-      const open = att ? '#/attempt/' + att.id : App.plan.taskHref(t);
+      const open = att ? '#/attempt/' + att.id : kitTest ? '#/test/' + encodeURIComponent(kitTest.id) : App.plan.taskHref(t);
       const draft = !att && t.skill !== 'speaking' && (s.drafts[test.id] || Object.values(s.attempts).some(a => a.testId === test.id && !a.finishedAt && App.partsKey(a.parts) === App.partsKey(t.parts)));
       return '<article class="task' + (att ? ' is-done' : '') + '">' + App.skillIcon(t.skill) +
-        '<div class="task-body"><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(test, t.parts) + (t.redo ? ' · redo' : '') + '</p><h3>' + esc(test.title) + '</h3>' +
-        (test.source && t.skill !== 'speaking' ? '<p class="small muted">' + esc(test.source) + '</p>' : '') +
+        '<div class="task-body"><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(test, t.parts) + (t.redo ? ' · redo' : '') + '</p><h3>' + esc(kitCard ? kitCard.title : test.title) + '</h3>' +
+        (onTopic && (kitCard || kitTest || !link.kit) ? App.topic.taskLine(link, t) : test.source && t.skill !== 'speaking' ? '<p class="small muted">' + esc(test.source) + '</p>' : '') +
         (att ? '<p class="done-line">✓ ' + esc(resultLine(att)) + '</p><p class="undo-line">' + App.undoButton(att, true) + '</p>' : '') + '</div>' +
         '<a class="btn' + (att ? ' ghost' : '') + '" href="' + open + '">' + (att ? 'See analysis' : draft ? 'Continue' : 'Start') + '</a></article>';
     }).join('');
@@ -69,6 +73,7 @@
       '</div>';
 
     if (App.articles) App.articles.wireToday(el);
+    if (App.topic) App.topic.wireToday(el);
     const on = (id, fn) => { const b = App.$('#' + id, el); if (b) b.onclick = fn; };
     on('obSave', () => { s.settings.examDate = App.$('#obDate', el).value; s.settings.targetBand = Number(App.$('#obBand', el).value); s.settings.onboarded = true; App.save(); App.render(); });
     on('obSkip', () => { s.settings.onboarded = true; App.save(); App.render(); });
