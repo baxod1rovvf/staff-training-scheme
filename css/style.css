@@ -175,6 +175,8 @@ mark.ev-wrong { background: #fbd9cc; box-shadow: inset 0 -2px 0 var(--bad); }
 mark.ev-right { background: #dcefe2; }
 mark.ev-plain { background: var(--mark); }
 mark.pulse { animation: pulse 1.4s var(--ease); }
+/* your own highlights: click a word in a reading passage or an article (stronger than the pale answer sentences) */
+mark.hl { background: #ffd43b; color: inherit; border-radius: 2px; padding: 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 @keyframes pulse { 0%, 100% { outline: 0 solid transparent; } 20% { outline: 4px solid rgba(196, 137, 43, .45); } }
 .qbadge { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 4px; margin-right: 3px; border-radius: 10px; font: 700 .68rem var(--ui); background: var(--ink); color: #fff; vertical-align: 2px; }
 .qb-wrong { background: var(--bad); } .qb-right { background: var(--good); } .qb-plain { background: var(--warm); }
@@ -557,6 +559,7 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .tl span { position: absolute; white-space: pre; color: transparent; font-family: sans-serif; transform-origin: 0 0; cursor: text; }
 .tl span::selection { background: rgba(31, 92, 79, .32); color: transparent; }
 .tl i { font-size: 0; font-style: normal; }
+.tl mark.hl { background: rgba(255, 204, 0, .45); color: transparent; border-radius: 0; }
 .easy { max-width: 66ch; margin: 0 auto; font: 1.12rem/1.7 var(--serif); }
 .easy h1 { font: 700 1.9rem/1.2 var(--serif); margin: 18px 0 14px; letter-spacing: -.015em; }
 .easy h2 { font: 700 1.25rem/1.3 var(--serif); margin: 1.4em 0 .5em; }

@@ -99,6 +99,8 @@
               '</div></li>';
           }).join('') + '</ol><button class="btn wide" id="next">Next: keyword table →</button></aside></div>';
         const pass = App.$('#rpass', body);
+        // the words you highlighted in the test; click more (the answer sentences keep opening their question)
+        if (!isL) App.hl.attach(pass, { units: '.phead, .ptext', ignore: 'mark.ev', get: c => c ? (a.hl = a.hl || {}) : a.hl, save: () => App.save() });
         App.$$('[data-show]', body).forEach(b => b.onclick = () => {
           const li = b.closest('.res');
           li.classList.add('open');

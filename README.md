@@ -23,6 +23,10 @@ Listening and Writing open again with your answers and time kept; a speaking try
 Every script and style in `index.html` ends in `?v=<version>` (Settings shows it): when you change a file,
 change that version in `index.html` (all lines at once), so a page never runs with files of another version.
 
+**Highlighting**: in a reading passage or an article (magazine pages and Easy read), click or tap a word to mark it
+yellow; click it again to clear it. A double-click or double-tap still opens the Uzbek box and leaves no mark. The marks
+are kept: a test's with that try (the analysis shows them; a new try starts clean), an article's with the article.
+
 **Uzbek translations**: select (or double-tap on a phone) any English word or short phrase on any page and a small box
 shows it in Uzbek, with its part of speech and a simple English meaning; *Save* puts it in your phrase bank. The synonym
 table, the word bank, the phrase bank and the quiz answers show the Uzbek under each word. Translations come from the

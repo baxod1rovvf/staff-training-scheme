@@ -280,11 +280,15 @@
           : '<button class="btn" id="readDone">I\'ve read it ✓</button>') + '<a class="btn ghost" href="#/today">Back to Today</a></div></section>' +
         (r.read[id] && App.topic ? App.topic.readerHTML(id) : '') + '</div>';
       const mag = App.$('.mag', el), easy = App.$('.easy', el), wrap = App.$('.mag-wrap', el);
+      // click a word to highlight it: kept for this article, the magazine pages (m) and Easy read (e) each their own
+      const marks = view => c => { if (!c) return r.marks && r.marks[id] && r.marks[id][view]; r.marks = r.marks || {}; const x = r.marks[id] = r.marks[id] || {}; return (x[view] = x[view] || {}); };
+      const hlMag = App.hl.attach(mag, { units: '.tl', get: marks('m'), save: () => App.save() });
+      App.hl.attach(easy, { units: 'h1, h2, p', get: marks('e'), save: () => App.save() });
       const pages = new Set();
       const fill = fig => {
         const i = Number(fig.dataset.i), pg = data.pages[i], img = App.$('img', fig);
         if (!img.src) file(id + '/' + (i + 1) + '.webp', 'image/webp').then(u => { if (u) img.src = u; });
-        if (!pages.has(i)) { pages.add(i); App.$('.tl', fig).innerHTML = pg.lines.map(l => lineSpan(l, pg.h / pg.w)).join(''); }
+        if (!pages.has(i)) { pages.add(i); const tl = App.$('.tl', fig); tl.innerHTML = pg.lines.map(l => lineSpan(l, pg.h / pg.w)).join(''); hlMag.paint(tl); }
       };
       const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) fill(e.target); }), { rootMargin: '1200px 0px' }) : null;
       App.$$('.apage', el).forEach(f => io ? io.observe(f) : fill(f));

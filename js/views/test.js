@@ -53,6 +53,9 @@
           '<aside class="questions" id="qs">' + App.renderGroups(test, a.answers) + '</aside></div>') +
       '<div class="exam-foot"><span class="muted small" id="answered"></span><button class="btn" id="submit2">Submit answers</button></div></div>';
 
+    // click a word in the passage to highlight it (kept with this try, so the analysis shows them too)
+    if (!isL) App.hl.attach(App.$('#passage', el), { units: '.phead, .ptext', get: c => c ? (a.hl = a.hl || {}) : a.hl, save: () => App.save(true) });
+
     // tabs on phones
     App.$$('.tabs button', el).forEach(b => b.onclick = () => {
       App.$$('.tabs button', el).forEach(x => x.classList.toggle('on', x === b));
