@@ -278,7 +278,8 @@
     const files = window.IELTS_TEST_FILES || [];
     let left = files.length;
     const done = () => {
-      if (App.sync) App.sync.pull().then(changed => { if (changed && !App.guardText()) App.render(); }).catch(() => {});
+      if (App.words && App.words.prune) App.words.prune();
+      if (App.sync) App.sync.pull().then(changed => { if (changed) App.words.prune(); if (changed && !App.guardText()) App.render(); }).catch(() => {});
       window.addEventListener('hashchange', App.render);
       App.render();
     };

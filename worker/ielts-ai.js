@@ -35,7 +35,7 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-17c';
+const VERSION = '2026-12-18a';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
 const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, translate: 30, topic: 4, usage: 20, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
@@ -262,6 +262,8 @@ async function checkSpeaking(q, env) {
 
 // ---------- Constructor: find where each answer is and the synonyms ----------
 const squash = s => String(s).replace(/\s+/g, ' ').trim();
+const root = w => w.toLowerCase().replace(/[^a-z]/g, '').replace(/(ing|ed|es|s|er|ly|ness|ment)$/, '').replace(/e$/, '');
+const sameRoot = (a, b) => words(a) === 1 && words(b) === 1 && root(a).length >= 2 && root(a) === root(b);
 async function analyse(q, env) {
   const paragraphs = list(q.paragraphs, 40).map(p => squash(clip(p, 6000))).filter(Boolean);
   const questions = list(q.questions, 60).map(x => ({ n: Number(x && x.n) || 0, text: clip(x && x.text, 600), answer: clip(x && x.answer, 200) }))
@@ -276,7 +278,12 @@ async function analyse(q, env) {
     '1 to 3 words — a single word or a short phrase, never a clause or a sentence; copy q exactly as it is written in the ' +
     'question or its answer and p exactly as it is written in the passage; q and p must really mean the same thing (a ' +
     'synonym or a paraphrase, e.g. "rapid" = "fast", "make money" = "earn"); leave out names, numbers and words that are ' +
-    'the same in both. 1–4 pairs per question where they exist, none when there are none. For each pair also give "uq" and ' +
+    'the same in both, also in another form ("saving" and "saved"). Never pair opposites or words that only belong to ' +
+    'the same topic. Careful with TRUE/FALSE/NOT GIVEN and YES/NO/NOT GIVEN: when the answer is FALSE or NO the passage ' +
+    'says the OPPOSITE of the question, so the words that contradict each other are NOT a pair ("easily" vs "difficult", ' +
+    '"all" vs "several", "Portuguese" vs "British", "declined" vs "doubled"); only pair the other words that really ' +
+    'mean the same. When the answer is NOT GIVEN, pair only words that really mean the same, usually none. ' +
+    '1–4 pairs per question where they exist, none when there are none. For each pair also give "uq" and ' +
     '"up": the Uzbek translation (Latin script, 1–4 words) of q and of p as they are used here. ' +
     'Reply with JSON only: {"items":[{"n":1,"evidence":"","synonyms":[{"q":"","p":"","uq":"","up":""}]}]}';
   const prompt = 'PASSAGE:\n' + paragraphs.join('\n\n') + '\n\nQUESTIONS (number, question, correct answer):\n' +
@@ -294,6 +301,8 @@ async function analyse(q, env) {
       const qw = squash(clip(s && s.q, 60)), pw = squash(clip(s && s.p, 60));
       // short pairs only, really in the question and in the passage, and not the same word
       if (!qw || !pw || words(qw) > 3 || words(pw) > 3 || qw.toLowerCase() === pw.toLowerCase()) continue;
+      // no blanks or cut-off bits, and not one word with itself in another form (saving / saved, ill / illness)
+      if (/_{2,}|\.\.\.|…/.test(qw + pw) || sameRoot(qw, pw)) continue;
       if (!asked.includes(qw.toLowerCase()) || !low.includes(pw.toLowerCase())) continue;
       if (synonyms.some(x => x.n === n && x.q.toLowerCase() === qw.toLowerCase() && x.p.toLowerCase() === pw.toLowerCase())) continue;
       synonyms.push({ n, q: qw, p: pw, uq: squash(clip(s.uq, 60)), up: squash(clip(s.up, 60)) });

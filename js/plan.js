@@ -128,6 +128,17 @@
       if (added || changed) App.save();
       return added;
     },
+    // pairs taken out of the tables as wrong (js/removed-pairs.js) leave the word bank too
+    prune() {
+      const gone = new Set((App.removedPairs || []).map(([t, q, p]) => t + '|' + wordId(q, p)));
+      let n = 0;
+      Object.values(App.state.words).forEach(w => {
+        const id = wordId(w.q, w.p);
+        if (gone.has((w.testId || '') + '|' + id) || (!w.testId && (App.removedPairs || []).some(([, q, p]) => wordId(q, p) === id))) { delete App.state.words[w.id]; n++; }
+      });
+      if (n) App.save();
+      return n;
+    },
     mark(id, right) {
       const w = App.state.words[id];
       if (!w) return;

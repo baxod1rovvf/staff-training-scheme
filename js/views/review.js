@@ -26,7 +26,8 @@
     if (!an) return Object.assign({}, test, { synonyms: own });
     const ev = an.evidence || {};
     const groups = (test.groups || []).map(g => Object.assign({}, g, { questions: g.questions.map(q => q.evidence || !ev[q.n] ? q : Object.assign({}, q, { evidence: ev[q.n], aiEvidence: true })) }));
-    const extra = (an.synonyms || []).filter(App.shortPair).filter(x => !own.some(y => App.norm(y.q) === App.norm(x.q) && App.norm(y.p) === App.norm(x.p)));
+    // a test's own table was checked by hand, so the AI's pairs are used only for tests that came without one
+    const extra = own.length ? [] : (an.synonyms || []).filter(App.shortPair);
     return Object.assign({}, test, { groups, synonyms: own.concat(extra) });
   };
   App.needsAnalysis = test => !(App.state.analysis || {})[keyOf(test)] && (App.questionsOf(test).some(q => !q.evidence) || !(test.synonyms || []).some(App.shortPair));
