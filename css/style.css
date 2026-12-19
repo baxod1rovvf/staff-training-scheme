@@ -606,6 +606,25 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .kit-words li.used, .kit-words-list li.used { background: var(--good-soft); border-color: #b9dbc4; }
 .kit-words li.used b::before { content: '✓ '; color: var(--good); }
 .kit-line { margin: .35em 0 0; color: var(--muted); }
+/* Writing Task 1: the structures beside the chart */
+.t1s { margin: 14px 0; padding: 12px 14px; border: 1px dashed var(--line-2); border-radius: var(--r-sm); background: var(--bg); }
+.t1s h3 { margin: 0; font-size: 1rem; }
+.t1s > p { margin: 4px 0 8px; }
+.t1s ol { margin: 0; padding-left: 1.6em; font-size: .9rem; }
+.t1s ol > li { padding: 3px 0; }
+.t1s ol > li::marker { color: var(--muted); font-weight: 700; }
+.t1s summary { cursor: pointer; list-style: none; }
+.t1s summary::-webkit-details-marker { display: none; }
+.t1s summary::after { content: ' ›'; color: var(--muted); }
+.t1s details[open] summary::after { content: ' ⌄'; }
+.t1s li.used > details > summary { color: var(--good); font-weight: 600; }
+.t1s li.used > details > summary::before { content: '✓ '; }
+.t1s details ul { margin: 6px 0 6px; padding-left: 1.1em; color: var(--muted); font: 400 .9rem/1.5 var(--serif); }
+.t1s details ul b { color: var(--ink); }
+#t1sCount b { color: var(--good); }
+.t1s-list { list-style: none; margin: 0 0 4px; padding: 0; font-size: .88rem; }
+.t1s-list li { padding: 2px 0; color: var(--muted); }
+.t1s-list li.used { color: var(--good); font-weight: 600; }
 .kit-line b { color: var(--ink); }
 .kit-hint { margin: .3em 0 0; color: var(--accent); font-weight: 600; }
 .kit-note { padding: 10px 12px; border-radius: var(--r-sm); background: var(--accent-soft); }

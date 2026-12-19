@@ -184,24 +184,68 @@
     customTests: {},   // tests made in the Constructor
     drafts: {}         // unfinished writing, by test id
   });
-  App.load = () => {
-    let s = null;
-    try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
+  const normal = s => {
     const base = fresh();
     if (!s || typeof s !== 'object') return base;
     Object.keys(base).forEach(k => { if (s[k] == null) s[k] = base[k]; });
     s.settings = Object.assign(base.settings, s.settings);
     return s;
   };
+  App.load = () => {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
+    return normal(s);
+  };
   App.state = App.load();
+  let seen = localStorage.getItem(KEY);   // the copy of your progress this window last wrote or took in
   // quiet = a small automatic change (e.g. today's plan was made): saved here, but doesn't count as "newer" for sync.
   App.save = (quiet) => {
     if (!quiet) App.state.updatedAt = Date.now();
-    try { localStorage.setItem(KEY, JSON.stringify(App.state)); }
+    try { seen = JSON.stringify(App.state); localStorage.setItem(KEY, seen); }
     catch (e) { App.toast('Could not save — the browser storage is full'); }
     if (!quiet && App.sync) App.sync.schedule();
   };
-  App.replaceState = s => { App.state = s; localStorage.setItem(KEY, JSON.stringify(s)); };
+  // Takes in a whole other copy of your progress (another window, the other device, a backup) *in place*: the objects the
+  // page you are on is using stay the same objects, so nothing it does afterwards is lost. A test you are in the middle of
+  // here keeps its answers and draft as this window has them.
+  const plain = v => v && typeof v === 'object' && !Array.isArray(v);
+  const intoPlace = (to, from) => {
+    Object.keys(to).forEach(k => { if (!(k in from)) delete to[k]; });
+    Object.keys(from).forEach(k => { if (plain(to[k]) && plain(from[k]) && to[k] !== from[k]) intoPlace(to[k], from[k]); else to[k] = from[k]; });
+  };
+  App.adoptState = s => {
+    s = normal(s);
+    if (App.guardText()) {
+      const mine = App.state;
+      Object.values(mine.attempts || {}).forEach(a => { if (!a.finishedAt) s.attempts[a.id] = a; });
+      s.drafts = Object.assign({}, s.drafts, mine.drafts);
+    }
+    intoPlace(App.state, s);
+  };
+  App.replaceState = s => { App.adoptState(s); seen = JSON.stringify(App.state); localStorage.setItem(KEY, seen); };
+
+  // Two windows of the site at once (the installed app and a browser tab) each hold a copy of your progress. When the
+  // other one saves, this one takes its copy at once, so it never shows an old day (yesterday's article on today's
+  // writing) or writes its old copy over the new one. The page is drawn again when you come back to this window.
+  let behind = false;
+  const catchUp = () => {
+    if (!behind || App.currentHash == null || App.guardText() || /^#\/articles\/./.test(App.currentHash)) return;   // not started yet; a test, or the article you are reading, stays as it is
+    behind = false;
+    App.render();
+  };
+  const takeOther = text => {
+    let s; try { s = JSON.parse(text); } catch (e) { return; }
+    if (!s || typeof s !== 'object') return;
+    App.adoptState(s);
+    seen = text; behind = true;
+    if (document.visibilityState === 'hidden' || !document.hasFocus()) catchUp();
+  };
+  window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) takeOther(e.newValue); });
+  // a window put to sleep by the browser may have missed a save: compare when it wakes up
+  const check = () => { const t = localStorage.getItem(KEY); if (t && t !== seen) takeOther(t); catchUp(); };
+  window.addEventListener('focus', check);
+  window.addEventListener('pageshow', e => { if (e.persisted) check(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
   App.resetState = () => { const keep = App.state.settings; App.state = fresh(); App.state.settings = Object.assign(App.state.settings, { aiUrl: keep.aiUrl }); App.save(); };
   App.attemptsOf = (testId, finishedOnly) => Object.values(App.state.attempts)
     .filter(a => a.testId === testId && (!finishedOnly || a.finishedAt)).sort((a, b) => a.startedAt - b.startedAt);

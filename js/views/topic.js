@@ -166,12 +166,13 @@
     const t = todayTasks()[0];
     if (!read) return t ? '<p class="small kit-hint">Read it first — today\'s ' + taskName(t) + ' will be on its subject.</p>' : '';
     const k = kits()[id];
-    if (k) return '<p class="done-line">✓ Read · ' + k.words.length + ' words to use' + (t ? ' in today\'s ' + t.skill : '') + ' →</p>';
+    if (k) return '<p class="done-line">✓ Read · ' + k.words.length + ' words to use' + (t && !(t.skill === 'writing' && t.task === 1) ? ' in today\'s ' + t.skill : '') + ' →</p>';
     return '<p class="done-line">✓ Read</p>';
   };
   // a line on a speaking or writing task card, when it is on the article's subject
   App.topic.taskLine = (l, t) => {
-    if (l.kit) return '<p class="small kit-line">On <b>' + esc(l.kit.topic || 'your article\'s subject') + '</b>, from “' + esc(l.title) + '” · <a href="#/articles/' + esc(l.id) + '/words">' + l.kit.words.length + ' words to use</a></p>';
+    if (l.kit) return '<p class="small kit-line">On <b>' + esc(l.kit.topic || 'your article\'s subject') + '</b>, from “' + esc(l.title) + '” · ' +
+      (t.skill === 'writing' && t.task === 1 ? 'use the 12 Task 1 structures' : '<a href="#/articles/' + esc(l.id) + '/words">' + l.kit.words.length + ' words to use</a>') + '</p>';
     if (busy[l.id]) return '<p class="small kit-line muted"><span class="spinner"></span> Writing questions on the subject of “' + esc(l.title) + '”…</p>';
     if (errors[l.id]) return '<p class="small kit-line warnc">Could not make questions from your article: ' + esc(errors[l.id]) + ' <button class="link small" data-kit-retry="' + esc(l.id) + '">Try again</button></p>';
     return '';

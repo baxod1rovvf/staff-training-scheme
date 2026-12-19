@@ -71,10 +71,14 @@
       } catch (e) { App.sync.error = e.message; throw e; }
     }
   };
-  // coming back to the tab: fetch what the other device saved
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && App.sync.on() && !App.guardText()) {
-      App.sync.pull().then(changed => { if (changed) App.render(); }).catch(() => {});
-    }
-  });
+  // coming back to the tab or window, and every 2 minutes while it is open: fetch what the other device saved
+  let lastPull = 0;
+  const pullNow = () => {
+    if (document.visibilityState !== 'visible' || !App.sync.on() || App.guardText() || Date.now() - lastPull < 20000) return;
+    lastPull = Date.now();
+    App.sync.pull().then(changed => { if (changed && !App.guardText()) App.render(); }).catch(() => {});
+  };
+  document.addEventListener('visibilitychange', pullNow);
+  window.addEventListener('focus', pullNow);
+  setInterval(pullNow, 120000);
 })();
