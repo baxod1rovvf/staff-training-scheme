@@ -240,6 +240,31 @@ td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: to
 table.kw td textarea { min-height: 56px; font-size: .9rem; }
 table.kw td:first-child { font-weight: 800; width: 34px; }
 .kw-q { min-width: 200px; max-width: 320px; }
+.kw-opts { list-style: none; margin: 8px 0 4px; padding: 0; font-size: .88rem; }
+.kw-opts li { display: flex; gap: 8px; padding: 2px 0; }
+.kw-opts li b { flex: none; min-width: 1.1em; color: var(--muted); }
+.kw-opts li.right { color: var(--good); font-weight: 600; }
+.kw-opts li.right b { color: var(--good); }
+.kw-opts li.picked span { text-decoration: line-through; color: var(--bad); }
+.kw-opts li.picked small { text-decoration: none; display: inline-block; }
+.kw-opts.box { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 2px 18px; margin-bottom: 0; }
+.kw-box { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+.kw-box p { margin: 0 0 4px; }
+tr.kw-group td { border-bottom: 0; padding-top: 14px; }
+.kw-ans { margin: 6px 0 2px; color: var(--muted); }
+.kw-ans b { color: var(--ink); }
+/* on a phone each row is stacked: the question with its choices, then the two boxes, full width */
+@media (max-width: 760px) {
+  table.kw, table.kw tbody, table.kw tr, table.kw td { display: block; }
+  table.kw thead { display: none; }
+  table.kw tr { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  table.kw td { border: 0; padding: 3px 0; grid-column: 2; }
+  table.kw td:first-child { grid-column: 1; grid-row: 1 / span 3; width: auto; padding-top: 1px; }
+  table.kw td[data-label]::before { content: attr(data-label); display: block; margin: 6px 0 4px; font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  table.kw tr.kw-group { display: block; border-bottom: 0; padding-bottom: 0; }
+  table.kw tr.kw-group td:first-child { display: none; }
+  .kw-q { min-width: 0; max-width: none; }
+}
 .peeked { margin-top: 6px; padding: 8px 10px; background: var(--mark); border-radius: 6px; font: 400 .9rem/1.5 var(--serif); }
 table.syn { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 table.syn .eq { color: var(--muted); width: 24px; text-align: center; }

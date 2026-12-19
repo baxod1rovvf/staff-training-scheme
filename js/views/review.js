@@ -143,12 +143,32 @@
       if (ns.length < 3) qs.forEach(q => { if (ns.length < 4 && !ns.includes(q.n) && withSyn.has(q.n)) ns.push(q.n); });
       return ns.sort((x, y) => x - y).map(n => qs.find(q => q.n === n));
     }
+    // what a question was asked with: its own A/B/C, or the box of choices its group shares (shown once, above the group)
+    const sharedBox = g => g.type !== 'mcq' && (g.options || []).some(o => o.t && o.t !== o.k);
+    function askedWith(q) {
+      const res = a.results[q.n] || {}, right = String(q.answer).split('|'), given = res.given || '';
+      if (q.group.type === 'mcq' && (q.options || []).length) {
+        return '<ul class="kw-opts">' + q.options.map(o => {
+          const ok = right.includes(o.k), mine = !ok && given === o.k;
+          return '<li class="' + (ok ? 'right' : mine ? 'picked' : '') + '"><b>' + esc(o.k) + '</b><span>' + esc(o.t) + (ok ? ' ✓' : mine ? ' <small>(your answer)</small>' : '') + '</span></li>';
+        }).join('') + '</ul>';
+      }
+      const ch = App.choicesOf(q.group, q), label = v => { const o = ch.find(x => x.k === v); return o && o.t && o.t !== v && !/^(tfng|ynng)$/.test(q.group.type) ? v + ' — ' + o.t : v; };
+      return '<p class="kw-ans small">Answer: <b>' + esc(App.answerText(q)) + '</b>' + (given && !res.ok ? ' · you put <s>' + esc(label(given)) + '</s>' : '') + '</p>';
+    }
+    function groupRow(g) {
+      return '<tr class="kw-group"><td></td><td colspan="3"><div class="kw-box">' + (g.instructions ? '<p class="small muted">' + esc(g.instructions) + '</p>' : '') +
+        '<ul class="kw-opts box">' + g.options.map(o => '<li><b>' + esc(o.k) + '</b><span>' + esc(o.t) + '</span></li>').join('') + '</ul></div></td></tr>';
+    }
     function keywordTable(body) {
-      const rows = rowsForTable();
+      const rows = rowsForTable(), shown = new Set();
       body.innerHTML = '<div class="narrowish"><p class="lead">For each question, write its <b>key words</b>, then find the words in the ' + (isL ? 'transcript' : 'passage') + ' that say the same thing in a different way. IELTS almost never repeats the question\'s words — spotting these paraphrases is the skill.</p>' +
         '<div class="table-wrap"><table class="kw"><thead><tr><th>#</th><th>Question</th><th>Key words in the question</th><th>Words in the ' + (isL ? 'transcript' : 'passage') + '</th></tr></thead><tbody>' +
-        rows.map(q => { const k = r.keywords[q.n] || {}; return '<tr><td>' + q.n + '</td><td class="kw-q">' + esc(q.text) + (q.evidence ? '<button class="link small peek" data-n="' + q.n + '">peek at the sentence</button><div class="peeked" hidden>“' + esc(q.evidence) + '”</div>' : '') + '</td>' +
-          '<td><textarea rows="2" data-k="q" data-n="' + q.n + '" placeholder="e.g. businesses, employ">' + esc(k.q || '') + '</textarea></td><td><textarea rows="2" data-k="p" data-n="' + q.n + '" placeholder="e.g. companies, paying">' + esc(k.p || '') + '</textarea></td></tr>'; }).join('') +
+        rows.map(q => {
+          const k = r.keywords[q.n] || {}, g = q.group, box = sharedBox(g) && !shown.has(g) ? groupRow(g) : '';
+          shown.add(g);
+          return box + '<tr><td>' + q.n + '</td><td class="kw-q">' + esc(q.text) + askedWith(q) + (q.evidence ? '<button class="link small peek" data-n="' + q.n + '">peek at the sentence</button><div class="peeked" hidden>“' + esc(q.evidence) + '”</div>' : '') + '</td>' +
+          '<td data-label="Key words in the question"><textarea rows="2" data-k="q" data-n="' + q.n + '" placeholder="e.g. businesses, employ">' + esc(k.q || '') + '</textarea></td><td data-label="Words in the ' + (isL ? 'transcript' : 'passage') + '"><textarea rows="2" data-k="p" data-n="' + q.n + '" placeholder="e.g. companies, paying">' + esc(k.p || '') + '</textarea></td></tr>'; }).join('') +
         '</tbody></table></div><div class="row between"><button class="btn ghost" id="back">← Mistakes</button><button class="btn" id="next">Next: synonym table →</button></div></div>';
       App.$$('textarea', body).forEach(t => t.oninput = () => { const n = t.dataset.n; r.keywords[n] = Object.assign(r.keywords[n] || {}, { [t.dataset.k]: t.value }); App.save(true); });
       App.$$('.peek', body).forEach(b => b.onclick = () => { b.nextElementSibling.hidden = !b.nextElementSibling.hidden; });
