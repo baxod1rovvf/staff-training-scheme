@@ -55,6 +55,9 @@
 
     // click a word in the passage to highlight it (kept with this try, so the analysis shows them too)
     if (!isL) App.hl.attach(App.$('#passage', el), { units: '.phead, .ptext', get: c => c ? (a.hl = a.hl || {}) : a.hl, save: () => App.save(true) });
+    // and in the questions: the instructions, each question, a box of options, a notes/table layout
+    // (an answer choice is not highlighted — clicking it picks the answer — and the answer boxes are left out)
+    if (!isL) App.hl.attach(App.$('#qs', el), { units: '.instr, .qtext, .optlist, .layout', skip: 'sup, .tnote, select', get: c => c ? (a.hlq = a.hlq || {}) : a.hlq, save: () => App.save(true) });
 
     // tabs on phones
     App.$$('.tabs button', el).forEach(b => b.onclick = () => {
