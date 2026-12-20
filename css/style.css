@@ -271,9 +271,26 @@ td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: to
 .kq-ans s { color: var(--bad); }
 .kq-ans b { color: var(--good); }
 .kq-head .link { margin-left: auto; }
-.kq-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 12px; margin-top: 8px; }
-.kq-fields label { display: block; font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.kq-fields textarea { display: block; margin-top: 4px; min-height: 52px; padding: 7px 10px; font: 400 .92rem/1.4 var(--ui); letter-spacing: 0; text-transform: none; color: var(--ink); }
+/* keywords & synonyms: pairs of a question word ≈ the passage's word, and the answer key to check them */
+.kp { margin-top: 8px; font-family: var(--ui); }
+.kp-cols, .kp-row { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 28px; gap: 6px; align-items: center; }
+.kp-cols { margin-bottom: 4px; font-size: .7rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.kp-row { margin-bottom: 6px; }
+.kp-row input { min-height: 38px; padding: 6px 10px; font: 400 .95rem/1.3 var(--ui); }
+.kp-row .eq, .kp-keylist .eq { text-align: center; color: var(--muted); font-weight: 700; }
+.kp-del { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 1.1rem; line-height: 1; }
+button.kp-del { cursor: pointer; }
+button.kp-del:hover { background: var(--bad-soft); color: var(--bad); }
+.kp-long { margin: 4px 0 0; }
+.kp-key { margin: 10px 0 0; font-family: var(--ui); }
+details.kp-key summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.kp-keylist { list-style: none; margin: 8px 0 0; padding: 6px 12px; background: var(--bg); border-radius: var(--r-sm); }
+.kp-keylist li { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); gap: 6px; padding: 4px 0; font-size: .92rem; }
+.kp-right { margin: 22px 0 10px; font-family: var(--ui); }
+.kp-right h3 { margin: 0 0 8px; font-size: 1rem; }
+.kp-nokey { margin: 14px 0; }
+table.kw-pairs td:last-child { min-width: 300px; }
+table.kw tr.was-wrong td:first-child { color: var(--bad); }
 @media (max-width: 860px) {
   .kwx { height: auto; min-height: 0; overflow: visible; border-radius: var(--r-sm); scroll-margin-top: 0; }
   .kwx-bar { padding: 10px 12px; }
@@ -313,6 +330,7 @@ tr.kw-group td { border-bottom: 0; padding-top: 14px; }
   table.kw tr.kw-group { display: block; border-bottom: 0; padding-bottom: 0; }
   table.kw tr.kw-group td:first-child { display: none; }
   .kw-q { min-width: 0; max-width: none; }
+  table.kw-pairs td:last-child { min-width: 0; }
 }
 .peeked { margin-top: 6px; padding: 8px 10px; background: var(--mark); border-radius: 6px; font: 400 .9rem/1.5 var(--serif); }
 table.syn { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
@@ -523,6 +541,9 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .question.small { font-size: 1.2rem; margin: 4px 0 10px; }
 .transcript { font: 1rem/1.6 var(--serif); color: var(--ink); background: var(--surface); border-left: 3px solid var(--line-2); padding: 8px 14px; border-radius: 0 var(--r-sm) var(--r-sm) 0; }
 .notepad textarea { min-height: 150px; font: 1rem/1.5 var(--ui); background: #fffdf3; }
+.research-hint { margin: 0 0 12px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--accent-soft); }
+.whole-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0 14px; }
+.whole-note .spinner { width: 14px; height: 14px; border-width: 2px; }
 .redten { text-align: center; background: var(--bad); color: #fff; border-radius: var(--r); padding: 18px 16px 14px; margin-bottom: 16px; animation: pulse-red 1s ease-in-out infinite; }
 .redten p { margin: 0; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .redten b { display: block; font: 800 4.2rem/1 var(--ui); font-variant-numeric: tabular-nums; margin: 6px 0; }
@@ -583,6 +604,9 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .uz-err { margin: 6px 0 4px; color: var(--bad); font-size: .88rem; }
 .uz-save { padding: 2px 0; }
 .uz-save:disabled { color: var(--good); cursor: default; text-decoration: none; }
+.uz-add { margin: 6px 0 2px; }
+.uz-in { margin: 6px 0 2px; color: var(--good); font-weight: 600; }
+.uz-in .link { margin-left: 6px; font-weight: 400; }
 @keyframes uzIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .uz-pop { animation: none; } }
 
@@ -638,11 +662,25 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .easy h1 { font: 700 1.9rem/1.2 var(--serif); margin: 18px 0 14px; letter-spacing: -.015em; }
 .easy h2 { font: 700 1.25rem/1.3 var(--serif); margin: 1.4em 0 .5em; }
 .easy p { margin: 0 0 1em; }
-.easy-cover { display: block; width: 100%; max-height: 360px; object-fit: cover; object-position: top; border-radius: var(--r); }
+/* (its room is kept while it loads, so the text under it doesn't jump — a tap would land on another word) */
+.easy-cover { display: block; width: 100%; max-height: 360px; object-fit: cover; object-position: top; border-radius: var(--r); background: var(--line); }
 .reader-end { margin-top: 24px; }
-.looked { list-style: none; padding: 0; margin: 0 0 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 16px; }
-.looked li { display: flex; flex-direction: column; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.looked span { color: var(--muted); font-size: .9rem; }
+.looked-head { margin: 18px 0 8px; font-size: 1rem; }
+.looked { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.add-word { font-weight: 600; text-align: left; }
+.add-word span { color: var(--muted); font-weight: 400; }
+/* your words from an article: in the reader and in Progress */
+.mywords { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.mywords li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 2px 2px 12px; border: 1px solid #b9dbc4; border-radius: 999px; background: var(--good-soft); font-size: .92rem; }
+.mywords li span { color: var(--muted); font-size: .86rem; }
+.mywords li .link { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; color: var(--muted); font-size: 1.05rem; line-height: 1; text-decoration: none; }
+.mywords li .link:hover { background: rgba(0, 0, 0, .06); color: var(--bad); }
+.art-bank { margin-top: 18px; }
+.art-bank-item { padding: 12px 0 4px; border-top: 1px solid var(--line); }
+.art-bank-item:first-of-type { border-top: 0; padding-top: 4px; }
+.art-bank-item h3 { margin: 0 0 8px; font-size: 1rem; }
+.art-bank-item h3 a { color: inherit; text-decoration: none; }
+.art-bank-item h3 a:hover { text-decoration: underline; }
 @media (max-width: 760px) { .reader-bar { top: 0; } }
 
 /* ---------- words from an article (#/articles/<id>/words) and the words while you answer ---------- */
@@ -687,6 +725,8 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .vdash { color: var(--muted); }
 .vuz { font-weight: 700; color: var(--accent); font-size: 1.05rem; }
 .vpos { margin-left: auto; font-size: .76rem; font-style: italic; color: var(--muted); }
+.vhead .vdel { margin-left: auto; }
+.vhead .vpos + .vdel { margin-left: 8px; }
 .say { display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--accent); cursor: pointer; }
 .say:hover { background: var(--accent-soft); }
 .say svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

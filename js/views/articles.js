@@ -151,8 +151,7 @@
     else if (!list.length) art = '<div class="card helper"><p class="eyebrow">Article of the day</p><h3>Add your article pack</h3><p class="small muted">Read one magazine article a day and tap any word for its Uzbek meaning.</p><a class="btn ghost small" href="#/settings">Add it in Settings</a></div>';
     else {
       const a = byId(App.articles.todayId()), done = a && r.read[a.id];
-      const kitReady = done && App.topic && App.topic.kit(a.id);
-      art = a ? '<a class="card helper art-today' + (done ? ' is-done' : '') + '" href="#/articles/' + a.id + (kitReady ? '/words' : '') + '"><img class="art-cover" data-cover="' + a.id + '" alt="" width="76" height="' + Math.round(76 * (a.ratio || 1.4)) + '">' +
+      art = a ? '<a class="card helper art-today' + (done ? ' is-done' : '') + '" href="#/articles/' + a.id + '"><img class="art-cover" data-cover="' + a.id + '" alt="" width="76" height="' + Math.round(76 * (a.ratio || 1.4)) + '">' +
         '<div><p class="eyebrow">Article of the day · ' + (a.topic ? esc(a.topic) + ' · ' : '') + minutes(a) + ' min</p><h3>' + esc(a.title) + '</h3>' +
         (App.topic ? App.topic.cardLine(a.id, done) : done ? '<p class="done-line">✓ Read</p>' : '') + (done ? '' : '<p class="small muted">Select or double-tap any word to see it in Uzbek.</p>') + '</div></a>' : '';
     }
@@ -274,8 +273,8 @@
         '<div class="zoom" role="group" aria-label="Zoom"><button data-z="-1" aria-label="Smaller">−</button><button data-z="1" aria-label="Bigger">+</button></div></header>' +
         '<p class="reader-info small muted">' + minutes(a) + ' min read · select or double-tap any word for its Uzbek meaning</p>' +
         '<div class="mag-wrap"><div class="mag">' + data.pages.map((pg, i) => '<figure class="apage" data-i="' + i + '" style="aspect-ratio:' + pg.w + '/' + pg.h + '"><img alt="Page ' + (i + 1) + '" data-page="' + (i + 1) + '"><div class="tl"></div></figure>').join('') + '</div></div>' +
-        '<article class="easy" hidden><img class="easy-cover" alt="" data-page="1"><h1>' + esc(a.title) + '</h1>' + paragraphs(data) + '</article>' +
-        '<section class="card reader-end"><h2>Words you looked up</h2><div id="looked"></div>' +
+        '<article class="easy" hidden><img class="easy-cover" alt="" data-page="1"' + (data.pages[0] ? ' style="aspect-ratio:' + data.pages[0].w + '/' + data.pages[0].h + '"' : '') + '><h1>' + esc(a.title) + '</h1>' + paragraphs(data) + '</article>' +
+        '<section class="card reader-end"><h2>Your words from this article</h2><div id="mine"></div><h3 class="looked-head">Words you looked up</h3><div id="looked"></div>' +
         '<div class="row wrap">' + (r.read[id] ? '<p class="done-line">✓ You read this on ' + esc(App.niceDate(App.dateKey(new Date(r.read[id])), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="unread">Mark as not read</button>'
           : '<button class="btn" id="readDone">I\'ve read it ✓</button>') + '<a class="btn ghost" href="#/today">Back to Today</a></div></section>' +
         (r.read[id] && App.topic ? App.topic.readerHTML(id) : '') + '</div>';
@@ -303,34 +302,49 @@
       App.$$('[data-z]', el).forEach(b => b.onclick = () => { zoom = Math.min(2.5, Math.max(1, Math.round((zoom + Number(b.dataset.z) * 0.5) * 2) / 2)); show(); });
       show();
 
-      // the words you look up here are kept with the article
+      // the words you look up here are kept with the article; the ones you want to use go to your word bank (App.myWords)
       const words = r.words[id] = r.words[id] || [];
+      let redrawKit = () => {};
       const drawWords = () => {
-        App.$('#looked', el).innerHTML = words.length ? '<ul class="looked">' + words.map(w => '<li><b>' + esc(w.text) + '</b><span lang="uz">' + esc(w.uz) + '</span></li>').join('') + '</ul>' +
-          '<button class="link small" id="saveAll">Save them all to my phrase bank</button>' : '<p class="small muted">None yet. Select a word you don\'t know and its Uzbek meaning appears — it is listed here too.</p>';
-        const sa = App.$('#saveAll', el);
-        if (sa) sa.onclick = () => {
-          let n = 0;
-          words.forEach(w => { if (!App.state.phrases.some(p => App.norm(p.text) === App.norm(w.text))) { App.state.phrases.push({ text: w.text, uz: w.uz, added: Date.now() }); n++; } });
-          App.save(); App.toast(n ? n + ' saved to your phrase bank' : 'They are all in your phrase bank already');
-        };
+        const mine = App.myWords.list(id), box = App.$('#mine', el), lk = App.$('#looked', el);
+        if (!box || !lk) return;
+        box.innerHTML = mine.length ? '<ul class="mywords">' + mine.map((w, i) => '<li><b>' + esc(w.w) + '</b>' + (w.uz ? '<span lang="uz">' + esc(w.uz) + '</span>' : '') +
+            '<button class="link small" data-unmine="' + i + '" aria-label="Remove “' + esc(w.w) + '” from your word bank">×</button></li>').join('') + '</ul>' +
+            '<p class="small">These ' + mine.length + ' are on the screen in speaking (Parts 2 and 3) and Writing Task 2 on this subject. <a class="link" href="#/articles/' + esc(id) + '/words">Practise them →</a></p>'
+          : '<p class="small muted">Select or double-tap a word you want to use, then press <b>+ Add to my word bank</b>. Your words will be on the screen in speaking (Parts 2 and 3) and Writing Task 2 on this subject.</p>';
+        const rest = words.filter(w => !App.myWords.has(id, w.text));
+        lk.innerHTML = words.length ? (rest.length ? '<ul class="looked">' + rest.map(w => '<li><button class="chipbtn add-word" data-add="' + esc(w.text) + '" title="Add to my word bank">+ <b>' + esc(w.text) + '</b> <span lang="uz">' + esc(w.uz) + '</span></button></li>').join('') + '</ul>' +
+            (rest.length > 1 ? '<button class="link small" id="addAll">Add them all to my word bank</button>' : '') : '<p class="small muted">All of them are in your word bank.</p>')
+          : '<p class="small muted">None yet. Select a word you don\'t know and its Uzbek meaning appears — it is listed here too.</p>';
+        App.$$('[data-unmine]', box).forEach(b => b.onclick = () => { App.myWords.remove(id, mine[Number(b.dataset.unmine)].w); changed(); });
+        App.$$('[data-add]', lk).forEach(b => b.onclick = () => { const w = words.find(x => x.text === b.dataset.add); App.myWords.add(id, w.text, App.uz.get(w.text) || { uz: w.uz }, w.ctx); changed(); });
+        const all = App.$('#addAll', lk);
+        if (all) all.onclick = () => { rest.forEach(w => App.myWords.add(id, w.text, App.uz.get(w.text) || { uz: w.uz }, w.ctx)); changed(); };
       };
+      const changed = () => { drawWords(); redrawKit(); };
       drawWords();
-      const stop = App.uz.listen((text, v) => {
-        if (App.currentHash !== '#/articles/' + id || words.some(w => App.norm(w.text) === App.norm(text))) return;
-        words.push({ text, uz: v.uz, at: Date.now() });
+      // the box that opens on a selected word adds to this article's words
+      const collector = { has: t => App.myWords.has(id, t), add: (t, v, c) => { App.myWords.add(id, t, v, c); changed(); }, remove: t => { App.myWords.remove(id, t); changed(); } };
+      App.uz.collector = collector;
+      const stop = App.uz.listen((text, v, ctx) => {
+        if (App.currentHash !== '#/articles/' + id) return;
+        // a word added before its translation came gets the Uzbek now
+        const had = App.myWords.list(id).find(x => App.norm(x.w) === App.norm(text));
+        if (had && !had.uz) { App.myWords.add(id, had.w, v, had.ctx); changed(); }
+        if (words.some(w => App.norm(w.text) === App.norm(text))) return;
+        words.push({ text, uz: v.uz, ctx: String(ctx || '').slice(0, 300), at: Date.now() });
         if (words.length > 80) words.shift();
         App.save(); drawWords();
       });
-      App.onLeave(() => { stop(); if (io) io.disconnect(); });
+      App.onLeave(() => { stop(); if (io) io.disconnect(); if (App.uz.collector === collector) App.uz.collector = null; });
       const rd = App.$('#readDone', el), un = App.$('#unread', el);
       if (rd) rd.onclick = () => {
-        r.read[id] = Date.now(); App.save(); App.toast('Well done! Now the words from it');
+        r.read[id] = Date.now(); App.save(); App.toast('Well done!' + (App.myWords.list(id).length ? '' : ' Add the words you want to use to your word bank'));
         if (App.topic && !App.topic.kit(id) && App.ai.url()) App.topic.make(id);
         App.render();
         setTimeout(() => { const k = App.$('#kitBox'); if (k) k.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60);
       };
-      if (App.topic && r.read[id]) App.topic.wireReader(el, id);
+      if (App.topic && r.read[id]) redrawKit = App.topic.wireReader(el, id);
       if (un) un.onclick = () => { delete r.read[id]; App.save(); App.render(); };
     });
   }

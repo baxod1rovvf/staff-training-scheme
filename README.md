@@ -10,9 +10,12 @@ A calm, daily IELTS plan. Two tasks a day, never more, in a 4-day cycle:
 A day you don't finish is not carried over: tomorrow is still just two tasks, and the cycle only moves on after a
 finished day. One rest day a week keeps the streak.
 
-The full Speaking test runs like the exam: about 10 Part 1 questions (up to 4 per topic), a Part 2 card (press **Prep**:
-notepad + 1 minute, then a red 10-second countdown after which the recording starts by itself, up to 2 minutes), and
-Part 3 questions on the same subject. The AI gives feedback after every answer, then one estimated band.
+The full Speaking test runs like the exam: 11 Part 1 questions on 3 topics picked at random from the whole bank (the
+topics you have had least often first; within a topic the questions are picked at random but asked in their own order),
+a Part 2 card (press **Prep**: notepad + 1 minute — or **Research mode**, for practice: 10 minutes to get ready any way you
+like — then a red 10-second countdown after which the recording starts by itself, up to 2 minutes), and Part 3
+questions on the same subject. The AI gives feedback after every answer (short ones too), and at the end it marks the
+whole test together, as the examiner does, with the official band descriptors.
 
 Submitted something by mistake? Every analysis page (and a done task on Today) has **Mark as not done**: Reading,
 Listening and Writing open again with your answers and time kept; a speaking try is removed. The day's task is unticked.
@@ -41,22 +44,27 @@ Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `ma
 | Part | What you get |
 |---|---|
 | **Today** | the day's two tasks, a 2-minute synonym warm-up, streak, exam countdown, this week at a glance |
-| **Reading / Listening** | exam-style screen with a timer (Listening: the recording, or the computer reads the transcript) → **analysis in 4 steps**: your mistakes with the answer sentence highlighted in the passage/transcript (tag *why* you missed each one; retype missed gap answers) → **keywords**: in Reading, the test screen again (passage and questions as you answered them, with your highlights) and a note to fill in under each question you got wrong (key words in the question / words in the passage; you can't go on until every note is filled; "Show the sentence" lights up where the answer is); in Listening, a table where each question shows its A/B/C choices or the box of options, with the right answer → **synonym table** (short pairs of 1–3 words, with Uzbek under each) → **synonym quiz**. Synonyms go to your word bank and come back after 1, 2, 4, 7, 15 and 30 days |
+| **Reading / Listening** | exam-style screen with a timer (Listening: the recording, or the computer reads the transcript) → **analysis in 3 steps**: your mistakes with the answer sentence highlighted in the passage/transcript (tag *why* you missed each one; retype missed gap answers) → **keywords & synonyms** in one step: under each question you got wrong you write pairs — a key word in the question ≈ the words in the passage that say the same (Reading: the test screen again, passage and questions as you answered them, with your highlights, and "Show the sentence" lights up where the answer is; Listening: a table where each question shows its A/B/C choices or the box of options, with the right answer); you can't go on until each of those questions has a pair. *Check with the answer key* under a question shows the key's pairs for it, and the synonyms in the questions you got right are listed below (short pairs of 1–3 words, with Uzbek under each) → **synonym quiz**. The key's pairs and your own short pairs go to your word bank and come back after 1, 2, 4, 7, 15 and 30 days |
 | **Writing** | timer, word counter, chart drawn for Task 1, with the **12 Task 1 structures** beside it (tap one for examples; each is ticked when you use it, and the result says which you used) → **AI check** (band for each of the 4 criteria, mistakes with corrections, better words, 3 tips, your essay one band higher) + self-check list + model answer + useful phrases |
-| **Speaking** | Part 1/3 questions or a Part 2 cue card with 1 minute to prepare → each answer recorded (kept on the device) and written down by the browser → playback, words per minute, filler words → **AI feedback** on fluency, vocabulary and grammar + sample answer |
+| **Speaking** | Part 1/3 questions or a Part 2 cue card with 1 minute to prepare (or Research mode: 10 minutes) → each answer recorded (kept on the device) and written down by the browser → playback, words per minute, filler words → **AI feedback** on fluency, vocabulary and grammar + sample answer |
 | **Articles** (helper) | one magazine article a day on Today, picked at random from those you have not read; shown as its own pages (the original look) with an invisible text layer, so you can select or double-tap any word for its Uzbek meaning; an *Easy read* view with plain paragraphs for phones; the words you looked up are listed at the end; *I've read it* marks it. A **podcast** tick sits next to it |
-| **Words and questions from the article** | after *I've read it*, the AI picks 10 words from the article worth using: each card shows the word, its Uzbek, a button to hear it, a simple meaning and an easy example, and a box for your own sentence — the AI says whether you used the word well and gives a better sentence. Speaking Parts 2 & 3 and Writing Task 1 (a chart) and Task 2 are then on the article's subject — the one you marked read last, today or yesterday. Speaking and Task 2 show its words on the screen (ticked as you use them) and a *words you used* count in the result; Task 1 shows the Task 1 structures instead |
+| **Your words and questions from the article** | you collect the words you want to use yourself: select or double-tap a word in the article and press **+ Add to my word bank** in its box (*Remove* takes it out again); *Words you looked up* at the end has a + on each word, and *Add them all*. Your words are listed at the end of the article (× removes one) and in Progress → Words → *From articles*. Their cards show the word, its Uzbek, a button to hear it, a simple meaning and the sentence it came from, and a box for your own sentence — the AI says whether you used the word well and gives a better sentence. After *I've read it*, Speaking Parts 2 & 3 and Writing Task 1 (a chart) and Task 2 are on the article's subject — the one you marked read last, today or yesterday. Speaking (Parts 2 and 3) and Task 2 show **only the words you collected from that article** on the screen (ticked as you use them) and a *words you used* count in the result; Task 1 shows the Task 1 structures instead |
 | **Progress** | estimated band per skill and overall, band trends, accuracy by question type (your weakest type), why you lose marks, this week vs last week, **mistake notebook**, word bank, phrase bank, writing history, speaking archive |
 | **Constructor** | build your own tests for all four skills; mark the answer sentences by selecting them in the preview, or press **Fill with AI** to find them and the synonyms; export/import as a file |
 | **Settings** | exam date and target band, the AI checker's address, **sync between phone and laptop**, Uzbek translations on/off, installing the app, backup/restore |
 
 ## The AI checker (Cloudflare, like Loom)
 
-`worker/ielts-ai.js` is a Cloudflare Worker that asks Google Gemini. It checks Writing and Speaking, helps the
-Constructor, translates words into Uzbek, makes the words and questions from an article, and stores your progress for sync. **Set-up steps are at the top of that file** (about 5 minutes: create
+`worker/ielts-ai.js` is a Cloudflare Worker that asks Google Gemini. It marks Writing (Task 1 and Task 2) and Speaking
+with the official IELTS band descriptors, helps the Constructor, translates words into Uzbek, makes the questions on an
+article's subject, and stores your progress for sync. **Set-up steps are at the top of that file** (about 5 minutes: create
 the worker, paste the file, add the `GEMINI_API_KEY` secret — Loom's key works — and a KV namespace bound as `IELTS_KV`
 for sync). The site expects it at the address in `js/config.js`; change it there or on the Settings page.
 Check it at `https://<worker address>/status`.
+
+When `worker/ielts-ai.js` changes, paste the new file into the worker in Cloudflare and press **Deploy** (`/status`
+shows the version). An older worker still works, but a full speaking test then gets the average of its answers instead
+of one mark for the whole test (the summary says so).
 
 Without the worker the site still works: Writing shows the self-check list, Speaking shows the stats and the sample.
 
@@ -69,16 +77,19 @@ The articles are not in this repository: add the article pack (a .zip with an `i
 Settings → *Articles*, once on each device. It is kept in the browser's storage (IndexedDB), not synced. If an
 `articles/` folder is ever published with the site, devices without a pack use it.
 
-**Words and questions from an article.** After *I've read it*, the site sends the article's text to the worker's
-`topic` job and keeps the answer in your progress (`reading.kits`, synced): the topic, 10 words (`w`, `pos`, `uz`, `def`,
-`ex`; your own sentence and the AI's verdict are added as `mine`), a Part 2 cue card with 5 Part 3 questions, a Task 1
-chart and a Task 2 question. Speaking and writing use the article you read **last, today or yesterday**: Today's speaking
+**Your words and questions from an article.** The words you collect are kept per article in your progress
+(`reading.mine[<article>]`, synced): `w`, `uz`, `pos`, `en`, `ctx` (the sentence it came from) and `mine` (your own
+sentence and the AI's verdict); a removed word stays as `{ gone: true }` with its time, so a copy from another device
+can't bring it back. After *I've read it*, the site sends the article's text to the worker's `topic` job and keeps the
+answer in `reading.kits` (synced): the topic, a Part 2 cue card with 5 Part 3 questions, a Task 1 chart and a Task 2
+question. Speaking and writing use the article you read **last, today or yesterday**: Today's speaking
 card becomes its Part 2 card (every try that day; on a later day the topic bank again), and the writing task becomes
 `#/test/kit-<article>-w1` or `-w2`. Read nothing for two days and the plan goes back to the usual banks. The speaking
-test's first screen and today's writing task say which it is: on the article's subject, words still being made (a
+test's first screen and today's writing task say which it is: on the article's subject, questions still being made (a
 spinner — the test takes them as soon as they come, even after you've started, until Part 2), could not be made (with
-*Try again*), or a general subject because no article was marked read. The word cards are at
-`#/articles/<id>/words`; each sentence is checked by the `usage` job. The sound uses the browser's own voice.
+*Try again*), or a general subject because no article was marked read. Your words come with the article's subject:
+once you have done a speaking test with it on an earlier day, the next one is on a new subject, without them. The word
+cards are at `#/articles/<id>/words`; each sentence is checked by the `usage` job. The sound uses the browser's own voice.
 
 ## Tests
 
@@ -115,7 +126,7 @@ Speaking: `part`, `questions` (Part 2: `cueCard: { topic, points }`), `sample`, 
 
 Progress is saved in the browser (localStorage; voice recordings in IndexedDB). With sync on, everything except the
 recordings is also kept under your private sync code in the worker's KV storage. When both devices changed something
-since they last met, the two copies are merged (tests, days, words, articles read and their word cards from both), so a
+since they last met, the two copies are merged (tests, days, words, articles read and the words you collected from both), so a
 device that was offline for a while never wipes what the other did; *Download from cloud* in Settings still takes the
 cloud copy as it is. Two windows open at once (the installed
 app and a browser tab) stay in step: when one saves, the other takes the new copy and redraws when you come back to it.

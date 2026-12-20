@@ -10,8 +10,11 @@
   App.writingTest = function (el, test) {
     const a = App.openAttempt(test, { text: '' });
     const limit = (test.minutes || (test.task === 1 ? 20 : 40)) * 60, min = test.task === 1 ? 150 : 250;
-    // Task 1 (a chart): the Task 1 structures, ticked as you use them. Task 2 on your article's subject: its words.
-    const t1 = test.task === 1 && App.task1, kit = !t1 && test.kit && App.topic ? App.topic.kit(test.kit) : null;
+    // Task 1 (a chart): the Task 1 structures, ticked as you use them. Task 2 on your article's subject: the words you
+    // collected from the article (your word bank), ticked as you use them.
+    const t1 = test.task === 1 && App.task1, fromArt = !t1 && !!test.kit && !!App.topic && !!App.myWords;
+    const artList = () => fromArt ? App.myWords.list(test.kit) : [];
+    const noWords = fromArt && !artList().length ? '<p class="kit-note muted small">You haven\'t added any words from the article to your word bank. <a href="#/articles/' + esc(test.kit) + '">Open the article</a>, select the words you want to use and press <b>+ Add to my word bank</b> — they will be here.</p>' : '';
     App.focusMode();
     App.guard('Leave the writing? Your text is saved and you can continue later.');
     el.innerHTML = '<div class="exam writing">' +
@@ -19,7 +22,7 @@
       '<span class="timer" id="timer"></span><button class="btn" id="finish">Finish &amp; check</button></header>' +
       '<div class="tabs mobile-only"><button class="on" data-pane="passage">Task</button><button data-pane="qs">My answer</button></div>' +
       '<div class="split"><article class="passage task-prompt"><p class="eyebrow">Writing Task ' + test.task + '</p>' + esc(test.prompt).replace(/\n/g, '<br>') +
-      (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + (kit ? App.topic.chips(kit, a.text) : '') + (t1 ? App.task1.boxHTML(a.text) : '') + '</article>' +
+      (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + (fromArt ? App.topic.chips(artList(), a.text) || noWords : '') + (t1 ? App.task1.boxHTML(a.text) : '') + '</article>' +
       '<aside class="questions editor"><textarea id="essay" spellcheck="false" autocapitalize="sentences" placeholder="Start writing here…">' + esc(a.text) + '</textarea>' +
       '<div class="row between small"><span id="wc"></span><span class="muted">Spell-check is off, like in the exam.</span></div></aside></div></div>';
     App.$$('.tabs button', el).forEach(b => b.onclick = () => { App.$$('.tabs button', el).forEach(x => x.classList.toggle('on', x === b)); el.querySelector('.split').dataset.pane = b.dataset.pane; });
@@ -46,7 +49,7 @@
     const ta = App.$('#essay', el), wc = App.$('#wc', el);
     const count = () => { const n = App.wordCount(ta.value); wc.innerHTML = '<b>' + n + '</b> words' + (n < min ? ' · ' + (min - n) + ' to go' : ' ✓'); wc.classList.toggle('good', n >= min); return n; };
     count();
-    ta.oninput = () => { a.text = ta.value; count(); if (kit) App.topic.mark(el, kit, ta.value); if (t1) App.task1.mark(el, ta.value); App.save(true); };
+    ta.oninput = () => { a.text = ta.value; count(); if (fromArt) App.topic.mark(el, artList(), ta.value); if (t1) App.task1.mark(el, ta.value); App.save(true); };
     const tEl = App.$('#timer', el);
     const tick = () => { const left = limit - a.elapsed; tEl.textContent = left >= 0 ? App.fmtTime(left) : '+' + App.fmtTime(-left) + ' over'; tEl.classList.toggle('low', left < 180); };
     tick();
@@ -57,6 +60,7 @@
       if (n < 20) { App.toast('Write a bit more first'); return; }
       if (n < min && !confirm('You have ' + n + ' words — the minimum is ' + min + '. In the exam this loses marks. Finish anyway?')) return;
       Object.assign(a, { text: ta.value, words: n, finishedAt: Date.now(), overTime: a.elapsed > limit });
+      if (fromArt) a.artWords = App.topic.snapshot(test.kit);     // the words you had on the screen, kept with the try
       App.plan.taskDone('writing', a.id);
       App.save();
       App.guardMsg = null;
@@ -66,6 +70,12 @@
 
   App.writingResult = function (el, test, a) {
     const min = test.task === 1 ? 150 : 250;
+    // your words from the article: the copy kept with the try (an older try: the words the AI picked then)
+    const artWords = () => {
+      if (a.artWords) return a.artWords;
+      const k = test.kit && App.topic ? App.topic.kit(test.kit) : null;
+      return k && Array.isArray(k.words) ? k.words : [];
+    };
     a.selfCheck = a.selfCheck || {};
     const render = (state) => {
       const ai = a.ai, aiOn = !!App.ai.url();
@@ -78,7 +88,7 @@
         '<p class="muted">' + a.words + ' words' + (a.words < min ? ' (minimum ' + min + ')' : '') + ' · ' + App.fmtTime(a.elapsed || 0) + (a.overTime ? ' · over time' : '') + ' · ' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div></header>' +
         '<div class="cols"><div>' + aiBox +
         '<details class="card"' + (ai ? '' : ' open') + '><summary><h3>Self-check</h3></summary><ul class="checklist">' + CHECK[test.task].map((t, i) => '<li><label><input type="checkbox" data-c="' + i + '"' + (a.selfCheck[i] ? ' checked' : '') + '> ' + esc(t) + '</label></li>').join('') + '</ul></details></div>' +
-        '<div>' + (test.task === 1 && App.task1 ? App.task1.usedHTML(a.text) : test.kit && App.topic ? App.topic.usedHTML(test.kit, a.text) : '') + '<details class="card" open><summary><h3>Your answer</h3></summary><div class="essay">' + esc(a.text).replace(/\n/g, '<br>') + '</div></details>' +
+        '<div>' + (test.task === 1 && App.task1 ? App.task1.usedHTML(a.text) : test.kit && App.topic ? App.topic.usedHTML(artWords(), a.text, test.kit) : '') + '<details class="card" open><summary><h3>Your answer</h3></summary><div class="essay">' + esc(a.text).replace(/\n/g, '<br>') + '</div></details>' +
         '<details class="card"><summary><h3>The task</h3></summary><p>' + esc(test.prompt).replace(/\n/g, '<br>') + '</p>' + (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + '</details>' +
         (test.model ? '<details class="card"><summary><h3>Model answer</h3></summary><div class="essay">' + esc(test.model).replace(/\n/g, '<br>') + '</div></details>' : '') +
         (test.phrases && test.phrases.length ? '<section class="card"><h3>Useful phrases</h3><ul class="phrases">' + test.phrases.map(p => '<li><span>' + esc(p) + '</span><button class="link save-phrase" data-phrase="' + esc(p) + '">' + (App.state.phrases.some(x => x.text === p) ? 'Saved ✓' : '+ Save') + '</button></li>').join('') + '</ul></section>' : '') +

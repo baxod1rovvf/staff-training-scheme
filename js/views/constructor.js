@@ -49,7 +49,7 @@
 
   function home(el) {
     const mine = Object.values(App.state.customTests).sort((a, b) => b.created - a.created);
-    el.innerHTML = '<div class="page wide"><header class="page-head"><div><h1>Constructor</h1><p class="muted">Build a test from any source. Reading and Listening tests get the full analysis: highlighted answers, keyword table, synonyms and the quiz.</p></div></header>' +
+    el.innerHTML = '<div class="page wide"><header class="page-head"><div><h1>Constructor</h1><p class="muted">Build a test from any source. Reading and Listening tests get the full analysis: highlighted answers, keywords &amp; synonyms and the quiz.</p></div></header>' +
       '<section class="newgrid">' + ['reading', 'listening', 'writing', 'speaking'].map(sk => '<a class="card newcard" href="#/constructor/new/' + sk + '">' + App.skillIcon(sk) + '<b>New ' + App.skillName[sk] + ' test</b></a>').join('') + '</section>' +
       '<section><div class="row between"><h2>My tests <small class="muted">' + mine.length + '</small></h2><div class="row">' + (mine.length ? '<button class="btn ghost small" id="expAll">Export all</button>' : '') + '<label class="btn ghost small">Import file<input type="file" id="imp" accept=".json" hidden></label></div></div>' +
       (mine.length ? '<ul class="tests">' + mine.map(t => '<li class="card trow"><div><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(t) + '</p><b>' + esc(t.title || '(no title)') + '</b></div><div class="row"><a class="link small" href="#/test/' + encodeURIComponent(t.id) + '">Try</a><a class="btn small" href="#/constructor/' + encodeURIComponent(t.id) + '">Edit</a></div></li>').join('') + '</ul>'

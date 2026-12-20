@@ -118,21 +118,33 @@
     pop.style.left = Math.max(8, left) + 'px';
   }
   const savedAlready = text => (App.state.phrases || []).some(p => App.norm(p.text) === App.norm(text));
+  // A page can collect the words itself (the article reader: "+ Add to my word bank", kept with the article):
+  // App.uz.collector = { has(text), add(text, v, context), remove(text) }. Elsewhere the button saves to the phrase bank.
+  App.uz.collector = null;
+  function saveButton(s, v) {
+    const c = App.uz.collector;
+    if (c) return c.has(s.text) ? '<p class="uz-in small">✓ In your word bank <button class="link small uz-undo">Remove</button></p>'
+      : '<button class="btn small uz-add">+ Add to my word bank</button>';
+    return '<button class="link small uz-save"' + (savedAlready(s.text) ? ' disabled>Saved in your phrase bank ✓' : '>+ Save to my phrase bank') + '</button>';
+  }
   function draw(s, msg) {
     if (!pop) return;
     const v = App.uz.get(s.text);
-    if (v && !s.told) { s.told = true; listeners.forEach(fn => { try { fn(s.text, v); } catch (e) { console.error(e); } }); }
+    if (v && !s.told) { s.told = true; listeners.forEach(fn => { try { fn(s.text, v, s.context); } catch (e) { console.error(e); } }); }
     pop.innerHTML = '<div class="uz-head"><b>' + esc(s.text) + '</b>' + (v && v.pos ? ' <i>' + esc(v.pos) + '</i>' : '') +
       '<button class="uz-x" aria-label="Close">×</button></div>' +
-      (v ? '<p class="uz-word" lang="uz">' + esc(v.uz) + '</p>' + (v.en ? '<p class="uz-en">' + esc(v.en) + '</p>' : '') +
-        '<button class="link small uz-save"' + (savedAlready(s.text) ? ' disabled>Saved in your phrase bank ✓' : '>+ Save to my phrase bank') + '</button>'
-        : msg === 'busy' ? '<p class="uz-busy"><span class="spinner"></span> Translating…</p>' : '<p class="uz-err">' + esc(msg) + '</p>');
+      (v ? '<p class="uz-word" lang="uz">' + esc(v.uz) + '</p>' + (v.en ? '<p class="uz-en">' + esc(v.en) + '</p>' : '') + saveButton(s, v)
+        : msg === 'busy' ? '<p class="uz-busy"><span class="spinner"></span> Translating…</p>' + (App.uz.collector ? saveButton(s, null) : '')
+        : '<p class="uz-err">' + esc(msg) + '</p>' + (App.uz.collector ? saveButton(s, null) : ''));
     App.$('.uz-x', pop).onclick = () => { hide(); const sel = window.getSelection(); if (sel) sel.removeAllRanges(); };
-    const save = App.$('.uz-save', pop);
+    const save = App.$('.uz-save', pop), add = App.$('.uz-add', pop), undo = App.$('.uz-undo', pop);
     if (save) save.onclick = () => {
       if (!savedAlready(s.text)) { App.state.phrases.push({ text: s.text, uz: v.uz, added: Date.now() }); App.save(); }
       save.disabled = true; save.textContent = 'Saved in your phrase bank ✓';
     };
+    // (a word can be added before its translation arrives: the Uzbek is filled in when it comes)
+    if (add) add.onclick = () => { if (App.uz.collector) { App.uz.collector.add(s.text, App.uz.get(s.text), s.context); draw(s, App.uz.get(s.text) ? '' : msg); } };
+    if (undo) undo.onclick = () => { if (App.uz.collector) { App.uz.collector.remove(s.text); draw(s, App.uz.get(s.text) ? '' : msg); } };
     place(s.rect);
   }
   function show(s) {

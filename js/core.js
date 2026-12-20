@@ -248,11 +248,13 @@
         // the newer word list for an article, keeping the sentences you checked on either device
         kits: both(ra.kits || {}, rb.kits || {}, (x, y) => {
           const k = (y.at || 0) > (x.at || 0) ? y : x, o = k === x ? y : x;
-          return Object.assign({}, k, { words: (k.words || []).map(w => w.mine ? w : Object.assign({}, w, { mine: ((o.words || []).find(v => v.w === w.w) || {}).mine || null })) });
+          return !Array.isArray(k.words) ? k : Object.assign({}, k, { words: k.words.map(w => w.mine ? w : Object.assign({}, w, { mine: ((o.words || []).find(v => v.w === w.w) || {}).mine || null })) });
         }),
         days: Object.assign({}, rb.days, ra.days),
         podcasts: Object.assign({}, rb.podcasts, ra.podcasts),
-        words: both(ra.words || {}, rb.words || {}, (x, y) => { const s = new Set(x.map(w => App.norm(w.text))); return x.concat(y.filter(w => !s.has(App.norm(w.text)))); })
+        words: both(ra.words || {}, rb.words || {}, (x, y) => { const s = new Set(x.map(w => App.norm(w.text))); return x.concat(y.filter(w => !s.has(App.norm(w.text)))); }),
+        // the words you collected from each article: word by word, the newer change wins (a removed word too)
+        mine: both(ra.mine || {}, rb.mine || {}, (x, y) => both(x || {}, y || {}, (p, q) => ((q && q.at) || 0) > ((p && p.at) || 0) ? q : p))
       });
     }
     out.settings = mine.settings;

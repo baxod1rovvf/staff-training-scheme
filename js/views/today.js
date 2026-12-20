@@ -64,7 +64,7 @@
       (!done && !day.rest ? '<p class="muted">Two tasks. That\'s the whole day.</p>' : '') + '</div><div class="chips">' + chips.join('') + '</div></header>' +
       onboarding + status +
       (day.rest ? '' : '<div class="tasks">' + cards + '</div>') +
-      (pending ? '<a class="card notice" href="#/attempt/' + pending.id + '"><b>Finish the analysis</b> of “' + esc((App.getTest(pending.testId) || {}).title || '') + '” — keyword table, synonyms and the quiz are waiting. →</a>' : '') +
+      (pending ? '<a class="card notice" href="#/attempt/' + pending.id + '"><b>Finish the analysis</b> of “' + esc((App.getTest(pending.testId) || {}).title || '') + '” — keywords &amp; synonyms and the quiz are waiting. →</a>' : '') +
       (due.length ? '<section class="card warm"><div><h2>Word warm-up</h2><p class="muted">' + Math.min(10, due.length) + ' synonym' + (due.length === 1 ? '' : 's') + ' to review · about 2 minutes</p></div><a class="btn" href="#/words">Review</a></section>' : '') +
       (App.articles ? App.articles.todayHTML() : '') +
       (App.install ? App.install.hintHTML() : '') +

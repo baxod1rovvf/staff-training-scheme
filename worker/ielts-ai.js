@@ -1,9 +1,12 @@
 // IELTS Daily AI helper — a Cloudflare Worker (free plan) that asks Google Gemini (free plan). Built like Loom's loom-ai.
 // Jobs (POST, JSON body with "job"):
 //   - "writing":  { task: 1|2, prompt, chart, text, minWords } → { result: IELTS band per criterion, mistakes, better words,
-//                 tips, improved version }. The worker counts the words and works out the overall band itself.
-//   - "speaking": { part: 1|2|3, questions: [..], answers: [{ question, transcript, seconds }] } → { result } (fluency,
-//                 vocabulary, grammar; pronunciation can't be judged from a transcript, so it is left out).
+//                 tips, improved version }. Marked with the official Writing band descriptors (May 2023, written out
+//                 below); the worker counts the words and works out the overall band itself.
+//   - "speaking": { part: 1|2|3, questions: [..], answers: [{ question, transcript, seconds, part }] } → { result }
+//                 (fluency, vocabulary, grammar with the official Speaking band descriptors; pronunciation can't be judged
+//                 from a transcript, so it is left out). One answer → feedback on that answer; { whole: true } with the
+//                 answers of a full test (Parts 1–3) → one mark for the whole test, as an examiner gives it.
 //   - "analyse":  { paragraphs: [text], questions: [{ n, text, answer }] } → { result: { evidence: { n: sentence },
 //                 synonyms: [{ n, q, p, uq, up }] } } — the answer sentences and the synonym table (the Constructor's
 //                 "Fill with AI" button, and tests that came without them). Sentences not found word for word in the
@@ -11,13 +14,12 @@
 //                 a side, copied from the question and the passage; uq / up are their Uzbek translations.
 //   - "translate": { items: [{ text, context }] } → { result: { items: [{ text, uz, pos, en }] } } — a word or short phrase
 //                 in Uzbek (Latin script) as it is used in its sentence, for the "select a word" popup and the word lists.
-//   - "topic":    { title, text } → { result: { topic, words: [{ w, pos, uz, def, ex }], card: { title, cue, points,
-//                 part3title, part3 }, task1: { prompt, chart }, task2: { prompt } } } — after you read an article: 10
-//                 words from it worth using (Uzbek, a simple meaning, an easy example) and Speaking Part 2 & 3 and Writing
-//                 Task 1 & 2 questions on its subject, so the words help with the questions. Words not in the article are
-//                 dropped; the chart is checked (3–8 labels, 1–4 series, numbers only).
+//   - "topic":    { title, text } → { result: { topic, words: [], card: { title, cue, points, part3title, part3 },
+//                 task1: { prompt, chart }, task2: { prompt } } } — after you read an article: Speaking Part 2 & 3 and
+//                 Writing Task 1 & 2 questions on its subject (you pick the words to use yourself while you read). The
+//                 chart is checked (3–8 labels, 1–4 series, numbers only).
 //   - "usage":    { word, meaning, sentence } → { result: { ok, comment, better } } — is the word used well in your own
-//                 sentence? (the word cards after an article)
+//                 sentence? (the cards of the words you took from an article)
 //   - "save" / "load": { code, data, updatedAt } — keeps your progress in sync between devices (needs a KV storage bound as
 //                 IELTS_KV). The code is a long random "sync code" made by the site; whoever has it can read that progress.
 // GET /status says whether the key and the storage are set up (never shows the key).
@@ -35,10 +37,11 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-18a';
+const VERSION = '2026-12-21a';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
-const PER_MINUTE = { writing: 8, speaking: 8, analyse: 8, translate: 30, topic: 4, usage: 20, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
+const MARK_HEDGE_SECONDS = 25;   // marking takes a full model longer: give it more time before a second model is asked too
+const PER_MINUTE = { writing: 8, speaking: 30, analyse: 8, translate: 30, topic: 4, usage: 20, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
 const MAX_SYNC_BYTES = 4 * 1024 * 1024;
 const seen = new Map();
 
@@ -60,7 +63,8 @@ function tooMany(ip, job) {
 const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
 const words = t => (String(t).trim().match(/\S+/g) || []).length;
 const list = (a, n) => (Array.isArray(a) ? a : []).slice(0, n);
-const band = v => { v = Number(v); return isFinite(v) ? Math.max(0, Math.min(9, Math.round(v * 2) / 2)) : 0; };
+// a band from the AI: 6, "6", "6.5" or "Band 6" → 6 / 6.5; anything else → 0 (= not marked)
+const band = v => { const m = String(v == null ? '' : v).match(/\d+(?:\.\d+)?/), n = m ? Number(m[0]) : NaN; return isFinite(n) ? Math.max(0, Math.min(9, Math.round(n * 2) / 2)) : 0; };
 
 // IELTS rounds the average of the criteria: .25 goes up to .5 and .75 up to the next whole band.
 function overall(bands) {
@@ -110,7 +114,7 @@ function pickModels(list) {
 // that is missing (404), busy (500/503/504) or out of today's free limit (429) hands over to the next one straight away.
 // Only a refused key stops everything.
 const NEXT_MODEL = [404, 429, 500, 502, 503, 504];
-async function askGemini(env, system, prompt, config) {
+async function askGemini(env, system, prompt, config, hedgeSeconds) {
   const models = await modelList(env);
   const fails = [], ctrls = [];
   return new Promise(resolve => {
@@ -134,7 +138,7 @@ async function askGemini(env, system, prompt, config) {
         if (r.fatal) return finish(failure(fails));
         launch();
       });
-      hedge = setTimeout(launch, HEDGE_SECONDS * 1000);
+      hedge = setTimeout(launch, (hedgeSeconds || HEDGE_SECONDS) * 1000);
     };
     const all = setTimeout(() => { fails.push({ status: 504, why: 'no model answered within ' + TOTAL_SECONDS + ' s' }); finish(failure(fails)); }, TOTAL_SECONDS * 1000);
     launch();
@@ -179,11 +183,32 @@ function failure(fails) {
 }
 // Gemini 2.x takes a thinking budget (tokens); Gemini 3 and the "-latest" names take a level.
 function thinking(model) { return /^gemini-2\./.test(model) ? { thinkingBudget: 1024 } : { thinkingLevel: 'low' }; }
-async function askJson(env, system, prompt, temperature) {
-  const r = await askGemini(env, system, prompt, { maxOutputTokens: 8000, temperature: temperature == null ? 0.2 : temperature, responseMimeType: 'application/json' });
+// The answer as JSON: as it is, without a ``` fence, or the part from the first { to the last } (some models add a line).
+function parseJson(text) {
+  const t = String(text || '').trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+  try { return JSON.parse(t); } catch (e) { /* try the braces */ }
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch (e) { /* not JSON */ } }
+  return null;
+}
+async function askJson(env, system, prompt, temperature, opts) {
+  opts = opts || {};
+  const r = await askGemini(env, system, prompt, { maxOutputTokens: opts.tokens || 8000, temperature: temperature == null ? 0.2 : temperature, responseMimeType: 'application/json' }, opts.hedge);
   if (!r.ok) return r;
-  try { return { ok: true, model: r.model, json: JSON.parse(r.text.replace(/^```(?:json)?\s*|\s*```$/g, '')) }; }
-  catch (e) { return { ok: false, status: 502, error: 'The AI did not answer in the right shape' }; }
+  const json = parseJson(r.text);
+  return json && typeof json === 'object' ? { ok: true, model: r.model, json } : { ok: false, shape: true, status: 502, error: 'The AI did not answer in the right shape' };
+}
+// For marking: the answer must give a band for every criterion. A broken or half answer is asked for once more, quietly
+// (Google failing is not asked again: every model was tried already).
+async function askMarks(env, system, prompt, keys) {
+  const good = o => o && o.criteria && keys.every(k => band(o.criteria[k] && o.criteria[k].band) > 0);
+  let r;
+  for (let i = 0; i < 2; i++) {
+    r = await askJson(env, system, prompt, 0.2, { tokens: 12000, hedge: MARK_HEDGE_SECONDS });
+    if (r.ok && good(r.json)) return r;
+    if (!r.ok && !r.shape) return r;
+  }
+  return { ok: false, status: 502, error: 'The AI did not give a band for every part of the mark — try again' };
 }
 const fixList = (a, n, len) => list(a, n).map(t => clip(t, len)).filter(Boolean);
 const fixMistakes = a => list(a, 10).map(m => ({ wrong: clip(m && m.wrong, 500), right: clip(m && m.right, 500), why: clip(m && m.why, 300) }))
@@ -192,31 +217,113 @@ const fixBetter = a => list(a, 10).map(b => ({ word: clip(b && b.word, 80), inst
   .filter(b => b.word && b.instead);
 const fixCriterion = c => ({ band: band(c && c.band), comment: clip(c && c.comment, 600) });
 
+// ---------- The official band descriptors (IELTS Writing, May 2023; IELTS Speaking), written out for the AI ----------
+// "(limits)" marks the features printed in bold in the descriptors: they keep the band down.
+const W_TA1 = 'TASK ACHIEVEMENT (Academic Task 1)\n' +
+  '9: all the requirements of the task are fully and appropriately satisfied; extremely rare lapses in content.\n' +
+  '8: covers all the requirements appropriately, relevantly and sufficiently; key features are skilfully selected and clearly presented, highlighted and illustrated; occasional omissions or lapses in content.\n' +
+  '7: covers the requirements; content relevant and accurate, a few omissions or lapses; format appropriate; key features covered and clearly highlighted but could be more fully or appropriately illustrated or extended; presents a clear overview, the data are appropriately categorised, main trends or differences are identified.\n' +
+  '6: focuses on the requirements; appropriate format; key features covered and adequately highlighted; a relevant overview is attempted; information appropriately selected and supported using figures/data; some irrelevant, inappropriate or inaccurate information in areas of detail; some details may be missing (or excessive).\n' +
+  '5: generally addresses the requirements; the format may be inappropriate in places; key features not adequately covered; the recounting of detail is mainly mechanical; (limits) there may be no data to support the description; a tendency to focus on details without referring to the bigger picture; irrelevant, inappropriate or inaccurate material in key areas; limited detail.\n' +
+  '4: an attempt to address the task; few key features selected; (limits) the format may be inappropriate; key features presented may be irrelevant, repetitive, inaccurate or inappropriate.\n' +
+  '3: does not address the requirements (possibly a misunderstanding of the data); key features largely irrelevant; limited information, used repetitively.\n' +
+  '2: the content barely relates to the task.\n';
+const W_TR2 = 'TASK RESPONSE (Task 2)\n' +
+  '9: the prompt is appropriately addressed and explored in depth; a clear and fully developed position directly answers the question(s); ideas relevant, fully extended and well supported; lapses extremely rare.\n' +
+  '8: the prompt is appropriately and sufficiently addressed; a clear and well-developed position; ideas relevant, well extended and supported; occasional omissions or lapses.\n' +
+  '7: the main parts of the prompt are appropriately addressed; a clear and developed position; main ideas extended and supported but there may be a tendency to over-generalise or a lack of focus and precision in supporting ideas.\n' +
+  '6: the main parts of the prompt are addressed (some more fully than others); appropriate format; a position directly relevant to the prompt, although the conclusions may be unclear, unjustified or repetitive; main ideas relevant but some insufficiently developed or unclear; some supporting arguments and evidence less relevant or inadequate.\n' +
+  '5: (limits) the main parts of the prompt are incompletely addressed; the format may be inappropriate in places; a position is expressed but its development is not always clear; some main ideas, but limited and not sufficiently developed, and/or irrelevant detail; some repetition.\n' +
+  '4: the prompt is tackled in a minimal way, or the answer is tangential (misunderstanding); (limits) the format may be inappropriate; a position is discernible only with careful reading; main ideas difficult to identify, lacking relevance, clarity and/or support; large parts may be repetitive.\n' +
+  '3: no part of the prompt adequately addressed, or the prompt misunderstood; no relevant position; few ideas, irrelevant or undeveloped.\n' +
+  '2: the content barely relates to the prompt; no position.\n';
+const W_CC = task => 'COHERENCE AND COHESION\n' +
+  '9: the message can be followed effortlessly; cohesion very rarely attracts attention; minimal lapses; paragraphing skilfully managed.\n' +
+  '8: the message can be followed with ease; information and ideas logically sequenced, cohesion well managed; occasional lapses; paragraphing sufficient and appropriate.\n' +
+  '7: logically organised with a clear progression throughout (a few minor lapses); a range of cohesive devices, including reference and substitution, used flexibly but with some inaccuracies or some over/under-use' + (task === 2 ? '; paragraphing generally used effectively, sequencing within paragraphs generally logical' : '') + '.\n' +
+  '6: generally arranged coherently with a clear overall progression; cohesive devices used to some good effect but cohesion within and/or between sentences may be faulty or mechanical (misuse, overuse or omission); reference and substitution may lack flexibility or clarity, causing some repetition or error' + (task === 2 ? '; paragraphing may not always be logical and/or the central topic may not always be clear' : '') + '.\n' +
+  '5: organisation evident but not wholly logical, may lack overall progression, though there is a sense of underlying coherence; the relationship of ideas can be followed but sentences are not fluently linked; limited/overuse of cohesive devices with some inaccuracy; repetitive because of inadequate or inaccurate reference and substitution' + (task === 2 ? '; (limits) paragraphing may be inadequate or missing' : '') + '.\n' +
+  '4: ideas evident but not arranged coherently, no clear progression; relationships between ideas unclear or inadequately marked; some basic cohesive devices, inaccurate or repetitive; inaccurate use or lack of substitution or referencing' + (task === 2 ? '; may be no paragraphing and/or no clear main topic within paragraphs' : '') + '.\n' +
+  '3: no apparent logical organisation; minimal use of sequencers or cohesive devices; difficulty identifying referencing.\n';
+const W_LR = 'LEXICAL RESOURCE\n' +
+  '9: full flexibility and precise use widely evident; a wide range of vocabulary used accurately and appropriately with very natural and sophisticated control; minor spelling/word-formation errors extremely rare.\n' +
+  '8: a wide resource used fluently and flexibly to convey precise meanings; skilful use of uncommon and/or idiomatic items when appropriate, despite occasional inaccuracies in word choice and collocation; occasional spelling/word-formation errors with minimal impact.\n' +
+  '7: the resource is sufficient to allow some flexibility and precision; some ability to use less common and/or idiomatic items; an awareness of style and collocation, though inappropriacies occur; only a few spelling/word-formation errors, not detracting from overall clarity.\n' +
+  '6: the resource is generally adequate and appropriate for the task; the meaning is generally clear in spite of a rather restricted range or a lack of precision in word choice; a risk-taker shows a wider range but more inaccuracy or inappropriacy; some spelling/word-formation errors that do not impede communication.\n' +
+  '5: the resource is limited but minimally adequate; simple vocabulary may be accurate but the range does not permit much variation; frequent lapses in the appropriacy of word choice and a lack of flexibility (frequent simplifications and/or repetitions); noticeable spelling/word-formation errors that may cause some difficulty for the reader.\n' +
+  '4: (limits) the resource is limited and inadequate for or unrelated to the task; vocabulary basic and may be repetitive; inappropriate memorised phrases, formulaic language or language copied from the task; errors in word choice, word formation or spelling may impede meaning.\n' +
+  '3: the resource is inadequate (possibly because the answer is far too short); over-dependence on input material or memorised language; errors predominate and may severely impede meaning.\n';
+const W_GRA = 'GRAMMATICAL RANGE AND ACCURACY\n' +
+  '9: a wide range of structures used with full flexibility and control; punctuation and grammar appropriate throughout; minor errors extremely rare.\n' +
+  '8: a wide range of structures used flexibly and accurately; the majority of sentences are error-free, punctuation well managed; occasional non-systematic errors with minimal impact.\n' +
+  '7: a variety of complex structures used with some flexibility and accuracy; grammar and punctuation generally well controlled, error-free sentences are frequent; a few errors may persist but do not impede communication.\n' +
+  '6: a mix of simple and complex sentence forms but flexibility is limited; complex structures are less accurate than simple ones; errors in grammar and punctuation occur but rarely impede communication.\n' +
+  '5: the range of structures is limited and rather repetitive; complex sentences are attempted but tend to be faulty, the greatest accuracy is on simple sentences; grammatical errors may be frequent and cause some difficulty for the reader; punctuation may be faulty.\n' +
+  '4: a very limited range of structures; (limits) subordinate clauses are rare and simple sentences predominate; some accurate structures but frequent errors that may impede meaning; punctuation often faulty or inadequate.\n' +
+  '3: sentence forms attempted but errors in grammar and punctuation predominate (except memorised phrases); (limits) the length may be too short to show control of sentence forms.\n';
+const S_BANDS = 'FLUENCY AND COHERENCE\n' +
+  '9: fluent with only very occasional repetition or self-correction; any hesitation is to prepare the content, not to find words or grammar; speech situationally appropriate, cohesive features fully acceptable; topic development fully coherent and appropriately extended.\n' +
+  '8: fluent with only very occasional repetition or self-correction; hesitation occasionally used to find words or grammar, but most is content-related; topic development coherent, appropriate and relevant.\n' +
+  '7: able to keep going and readily produce long turns without noticeable effort; some hesitation, repetition and/or self-correction, often mid-sentence, showing problems accessing appropriate language, but not affecting coherence; flexible use of spoken discourse markers, connectives and cohesive features.\n' +
+  '6: able to keep going and willing to produce long turns; coherence may be lost at times because of hesitation, repetition and/or self-correction; uses a range of discourse markers, connectives and cohesive features, though not always appropriately.\n' +
+  '5: usually able to keep going, but relies on repetition and self-correction and/or slow speech to do so; hesitations often come from mid-sentence searches for fairly basic words and grammar; overuse of certain discourse markers and connectives; more complex speech usually causes disfluency, simpler language may be fluent.\n' +
+  '4: unable to keep going without noticeable pauses; speech may be slow with frequent repetition; often self-corrects; can link simple sentences but often with repetitive connectives; some breakdowns in coherence.\n' +
+  '3: frequent, sometimes long pauses while searching for words; limited ability to link simple sentences and go beyond simple responses to questions; frequently unable to convey a basic message.\n' +
+  '2: lengthy pauses before nearly every word; isolated words.\n' +
+  'LEXICAL RESOURCE\n' +
+  '9: total flexibility and precise use in all contexts; sustained use of accurate and idiomatic language.\n' +
+  '8: a wide resource, readily and flexibly used to discuss all topics and convey precise meaning; skilful use of less common and idiomatic items despite occasional inaccuracies in word choice and collocation; effective paraphrase as required.\n' +
+  '7: the resource is flexibly used to discuss a variety of topics; some ability to use less common and idiomatic items, an awareness of style and collocation, though inappropriacies occur; effective paraphrase as required.\n' +
+  '6: the resource is sufficient to discuss topics at length; vocabulary use may be inappropriate but the meaning is clear; generally able to paraphrase successfully.\n' +
+  '5: the resource is sufficient to discuss familiar and unfamiliar topics but with limited flexibility; attempts paraphrase but not always with success.\n' +
+  '4: sufficient for familiar topics, but only basic meaning on unfamiliar topics; frequent inappropriacies and errors in word choice; rarely attempts paraphrase.\n' +
+  '3: limited to simple vocabulary used mainly for personal information; inadequate for unfamiliar topics.\n' +
+  'GRAMMATICAL RANGE AND ACCURACY\n' +
+  '9: structures precise and accurate at all times, apart from slips characteristic of native speakers.\n' +
+  '8: a wide range of structures, flexibly used; the majority of sentences are error-free; occasional inappropriacies and non-systematic errors; a few basic errors may persist.\n' +
+  '7: a range of structures flexibly used; error-free sentences are frequent; simple and complex sentences used effectively despite some errors; a few basic errors persist.\n' +
+  '6: a mix of short and complex sentence forms and a variety of structures with limited flexibility; errors frequently occur in complex structures but rarely impede communication.\n' +
+  '5: basic sentence forms fairly well controlled for accuracy; complex structures attempted but limited in range, nearly always contain errors and may need reformulation.\n' +
+  '4: basic sentence forms and some error-free short utterances; subordinate clauses rare; turns are short, structures repetitive, errors frequent.\n' +
+  '3: basic sentence forms attempted but grammatical errors are numerous, except in apparently memorised utterances.\n';
+// how to use them (both skills)
+const HOW_TO_MARK = 'How to mark: for each criterion, go through its descriptors from band 9 down and give the HIGHEST band whose ' +
+  'positive features the answer FULLY fits (an answer must fully fit the positive features of a band to get it; a feature ' +
+  'marked "(limits)" keeps the band down). Give a WHOLE band for each criterion (as examiners do). Judge each criterion on its ' +
+  'own evidence — the bands are often different, so never give the same band to all of them by habit. Be realistic: the band a ' +
+  'trained IELTS examiner would give, neither kinder nor harsher. In each criterion\'s "comment" (2–3 short sentences, simple ' +
+  'English) say which features of that band the answer shows, quote a short example from the answer, and say exactly what is ' +
+  'missing for the next band up. ';
+
 // ---------- Writing ----------
 async function checkWriting(q, env) {
   const text = clip(q.text, 8000).trim();
   if (words(text) < 20) return { error: 'Write at least 20 words first', status: 400 };
   const task = Number(q.task) === 1 ? 1 : 2, minWords = task === 1 ? 150 : 250, count = words(text);
+  const first = task === 1 ? 'Task Achievement' : 'Task Response';
   const system =
-    'You are an experienced, fair IELTS Academic Writing examiner helping one student prepare for the real exam. ' +
-    'Mark with the official public band descriptors (bands 0–9, halves allowed): ' +
-    (task === 1 ? 'Task Achievement' : 'Task Response') + ', Coherence and Cohesion, Lexical Resource, Grammatical Range and Accuracy. ' +
-    'Be realistic — the same band a real examiner would give — but kind and specific; the student must leave knowing exactly ' +
-    'what to do next. Rules: an answer under ' + minWords + ' words loses marks in ' + (task === 1 ? 'Task Achievement' : 'Task Response') +
-    '; memorised or off-topic text loses marks; never invent mistakes or correct natural English. ' +
-    (task === 1 ? 'For Task 1 check: an overview of the main trends, key features compared, accurate data, no opinions. '
-      : 'For Task 2 check: a clear position throughout, every part of the question answered, ideas extended and supported. ') +
-    'List the most important language mistakes (at most 8): the student\'s sentence exactly as written, the corrected sentence, ' +
-    'and a short reason. Suggest up to 8 better words or phrases where the vocabulary is basic, repeated or unnatural. ' +
-    'Give 2–3 specific strengths and exactly 3 tips for the next essay, each tip one concrete action. ' +
-    'Write "improved": the student\'s own essay rewritten about one band higher — keep their ideas, position and paragraph order. ' +
+    'You are a trained, fair IELTS Academic Writing examiner helping one student prepare for the real exam. Mark the answer with ' +
+    'the official IELTS Writing Task ' + task + ' band descriptors below: ' + first + ', Coherence and Cohesion, Lexical ' +
+    'Resource, Grammatical Range and Accuracy.\n\n' + (task === 1 ? W_TA1 : W_TR2) + W_CC(task) + W_LR + W_GRA + '\n' + HOW_TO_MARK +
+    'Rules from the descriptors: an answer under ' + minWords + ' words is not long enough to cover the task: it loses marks in ' + first +
+    ' (and a very short one shows too little for high Lexical or Grammar bands); words copied from the question do not count ' +
+    'and copied phrases are "language from the input material"; memorised or off-topic text cannot get a good band. ' +
+    (task === 1 ? 'Task 1: without a clear overview of the main trends or differences ' + first + ' is 6 at most, and with no overview ' +
+      'at all usually 5; numbers must match the chart; no opinions or reasons that are not in the data. '
+      : 'Task 2: every part of the question must be answered; the position must be clear from the introduction to the conclusion; ' +
+      'main ideas must be extended and supported. ') +
+    'Never invent mistakes and never "correct" natural English. ' +
+    'Then help the student: list the most important language mistakes (at most 8) — the student\'s words exactly as written, the ' +
+    'correction, and a short reason; suggest up to 8 better words or phrases where the vocabulary is basic, repeated or ' +
+    'unnatural; give 2–3 specific strengths and exactly 3 tips for the next essay, each one concrete action; and write ' +
+    '"improved": the student\'s own essay rewritten about one band higher — keep their ideas, position and paragraph order. ' +
     'Reply with JSON only, exactly: {"criteria":{"task":{"band":0,"comment":""},"coherence":{"band":0,"comment":""},' +
     '"lexical":{"band":0,"comment":""},"grammar":{"band":0,"comment":""}},"strengths":["",""],' +
     '"mistakes":[{"wrong":"","right":"","why":""}],"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
   const prompt = 'IELTS Academic Writing Task ' + task + '\nQuestion:\n' + clip(q.prompt, 2000) +
     (q.chart ? '\n\nThe chart/diagram data (what the student sees):\n' + clip(q.chart, 3000) : '') +
-    '\n\nThe student\'s answer (' + count + ' words):\n"""\n' + text + '\n"""';
-  const r = await askJson(env, system, prompt);
+    '\n\nThe student\'s answer (' + count + ' words; the minimum is ' + minWords + '):\n"""\n' + text + '\n"""';
+  const r = await askMarks(env, system, prompt, ['task', 'coherence', 'lexical', 'grammar']);
   if (!r.ok) return { error: r.error, status: r.status };
   const o = r.json, c = o.criteria || {};
   const criteria = { task: fixCriterion(c.task), coherence: fixCriterion(c.coherence), lexical: fixCriterion(c.lexical), grammar: fixCriterion(c.grammar) };
@@ -228,35 +335,59 @@ async function checkWriting(q, env) {
 }
 
 // ---------- Speaking ----------
+// One answer → feedback on it (shown after each answer of the full test). { whole: true } → the whole test marked at once,
+// the way an examiner rates it: on the average performance across all the parts.
+const PART_AIM = {
+  1: 'Part 1 answers should be 2–4 sentences (about 20–60 words): an answer, a reason, an example.',
+  2: 'The Part 2 talk should last close to 2 minutes (about 180–280 words) and cover the points on the card.',
+  3: 'Part 3 answers should be extended (about 50–120 words): an opinion, reasons, examples, comparisons.'
+};
 async function checkSpeaking(q, env) {
-  const answers = list(q.answers, 8).map(a => ({ question: clip(a && a.question, 400), transcript: clip(a && a.transcript, 4000).trim(),
-    seconds: Math.max(0, Math.min(600, Number(a && a.seconds) || 0)) })).filter(a => a.transcript);
-  if (!answers.length || words(answers.map(a => a.transcript).join(' ')) < 15) return { error: 'There is not enough speech to check (at least 15 words)', status: 400 };
-  const part = [1, 2, 3].includes(Number(q.part)) ? Number(q.part) : 1;
+  const whole = q.whole === true;
+  const part0 = [1, 2, 3].includes(Number(q.part)) ? Number(q.part) : 1;
+  const answers = list(q.answers, 24).map(a => ({ question: clip(a && a.question, 400), transcript: clip(a && a.transcript, 4000).trim(),
+    seconds: Math.max(0, Math.min(900, Number(a && a.seconds) || 0)), part: [1, 2, 3].includes(Number(a && a.part)) ? Number(a.part) : part0 }))
+    .filter(a => a.transcript);
+  const total = words(answers.map(a => a.transcript).join(' '));
+  if (!answers.length || total < (whole ? 15 : 2)) return { error: whole ? 'There is not enough speech to mark the test (at least 15 words)' : 'No speech was written down for this answer', status: 400 };
+  const parts = Array.from(new Set(answers.map(a => a.part))).sort();
+  const research = Number(q.prep) > 60, one = !whole && answers.length === 1;   // (a practice test of one part sends several answers)
   const system =
-    'You are an experienced, fair IELTS Speaking examiner. You get an automatic transcript (speech recognition) of a student\'s ' +
-    'answers in Speaking Part ' + part + ', with how long each answer took. Mark with the official public band descriptors ' +
-    '(0–9, halves allowed): Fluency and Coherence, Lexical Resource, Grammatical Range and Accuracy. You cannot hear the student, ' +
-    'so do NOT mark pronunciation, and do not count missing punctuation or recognition slips (odd single words that look ' +
-    'misheard) as mistakes. Use the timing: very short answers, long pauses (few words per minute) or not answering the question ' +
-    'lower Fluency and Coherence; ' + (part === 2 ? 'a Part 2 talk should last close to 2 minutes and cover the cue card points. '
-      : part === 1 ? 'Part 1 answers should be 2–4 sentences with a reason or example. ' : 'Part 3 answers should be extended, with reasons, examples and comparisons. ') +
-    'Be realistic but kind. List the most important grammar or word-choice mistakes (at most 6) as the student said them, ' +
-    'corrected, with a short reason. Suggest up to 6 better words or idiomatic phrases. Give 2–3 strengths and exactly 3 tips. ' +
-    'Write "improved": a band-7.5 version of the student\'s own answers, keeping their ideas, natural spoken style, about the same length. ' +
+    'You are a trained, fair IELTS Speaking examiner. You get an automatic transcript (browser speech recognition) of a ' +
+    'student\'s ' + (whole ? 'whole Speaking test (Parts ' + parts.join(', ') + ')' : one ? 'answer in Speaking Part ' + answers[0].part : answers.length + ' answers in Speaking Part ' + answers[0].part) +
+    ', with how long each answer took and its speed in words per minute. Mark with the official IELTS Speaking band ' +
+    'descriptors below (Fluency and Coherence, Lexical Resource, Grammatical Range and Accuracy).\n\n' + S_BANDS + '\n' + HOW_TO_MARK +
+    (whole ? 'Rate the AVERAGE performance across all the parts of the test, as the descriptors say, not the best or the worst answer. '
+      : one ? 'This is one answer: it gives less evidence than a whole test, so mark what it shows. '
+      : 'Rate the AVERAGE performance across these answers, not the best or the worst one. ') +
+    'You cannot hear the student, so do NOT mark pronunciation, and do not count missing punctuation or recognition slips (odd ' +
+    'single words that look misheard) as mistakes; speech recognition often drops "um" and "er". Use the timing for fluency: ' +
+    'fluent speech is usually about 110–170 words per minute; much slower speech, long silences or very short answers that ' +
+    'do not go beyond a simple response lower Fluency and Coherence (a one-sentence answer cannot show long turns: 4 at most ' +
+    'for Fluency and Coherence, and a few simple words cannot show a wide range of vocabulary or grammar). ' +
+    parts.map(p => PART_AIM[p]).join(' ') + ' ' +
+    (research ? 'For Part 2 the student used a 10-minute "research mode" to prepare instead of the exam\'s 1 minute: mark the talk as it is, and say in the tips how it would sound with 1 minute. ' : '') +
+    'Then help the student: list the most important grammar or word-choice mistakes (at most ' + (whole ? 8 : 5) + ') as the ' +
+    'student said them, corrected, with a short reason; suggest up to ' + (whole ? 8 : 5) + ' better words or idiomatic phrases; ' +
+    'give 2–3 strengths and exactly 3 tips' + (whole ? ' for the next test' : '') + ', each a concrete action. ' +
+    (whole ? 'Leave "improved" empty. '
+      : 'Write "improved": a band-7.5 version of the student\'s own ' + (one ? 'answer' : 'answers, one after another, each starting with its question number') +
+        ', keeping their ideas and natural spoken style; make a very short answer as long as a good answer to that part should be. ') +
     'Reply with JSON only, exactly: {"criteria":{"fluency":{"band":0,"comment":""},"lexical":{"band":0,"comment":""},' +
     '"grammar":{"band":0,"comment":""}},"strengths":["",""],"mistakes":[{"wrong":"","right":"","why":""}],' +
     '"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
-  const prompt = 'IELTS Speaking Part ' + part + '\n\n' + answers.map((a, i) =>
-    'Question ' + (i + 1) + ': ' + a.question + '\nAnswer (' + a.seconds + ' seconds, ' + words(a.transcript) + ' words):\n"""\n' + a.transcript + '\n"""').join('\n\n');
-  const r = await askJson(env, system, prompt);
+  const wpm = a => a.seconds > 3 ? Math.round(words(a.transcript) / a.seconds * 60) : 0;
+  const prompt = 'IELTS Speaking ' + (whole ? 'test' : 'Part ' + answers[0].part) + '\n\n' + answers.map((a, i) =>
+    (whole ? 'Part ' + a.part + ', question ' + (i + 1) : one ? 'Question' : 'Question ' + (i + 1)) + ': ' + a.question + '\nAnswer (' + a.seconds + ' seconds, ' +
+    words(a.transcript) + ' words' + (wpm(a) ? ', ' + wpm(a) + ' words per minute' : '') + '):\n"""\n' + a.transcript + '\n"""').join('\n\n');
+  const r = await askMarks(env, system, prompt, ['fluency', 'lexical', 'grammar']);
   if (!r.ok) return { error: r.error, status: r.status };
   const o = r.json, c = o.criteria || {};
   const criteria = { fluency: fixCriterion(c.fluency), lexical: fixCriterion(c.lexical), grammar: fixCriterion(c.grammar) };
   return { result: {
-    model: r.model, criteria, band: overall([criteria.fluency.band, criteria.lexical.band, criteria.grammar.band]),
+    model: r.model, whole, criteria, band: overall([criteria.fluency.band, criteria.lexical.band, criteria.grammar.band]),
     strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better),
-    tips: fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
+    tips: fixList(o.tips, 3, 300), improved: whole ? '' : clip(o.improved, 6000).trim()
   } };
 }
 
@@ -332,10 +463,7 @@ async function translate(q, env) {
   }).filter(x => x.uz) } };
 }
 
-// ---------- After an article: words to use and questions on its subject ----------
-// a word counts as "in the article" when each of its words (or its stem: "deprived" for "deprive") is there
-const stem = w => w.length > 5 ? w.slice(0, w.length - 2) : w;
-const inText = (w, low) => w.toLowerCase().split(/\s+/).map(x => x.replace(/[^a-z'-]/g, '')).filter(x => x.length > 2).every(x => low.includes(stem(x)));
+// ---------- After an article: questions on its subject ----------
 function fixChart(c) {
   if (!c || typeof c !== 'object') return null;
   const categories = list(c.categories, 8).map(x => squash(clip(x, 16))).filter(Boolean);
@@ -356,61 +484,38 @@ async function topic(q, env) {
   const title = squash(clip(q.title, 200)), text = clip(q.text, 24000).trim();
   if (words(text) < 150) return { error: 'The article text is too short', status: 400 };
   const system =
-    'You are an IELTS teacher. A student (about band 6, aiming for 7+) has just read a magazine article. Using it, prepare ' +
-    'practice that connects the article to the exam, so the words they learn help them answer the questions. ' +
+    'You are an IELTS teacher. A student (about band 6, aiming for 7+) has just read a magazine article and picked useful ' +
+    'words from it. Using the article, write exam practice on its subject, so the student can use those words to answer. ' +
     '1) "topic": the article\'s subject in 2–4 words (e.g. "Sleep and health"). ' +
-    '2) "words": exactly 10 words or short phrases (1–3 words) taken from the article that are most useful for speaking ' +
-    'and writing about this subject at band 6.5–8 — e.g. "sleep deprivation", "boost", "cognitive", "a vicious circle". ' +
-    'Copy each as it is written in the article (you may give a verb in its base form). No names, no numbers, no very ' +
-    'rare or technical terms, nothing a band-6 student surely knows already; prefer words they can use again in many ' +
-    'IELTS topics. For each: "pos" (noun, verb, adjective, adverb, phrase…); "uz": the usual Uzbek word for it as a good ' +
-    'English–Uzbek dictionary gives it (Latin script, 1–4 words), with the meaning it has in the article — check it ' +
-    'carefully, a wrong translation is worse than none; ' +
-    '"def": a very simple English explanation, at most 12 easy words; "ex": one short, clear example sentence (at most ' +
-    '14 words) about everyday life that a band-5 student understands at once, using the word exactly as given — not ' +
-    'copied from the article. ' +
-    '3) "card": a Speaking Part 2 cue card on a personal experience with the article\'s own subject, so that the 10 ' +
-    'words fit the answer (for an article about Mars: "Describe a science or space topic you find interesting" — never ' +
-    'a general card such as a place you would like to visit), in real IELTS style: ' +
-    '"title" (a short name, e.g. "A time you did not get enough sleep"), "cue" (starts with "Describe"), "points" (exactly ' +
-    '4: three short "what/when/where/who…" prompts and a last one starting "and explain"), "part3title" (the wider ' +
-    'subject in 1–3 words) and "part3": exactly 5 Part 3 discussion questions on that wider subject, like the real exam ' +
-    '(opinions, comparisons, society, the future). ' +
-    '4) "task1": an IELTS Academic Writing Task 1 chart on a subject linked to the article, with realistic invented data: ' +
+    '2) "card": a Speaking Part 2 cue card on a personal experience with the article\'s own subject (for an article about ' +
+    'Mars: "Describe a science or space topic you find interesting" — never a general card such as a place you would like ' +
+    'to visit), in real IELTS style: "title" (a short name, e.g. "A time you did not get enough sleep"), "cue" (starts with ' +
+    '"Describe"), "points" (exactly 4: three short "what/when/where/who…" prompts and a last one starting "and explain"), ' +
+    '"part3title" (the wider subject in 1–3 words) and "part3": exactly 5 Part 3 discussion questions on that wider subject, ' +
+    'like the real exam (opinions, comparisons, society, the future). ' +
+    '3) "task1": an IELTS Academic Writing Task 1 chart on a subject linked to the article, with realistic invented data: ' +
     '"prompt" (one or two sentences like "The bar chart below shows … in three countries in 2020.", without the ' +
     '"Summarise…" instruction; it must say exactly what the chart shows — the same number of groups, the same years, ' +
     'the same unit), "chart": {"type":"bar" or "line","title":"","unit":"%" or a short unit,"categories":[3–7 ' +
     'short labels, at most 12 characters each, e.g. years or age groups],"series":[1–3 {"name": at most 12 characters, ' +
     '"values":[one number per category]}]}. ' +
-    '5) "task2": {"prompt": an IELTS Academic Writing Task 2 essay question on the article\'s subject in real IELTS style ' +
+    '4) "task2": {"prompt": an IELTS Academic Writing Task 2 essay question on the article\'s subject in real IELTS style ' +
     '(a statement, then e.g. "To what extent do you agree or disagree?" or "Discuss both views and give your own ' +
     'opinion."), without the "Give reasons…" and word-count lines}. ' +
-    'Choose the 10 words so that they are really useful for the cue card, the Part 3 questions and the two writing tasks. ' +
-    'Reply with JSON only: {"topic":"","words":[{"w":"","pos":"","uz":"","def":"","ex":""}],"card":{"title":"","cue":"",' +
-    '"points":["","","",""],"part3title":"","part3":["","","","",""]},"task1":{"prompt":"","chart":{"type":"bar",' +
-    '"title":"","unit":"","categories":[],"series":[{"name":"","values":[]}]}},"task2":{"prompt":""}}';
+    'Reply with JSON only: {"topic":"","card":{"title":"","cue":"","points":["","","",""],"part3title":"","part3":["","","","",""]},' +
+    '"task1":{"prompt":"","chart":{"type":"bar","title":"","unit":"","categories":[],"series":[{"name":"","values":[]}]}},"task2":{"prompt":""}}';
   const prompt = 'ARTICLE' + (title ? ': ' + title : '') + '\n<<<\n' + text + '\n>>>';
   const r = await askJson(env, system, prompt, 0.3);
   if (!r.ok) return { error: r.error, status: r.status };
-  const o = r.json || {}, low = text.toLowerCase(), seen = new Set(), out = [];
-  for (const x of list(o.words, 14)) {
-    const w = squash(clip(x && x.w, 50)).replace(/^["“]+|["”.,;:]+$/g, '');
-    if (!w || words(w) > 4 || seen.has(w.toLowerCase()) || !inText(w, low)) continue;
-    const item = { w, pos: squash(clip(x.pos, 20)).toLowerCase(), uz: squash(clip(x.uz, 60)), def: squash(clip(x.def, 140)), ex: squash(clip(x.ex, 180)) };
-    if (!item.uz || !item.def || !item.ex) continue;
-    seen.add(w.toLowerCase());
-    out.push(item);
-    if (out.length === 10) break;
-  }
-  const c = o.card || {};
+  const o = r.json || {}, c = o.card || {};
   const card = { title: squash(clip(c.title, 80)), cue: squash(clip(c.cue, 200)), points: fixList(c.points, 5, 120).map(squash),
     part3title: squash(clip(c.part3title, 40)), part3: fixList(c.part3, 6, 220).map(squash) };
   const cardOk = card.title && /^describe\b/i.test(card.cue) && card.points.length >= 3 && card.part3.length >= 3;
-  if (out.length < 5 || !cardOk) return { error: 'The AI did not answer in the right shape — try again', status: 502 };
+  if (!cardOk) return { error: 'The AI did not answer in the right shape — try again', status: 502 };
   card.part3title = card.part3title || card.title;
   const t1 = o.task1 || {}, chart = fixChart(t1.chart), p1 = chart ? fixCount(squash(clip(t1.prompt, 400)), chart) : '';
   const p2 = String(clip((o.task2 || {}).prompt, 800)).trim();
-  return { result: { model: r.model, topic: squash(clip(o.topic, 40)) || card.part3title, words: out, card,
+  return { result: { model: r.model, topic: squash(clip(o.topic, 40)) || card.part3title, words: [], card,
     task1: chart && p1 ? { prompt: p1, chart } : null, task2: words(p2) >= 8 ? { prompt: p2 } : null } };
 }
 

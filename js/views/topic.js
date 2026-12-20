@@ -1,8 +1,9 @@
-// After an article: its "topic kit". The AI picks 10 words from the article worth using (each with Uzbek, a simple
-// meaning, an easy example and the sound of it) and writes Speaking Part 2 & 3 and Writing Task 1 & 2 questions on the
-// article's subject. You write your own sentence with each word and the AI says whether you used it well.
-// Speaking and writing then use the subject of the article you read last (today or yesterday), and show its words while
-// you answer, so the words help you answer the questions.
+// After an article: your own words and its "topic kit".
+// - While you read, you pick the words you want to use yourself: select or double-tap a word and press "+ Add to my word
+//   bank" (App.myWords, kept per article in reading.mine). Speaking (Parts 2 and 3) and Writing Task 2 show the words you
+//   took from the article you read last (today or yesterday), ticked as you use them. On the word cards page you can write
+//   your own sentence with each word and the AI says whether you used it well.
+// - After "I've read it" the AI writes Speaking Part 2 & 3 and Writing Task 1 & 2 questions on the article's subject.
 (function () {
   const App = window.App, esc = App.esc;
   const T1 = '\n\nSummarise the information by selecting and reporting the main features, and make comparisons where relevant.\n\nWrite at least 150 words.';
@@ -18,10 +19,56 @@
 
   // "boost" is used in "it boosted my mood": each word of the phrase (or its stem) starts a word in the text
   const stemOf = w => w.length > 5 ? w.slice(0, w.length - 2) : w;
-  const hasWord = (low, w) => App.norm(w).split(' ').filter(t => t.length > 2).every(t => low.includes(' ' + stemOf(t)));
-  const usedIn = (kit, text) => { const low = ' ' + App.norm(text) + ' '; return (kit.words || []).filter(x => hasWord(low, x.w)); };
+  // (a short word like "go" or "AI" has to be there as a whole word)
+  const hasWord = (low, w) => {
+    const all = App.norm(w).split(' ').filter(Boolean), long = all.filter(t => t.length > 2);
+    return long.length ? long.every(t => low.includes(' ' + stemOf(t))) : !!all.length && low.includes(' ' + all.join(' ') + ' ');
+  };
+  const usedIn = (list, text) => { const low = ' ' + App.norm(text) + ' '; return (list || []).filter(x => hasWord(low, x.w)); };
 
   const finished = pred => Object.values(App.state.attempts).some(a => a.finishedAt && pred(a));
+
+  // ---------- your words from each article: reading.mine[articleId][word] = { w, uz, pos, en, ctx, at, gone } ----------
+  // (a removed word stays as { gone: true } with the time, so a copy from your other device can't bring it back)
+  const store = () => { const r = App.state.reading || (App.state.reading = {}); return r.mine || (r.mine = {}); };
+  const keyOf = t => App.norm(t).slice(0, 80);
+  // a word taken from a heading in capitals or from the start of a sentence is kept in small letters ("BENEFITS",
+  // "Getting" → "benefits", "getting"); a name stays as it is when the translation says so ("proper noun")
+  const tidy = (t, v) => {
+    const w = String(t).replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (v && /proper/i.test(v.pos || '')) return w;
+    if (w.length > 4 && !/\d/.test(w) && w === w.toUpperCase() && w !== w.toLowerCase()) return w.toLowerCase();
+    return /^[A-Z][a-z'’-]*( [a-z'’-]+)*$/.test(w) ? w.charAt(0).toLowerCase() + w.slice(1) : w;
+  };
+  App.myWords = {
+    list(id) {
+      const m = id && store()[id];
+      return m ? Object.values(m).filter(x => x && x.w && !x.gone).sort((a, b) => (a.added || a.at) - (b.added || b.at)) : [];
+    },
+    has(id, text) { const x = id && store()[id] && store()[id][keyOf(text)]; return !!(x && !x.gone); },
+    add(id, text, v, ctx) {
+      const k = keyOf(text);
+      if (!id || !k) return null;
+      const m = store()[id] || (store()[id] = {}), now = Date.now(), old = m[k];
+      m[k] = { w: tidy(text, v || old), uz: (v && v.uz) || (old && old.uz) || '', pos: (v && v.pos) || (old && old.pos) || '', en: (v && v.en) || (old && old.en) || '',
+        ctx: String(ctx || (old && old.ctx) || '').slice(0, 300), added: old && !old.gone ? old.added || old.at : now, at: now, mine: old && !old.gone ? old.mine || null : null };
+      App.save();
+      return m[k];
+    },
+    remove(id, text) {
+      const m = store()[id], k = keyOf(text);
+      if (!m || !m[k]) return;
+      m[k] = { w: m[k].w, gone: true, at: Date.now() };
+      App.save();
+    },
+    // every article you took words from, newest first: [{ id, title, words }]
+    all() {
+      return Object.keys(store()).map(id => {
+        const ws = App.myWords.list(id), art = App.articles && App.articles.byId(id), k = kits()[id];
+        return { id, title: (art && art.title) || (k && k.title) || 'An article', words: ws, at: ws.reduce((n, x) => Math.max(n, x.added || x.at || 0), 0) };
+      }).filter(x => x.words.length).sort((a, b) => b.at - a.at);
+    }
+  };
 
   App.topic = {
     kit: id => kits()[id] || null,
@@ -75,8 +122,7 @@
           // the AI now and then answers in a broken shape: one quiet second try before showing an error
           const r = await ask().catch(e => { if (/right shape/i.test(e.message)) return ask(); throw e; });
           const k = Object.assign({ at: Date.now(), title: art ? art.title : '' }, r.result);
-          delete k.model;
-          k.words = (k.words || []).map(x => Object.assign({}, x, { mine: null }));
+          delete k.model; delete k.words;   // (an older worker still sends 10 words: you pick your own now)
           kits()[id] = k;
           App.save();
         } catch (e) { errors[id] = friendly(e.message); }
@@ -123,49 +169,59 @@
   const sayBtn = w => canSay ? '<button class="say" data-say="' + esc(w) + '" aria-label="Hear “' + esc(w) + '”" title="Hear it">' + SPEAKER + '</button>' : '';
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-say]'); if (b) { e.preventDefault(); App.sayWord(b.dataset.say); } });
 
-  // ---------- the words while you answer (speaking and writing) ----------
-  App.topic.chips = (kit, text) => {
-    const used = new Set(usedIn(kit, text || '').map(x => x.w));
-    return '<div class="kit-words"><p class="small muted">Words from your article — try to use them</p><ul>' + (kit.words || []).map(x =>
+  // ---------- your words while you answer (speaking and writing) ----------
+  // `list` is App.myWords.list(articleId): the words you took from that article
+  App.topic.chips = (list, text) => {
+    if (!list || !list.length) return '';
+    const used = new Set(usedIn(list, text || '').map(x => x.w));
+    return '<div class="kit-words"><p class="small muted">Your words from the article — try to use them</p><ul>' + list.map(x =>
       '<li data-w="' + esc(x.w) + '"' + (used.has(x.w) ? ' class="used"' : '') + '><b>' + esc(x.w) + '</b> <span lang="uz">' + esc(x.uz) + '</span></li>').join('') + '</ul></div>';
   };
   // ticks the words you have used so far
-  App.topic.mark = (root, kit, text) => {
-    const used = new Set(usedIn(kit, text || '').map(x => x.w));
+  App.topic.mark = (root, list, text) => {
+    const used = new Set(usedIn(list, text || '').map(x => x.w));
     App.$$('.kit-words li[data-w]', root).forEach(li => li.classList.toggle('used', used.has(li.dataset.w)));
   };
-  // after the answer: which words you used
-  App.topic.usedHTML = (kitId, text) => {
-    const kit = kits()[kitId];
-    if (!kit || !kit.words) return '';
-    const used = new Set(usedIn(kit, text || '').map(x => x.w));
-    return '<section class="card kit-used"><h3>Words from the article</h3><p>You used <b>' + used.size + '</b> of ' + kit.words.length + '.' + (used.size >= 4 ? ' Well done!' : ' Try to use more of them next time.') + '</p>' +
-      '<ul class="kit-words-list">' + kit.words.map(x => '<li' + (used.has(x.w) ? ' class="used"' : '') + '>' + (used.has(x.w) ? '✓ ' : '') + esc(x.w) + ' <span lang="uz" class="muted">' + esc(x.uz) + '</span></li>').join('') + '</ul>' +
-      '<a class="link small" href="#/articles/' + esc(kitId) + '/words">Practise the words →</a></section>';
+  // after the answer: which of your words you used (`list` is the copy kept with the try)
+  App.topic.usedHTML = (list, text, artId) => {
+    if (!list || !list.length) return '';
+    const used = new Set(usedIn(list, text || '').map(x => x.w));
+    return '<section class="card kit-used"><h3>Your words from the article</h3><p>You used <b>' + used.size + '</b> of ' + list.length + '.' + (used.size >= Math.min(4, list.length) ? ' Well done!' : ' Try to use more of them next time.') + '</p>' +
+      '<ul class="kit-words-list">' + list.map(x => '<li' + (used.has(x.w) ? ' class="used"' : '') + '>' + (used.has(x.w) ? '✓ ' : '') + esc(x.w) + ' <span lang="uz" class="muted">' + esc(x.uz) + '</span></li>').join('') + '</ul>' +
+      (artId ? '<a class="link small" href="#/articles/' + esc(artId) + '/words">Practise the words →</a>' : '') + '</section>';
   };
+  // the words to keep with a try: just the word and its Uzbek
+  App.topic.snapshot = id => App.myWords.list(id).map(x => ({ w: x.w, uz: x.uz }));
 
-  // ---------- the reader's end: what comes after reading ----------
+  // ---------- the reader's end: questions on the article's subject ----------
   App.topic.readerHTML = id => '<section class="card kit-box" id="kitBox">' + readerInner(id) + '</section>';
+  const H_KIT = '<h2>Speaking and writing on this subject</h2>';
   function readerInner(id) {
-    const k = kits()[id];
-    if (k) return '<h2>Words for speaking and writing</h2><p class="muted">' + k.words.length + ' words from this article to use when you speak and write about <b>' + esc(k.topic || 'this subject') + '</b>.</p>' +
-      '<ul class="kit-preview">' + k.words.slice(0, 5).map(x => '<li><b>' + esc(x.w) + '</b> <span lang="uz">' + esc(x.uz) + '</span></li>').join('') + (k.words.length > 5 ? '<li class="muted">+ ' + (k.words.length - 5) + ' more</li>' : '') + '</ul>' +
-      '<a class="btn" href="#/articles/' + esc(id) + '/words">Learn the words →</a>';
-    if (busy[id]) return '<h2>Words for speaking and writing</h2><p class="loading"><span class="spinner"></span> Picking useful words from the article and writing questions on its subject… (about half a minute)</p>';
-    if (errors[id]) return '<h2>Words for speaking and writing</h2><p class="warnc">' + esc(errors[id]) + '</p><button class="btn ghost small" id="kitRetry">Try again</button>';
-    if (!App.ai.url()) return '<h2>Words for speaking and writing</h2><p class="muted small">Set up the AI checker in Settings to get words and questions from your articles.</p>';
-    return '<h2>Words for speaking and writing</h2><p class="muted">Get 10 words from this article to learn, and speaking and writing questions on its subject.</p><button class="btn" id="kitMake">Get the words</button>';
+    const k = kits()[id], n = App.myWords.list(id).length;
+    const yours = n ? '<p>Your <b>' + n + '</b> word' + (n === 1 ? '' : 's') + ' from this article will be on the screen in speaking (Parts 2 and 3) and Writing Task 2. <a class="link" href="#/articles/' + esc(id) + '/words">Practise them →</a></p>'
+      : '<p class="muted small">Add words you want to use: select or double-tap a word above and press <b>+ Add to my word bank</b>. They will be on the screen when you speak and write on this subject.</p>';
+    if (k) {
+      const extra = [k.task1 && App.topicTest('kit-' + id + '-w1'), k.task2 && App.topicTest('kit-' + id + '-w2')].filter(Boolean);
+      return H_KIT + '<p>Speaking Part 2: <b>' + esc((k.card && k.card.title) || '') + '</b>, with Part 3 on ' + esc(((k.card && k.card.part3title) || k.topic || 'the same subject').toLowerCase()) + '.' +
+        (extra.length ? ' Writing: ' + extra.map(w => '<a class="link" href="#/test/' + esc(w.id) + '">Task ' + w.task + ' · ' + esc(w.title) + '</a>').join(' · ') + '.' : '') + '</p>' + yours;
+    }
+    if (busy[id]) return H_KIT + '<p class="loading"><span class="spinner"></span> Making speaking and writing questions on the article\'s subject… (about half a minute)</p>' + yours;
+    if (errors[id]) return H_KIT + '<p class="warnc">' + esc(errors[id]) + '</p><button class="btn ghost small" id="kitRetry">Try again</button>' + yours;
+    if (!App.ai.url()) return H_KIT + '<p class="muted small">Set up the AI checker in Settings to get speaking and writing questions on your articles\' subjects.</p>' + yours;
+    return H_KIT + '<p class="muted">Get Speaking Part 2 &amp; 3 and Writing Task 1 &amp; 2 questions on this subject.</p><button class="btn" id="kitMake">Make the questions</button>' + yours;
   }
   App.topic.wireReader = (el, id) => {
     const box = App.$('#kitBox', el);
-    if (!box) return;
+    if (!box) return () => {};
     const draw = () => {
+      if (!document.body.contains(box)) return;
       box.innerHTML = readerInner(id);
       const b = App.$('#kitRetry', box) || App.$('#kitMake', box);
       if (b) b.onclick = () => App.topic.make(id);
     };
     draw();
-    App.onLeave(App.topic.onChange(x => { if (x === id && document.body.contains(box)) draw(); }));
+    App.onLeave(App.topic.onChange(x => { if (x === id) draw(); }));
+    return draw;
   };
 
   // ---------- Today ----------
@@ -173,18 +229,19 @@
   const taskName = t => t.skill === 'speaking' ? 'speaking (Part 2 & 3)' : 'writing (Task ' + t.task + ')';
   // a line on the article card: what the article is for today
   App.topic.cardLine = (id, read) => {
-    const t = todayTasks()[0];
-    if (!read) return t ? '<p class="small kit-hint">Read it first — today\'s ' + taskName(t) + ' will be on its subject.</p>' : '';
-    const k = kits()[id];
-    if (k) return '<p class="done-line">✓ Read · ' + k.words.length + ' words to use' + (t && !(t.skill === 'writing' && t.task === 1) ? ' in today\'s ' + t.skill : '') + ' →</p>';
-    return '<p class="done-line">✓ Read</p>';
+    const t = todayTasks()[0], n = App.myWords.list(id).length;
+    if (!read) return t ? '<p class="small kit-hint">Read it first — today\'s ' + taskName(t) + ' will be on its subject. Add the words you want to use to your word bank as you read.</p>' : '';
+    return '<p class="done-line">✓ Read' + (n ? ' · ' + n + ' word' + (n === 1 ? '' : 's') + ' in your word bank' : '') + '</p>';
   };
   // a line on a speaking or writing task card, when it is on the article's subject
   App.topic.taskLine = (l, t) => {
-    if (l.kit) return '<p class="small kit-line">On <b>' + esc(l.kit.topic || 'your article\'s subject') + '</b>, from “' + esc(l.title) + '” · ' +
-      (t.skill === 'writing' && t.task === 1 ? 'use the 12 Task 1 structures' : '<a href="#/articles/' + esc(l.id) + '/words">' + l.kit.words.length + ' words to use</a>') + '</p>';
-    if (busy[l.id]) return '<p class="small kit-line muted"><span class="spinner"></span> Writing questions on the subject of “' + esc(l.title) + '”…</p>';
+    const n = App.myWords.list(l.id).length, t1 = t.skill === 'writing' && t.task === 1;
+    const words = t1 ? 'use the 12 Task 1 structures' : n ? '<a href="#/articles/' + esc(l.id) + '/words">your ' + n + ' word' + (n === 1 ? '' : 's') + '</a> on the screen' : 'no words added from it';
+    if (l.kit) return '<p class="small kit-line">On <b>' + esc(l.kit.topic || 'your article\'s subject') + '</b>, from “' + esc(l.title) + '” · ' + words + '</p>';
+    if (busy[l.id]) return '<p class="small kit-line muted"><span class="spinner"></span> Making questions on the subject of “' + esc(l.title) + '”…</p>';
     if (errors[l.id]) return '<p class="small kit-line warnc">Could not make questions from your article: ' + esc(errors[l.id]) + ' <button class="link small" data-kit-retry="' + esc(l.id) + '">Try again</button></p>';
+    // (no questions on its subject, e.g. without the AI: your words still come to speaking)
+    if (n && t.skill === 'speaking') return '<p class="small kit-line"><a href="#/articles/' + esc(l.id) + '/words">Your ' + n + ' word' + (n === 1 ? '' : 's') + '</a> from “' + esc(l.title) + '” on the screen in Parts 2 and 3</p>';
     return '';
   };
   App.topic.wireToday = el => {
@@ -194,44 +251,41 @@
     if (l && !l.kit && todayTasks().length && App.articles) App.articles.ready().then(() => App.topic.ensure(l.id));
   };
 
-  // ---------- #/articles/<id>/words: the word cards ----------
+  // ---------- #/articles/<id>/words: the cards of the words you took from an article ----------
   App.topic.page = (el, id) => {
-    const k = kits()[id];
-    if (!k) {
-      el.innerHTML = '<div class="page narrow"><a class="link" href="#/articles/' + esc(id) + '">← The article</a><h1>No words yet</h1><p class="muted">Read the article and press “I\'ve read it” — then the words and questions are made for you.</p></div>';
-      return;
-    }
+    const art = App.articles && App.articles.byId(id), k = kits()[id], title = (art && art.title) || (k && k.title) || 'the article';
     const draw = () => {
-      const good = k.words.filter(x => x.mine && x.mine.ok).length;
+      const list = App.myWords.list(id), good = list.filter(x => x.mine && x.mine.ok).length;
+      if (!list.length) {
+        el.innerHTML = '<div class="page narrow"><a class="link" href="#/articles/' + esc(id) + '">← The article</a><h1>No words yet</h1>' +
+          '<p class="muted">While you read “' + esc(title) + '”, select or double-tap a word you want to use and press <b>+ Add to my word bank</b>. Your words come here, and they are on the screen in speaking and writing on its subject.</p></div>';
+        return;
+      }
       el.innerHTML = '<div class="page narrow words-page"><a class="link" href="#/articles/' + esc(id) + '">← The article</a>' +
-        '<header class="page-head"><div><p class="eyebrow">Words to use · ' + esc(k.topic || '') + '</p><h1>' + k.words.length + ' words from “' + esc(k.title || 'the article') + '”</h1>' +
-        '<p class="muted">Listen, read the example, then write your own sentence with each word. Use them in your speaking and writing on this subject.</p>' +
-        '<p class="kit-progress"><b>' + good + '</b> of ' + k.words.length + ' used well</p></div></header>' +
-        '<ol class="vcards">' + k.words.map((x, i) => '<li class="vcard' + (x.mine ? x.mine.ok ? ' is-ok' : ' is-no' : '') + '">' +
-          '<div class="vhead"><span class="vword">' + esc(x.w) + '</span><span class="vdash">—</span><span class="vuz" lang="uz">' + esc(x.uz) + '</span>' + sayBtn(x.w) + (x.pos ? '<span class="vpos">' + esc(x.pos) + '</span>' : '') + '</div>' +
-          '<p class="vdef">' + esc(x.def) + '</p><p class="vex">' + esc(x.ex) + '</p>' +
+        '<header class="page-head"><div><p class="eyebrow">Your words' + (k && k.topic ? ' · ' + esc(k.topic) : '') + '</p><h1>' + list.length + ' word' + (list.length === 1 ? '' : 's') + ' from “' + esc(title) + '”</h1>' +
+        '<p class="muted">Listen, read the sentence it came from, then write your own sentence with each word — the AI says whether you used it well.</p>' +
+        '<p class="kit-progress"><b>' + good + '</b> of ' + list.length + ' used well</p></div></header>' +
+        '<ol class="vcards">' + list.map((x, i) => '<li class="vcard' + (x.mine ? x.mine.ok ? ' is-ok' : ' is-no' : '') + '">' +
+          '<div class="vhead"><span class="vword">' + esc(x.w) + '</span>' + (x.uz ? '<span class="vdash">—</span><span class="vuz" lang="uz">' + esc(x.uz) + '</span>' : '') + sayBtn(x.w) + (x.pos ? '<span class="vpos">' + esc(x.pos) + '</span>' : '') +
+          '<button class="link small vdel" data-del="' + i + '" aria-label="Remove “' + esc(x.w) + '”">Remove</button></div>' +
+          (x.en ? '<p class="vdef">' + esc(x.en) + '</p>' : '') + (x.ctx ? '<p class="vex">“' + esc(x.ctx) + '”</p>' : '') +
           '<div class="vtry"><label class="small" for="vs' + i + '">Your sentence with “' + esc(x.w) + '”</label>' +
           '<div class="vrow"><textarea id="vs' + i + '" rows="2" data-i="' + i + '" placeholder="Write a sentence about your own life…">' + esc(x.mine ? x.mine.text : '') + '</textarea>' +
           '<button class="btn small" data-check="' + i + '">Check</button></div><div class="vfb" id="vfb' + i + '" aria-live="polite">' + verdict(x.mine) + '</div></div></li>').join('') + '</ol>' +
         nextStep(id, k) + '</div>';
-      App.$$('[data-check]', el).forEach(b => b.onclick = () => check(Number(b.dataset.check)));
-      const sa = App.$('#kitSave', el);
-      if (sa) sa.onclick = () => {
-        let n = 0;
-        k.words.forEach(x => { if (!App.state.phrases.some(p => App.norm(p.text) === App.norm(x.w))) { App.state.phrases.push({ text: x.w, uz: x.uz, added: Date.now() }); n++; } });
-        App.save(); App.toast(n ? n + ' saved to your phrase bank' : 'They are all in your phrase bank already');
-      };
+      App.$$('[data-check]', el).forEach(b => b.onclick = () => check(list[Number(b.dataset.check)], Number(b.dataset.check)));
+      App.$$('[data-del]', el).forEach(b => b.onclick = () => { App.myWords.remove(id, list[Number(b.dataset.del)].w); draw(); });
     };
-    const check = async i => {
-      const x = k.words[i], ta = App.$('#vs' + i, el), fb = App.$('#vfb' + i, el), btn = App.$('[data-check="' + i + '"]', el), text = ta.value.trim();
+    const check = async (x, i) => {
+      const ta = App.$('#vs' + i, el), fb = App.$('#vfb' + i, el), btn = App.$('[data-check="' + i + '"]', el), text = ta.value.trim();
       if (App.wordCount(text) < 3) { fb.innerHTML = '<p class="vno">Write a whole sentence first.</p>'; return; }
       if (!hasWord(' ' + App.norm(text) + ' ', x.w)) { fb.innerHTML = '<p class="vno">Use “' + esc(x.w) + '” in your sentence (other forms like -s, -ed or -ing are fine).</p>'; return; }
       if (!App.ai.url()) { fb.innerHTML = '<p class="muted small">The AI checker is not set up — see Settings.</p>'; return; }
       btn.disabled = true; fb.innerHTML = '<p class="muted small"><span class="spinner"></span> Checking…</p>';
       try {
-        const r = await App.ai.call({ job: 'usage', word: x.w, meaning: x.def, sentence: text }, 60);
-        x.mine = { text, ok: !!r.result.ok, comment: r.result.comment, better: r.result.better, at: Date.now() };
-        App.save();
+        const r = await App.ai.call({ job: 'usage', word: x.w, meaning: x.en || x.uz || '', sentence: text }, 60);
+        const live = (App.state.reading.mine[id] || {})[App.norm(x.w).slice(0, 80)];
+        if (live && !live.gone) { live.mine = { text, ok: !!r.result.ok, comment: r.result.comment, better: r.result.better, at: Date.now() }; live.at = Date.now(); App.save(); }
         if (App.currentHash === '#/articles/' + id + '/words') draw();
       } catch (e) {
         btn.disabled = false;
@@ -250,15 +304,14 @@
   function nextStep(id, k) {
     const l = App.topic.linked(), mine = l && l.id === id, t = mine ? todayTasks()[0] : null;
     let go = '';
-    if (t && t.skill === 'speaking' && App.topic.speakingCard()) go = '<p>Today\'s speaking is on this subject — Part 2: <b>' + esc(k.card.title) + '</b>.</p><a class="btn" href="#/test/speaking-exam">Start today\'s speaking</a>';
+    if (t && t.skill === 'speaking') go = '<p>Today\'s speaking shows these words in Parts 2 and 3' + (k && App.topic.speakingCard() ? ' — Part 2: <b>' + esc(k.card.title) + '</b>' : '') + '.</p><a class="btn" href="#/test/speaking-exam">Start today\'s speaking</a>';
     else if (t && t.skill === 'writing' && App.topic.writingTest(t.task)) { const wt = App.topic.writingTest(t.task); go = '<p>Today\'s writing is on this subject — Task ' + wt.task + ': <b>' + esc(wt.title) + '</b>.</p><a class="btn" href="#/test/' + esc(wt.id) + '">Start today\'s writing</a>'; }
     else if (mine) {
-      const next = (App.DAYS[App.plan.tomorrowType()] || []).find(x => x.skill === 'speaking' || x.skill === 'writing');
-      go = next ? '<p class="muted">Tomorrow\'s ' + (next.skill === 'speaking' ? 'speaking (Part 2 & 3)' : 'writing (Task ' + next.task + ')') + ' will be on this subject too — unless you read another article first.</p>' : '';
+      const next = (App.DAYS[App.plan.tomorrowType()] || []).find(x => x.skill === 'speaking' || (x.skill === 'writing' && x.task === 2));   // (Task 1 shows its structures instead)
+      go = next ? '<p class="muted">Tomorrow\'s ' + (next.skill === 'speaking' ? 'speaking (Part 2 & 3)' : 'writing (Task ' + next.task + ')') + ' will show them too — unless you read another article first.</p>' : '';
     }
-    const extra = [k.task1 && App.topicTest('kit-' + id + '-w1'), k.task2 && App.topicTest('kit-' + id + '-w2')].filter(Boolean);
-    return '<section class="card kit-next"><h2>Use them</h2>' + go +
-      (extra.length ? '<p class="small muted">Writing practice on this subject: ' + extra.map(w => '<a class="link" href="#/test/' + esc(w.id) + '">Task ' + w.task + ' · ' + esc(w.title) + '</a>').join(' · ') + '</p>' : '') +
-      '<button class="link small" id="kitSave">Save all ' + k.words.length + ' words to my phrase bank</button></section>';
+    const extra = k ? [k.task1 && App.topicTest('kit-' + id + '-w1'), k.task2 && App.topicTest('kit-' + id + '-w2')].filter(Boolean) : [];
+    return go || extra.length ? '<section class="card kit-next"><h2>Use them</h2>' + go +
+      (extra.length ? '<p class="small muted">Writing practice on this subject: ' + extra.map(w => '<a class="link" href="#/test/' + esc(w.id) + '">Task ' + w.task + ' · ' + esc(w.title) + '</a>').join(' · ') + '</p>' : '') + '</section>' : '';
   }
 })();

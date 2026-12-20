@@ -68,22 +68,31 @@
 
     // intro
     frame('<h1>Speaking Part ' + part + '</h1>' +
-      (part === 2 ? '<p class="lead">You\'ll get a topic card. You have <b>1 minute</b> to make notes, then talk for <b>up to 2 minutes</b>. Try to keep going until the time is nearly up.</p>'
+      (part === 2 ? '<p class="lead">You\'ll get a topic card. You have <b>1 minute</b> to make notes, then talk for <b>up to 2 minutes</b>. Try to keep going until the time is nearly up.</p>' +
+          '<p class="small muted"><b>Research mode</b> (for practice) gives you <b>10 minutes</b> to get ready any way you like: look up words, plan each point, write phrases.</p>'
         : '<p class="lead">' + questions.length + ' questions. Answer each in ' + (part === 1 ? '2–4 sentences, with a reason or an example' : 'some depth: give reasons, examples and compare') + '. Up to ' + maxS + ' seconds each.</p>') +
       (canRecord ? '<p class="muted small">Your voice is recorded so you can listen back; it stays on this device. ' + (SR ? 'The browser also writes down what you say, for the AI check.' : 'This browser can\'t write down speech (Chrome can) — you can type a short transcript afterwards for the AI check.') + '</p>'
         : '<p class="muted small">This browser can\'t record. You can still practise: speak aloud, then type what you said.</p>') +
-      '<button class="btn big" id="go">' + (canRecord ? 'Allow the microphone and start' : 'Start') + '</button>');
-    App.$('#go', el).onclick = async () => {
+      '<div class="row wrap"><button class="btn big" id="go">' + (canRecord ? 'Allow the microphone and start' : 'Start') + '</button>' +
+      (part === 2 ? '<button class="btn big ghost" id="goResearch">Research mode · 10 minutes</button>' : '') + '</div>');
+    let prepSeconds = test.prepSeconds || 60;
+    const begin = async research => {
       if (canRecord) {
         try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
         catch (e) { App.toast('The microphone was blocked — allow it in the browser and try again'); return; }
       }
+      if (research) { prepSeconds = 600; a.research = true; a.prep = 600; }
       if (part === 2) prep(); else ask(0);
     };
+    App.$('#go', el).onclick = () => begin(false);
+    if (App.$('#goResearch', el)) App.$('#goResearch', el).onclick = () => begin(true);
 
     function prep() {
-      frame('<p class="eyebrow">Prepare · 1 minute</p>' + cue() + '<label class="field">Notes (only you see them)<textarea id="notes" rows="4" placeholder="key words…"></textarea></label><button class="btn" id="ready">Start speaking now</button>');
-      const stop = App.countdown(test.prepSeconds || 60, left => { App.$('#timer', el).textContent = App.fmtTime(left); }, () => speak(0));
+      const research = prepSeconds > 60;
+      frame('<p class="eyebrow">' + (research ? 'Research mode · 10 minutes to get ready' : 'Prepare · 1 minute') + '</p>' + cue() +
+        (research ? '<p class="research-hint small">Use the time any way you like: look up words, plan what to say for each point, write useful phrases. Press the button when you are ready — you don\'t have to wait for the 10 minutes.</p>' : '') +
+        '<label class="field">Notes (only you see them)<textarea id="notes" rows="' + (research ? 10 : 4) + '" placeholder="' + (research ? 'your plan, words and phrases…' : 'key words…') + '"></textarea></label><button class="btn" id="ready">Start speaking now</button>');
+      const stop = App.countdown(prepSeconds, left => { App.$('#timer', el).textContent = App.fmtTime(left); }, () => speak(0));
       App.$('#ready', el).onclick = () => { stop(); a.notes = App.$('#notes', el).value; speak(0); };
     }
     function ask(i) { if (i >= questions.length) return finish(); speak(i); }
@@ -141,7 +150,7 @@
       else if (state === 'busy') aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is reading your answers…</div>';
       else aiBox = '<div class="card"><h3>AI feedback</h3><p class="muted">' + (a.aiError ? esc(a.aiError) : !App.ai.url() ? 'The AI checker is not set up yet — see Settings.' : totalWords < 15 ? 'Not enough words were written down. Fix or type the transcripts below, then check.' : 'Not checked yet.') + '</p>' +
         (App.ai.url() ? '<button class="btn" id="check">Check with AI</button>' : '') + '<p class="small muted">The AI reads the transcript, so it judges fluency, vocabulary and grammar — not pronunciation. Listen to yourself for that.</p></div>';
-      el.innerHTML = '<div class="page wide sresult"><header class="page-head"><div><p class="eyebrow">Speaking Part ' + test.part + ' · analysis</p><h1>' + esc(test.title) + '</h1><p class="muted">' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div></header>' +
+      el.innerHTML = '<div class="page wide sresult"><header class="page-head"><div><p class="eyebrow">Speaking Part ' + test.part + ' · analysis' + (a.research ? ' · research mode (10 minutes to prepare)' : '') + '</p><h1>' + esc(test.title) + '</h1><p class="muted">' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div></header>' +
         '<div class="cols"><div>' + aiBox + '</div><div>' +
         a.answers.map((x, i) => {
           const st = App.speechStats(x.transcript, x.seconds);
@@ -161,7 +170,7 @@
     const check = async () => {
       render('busy');
       try {
-        const r = await App.ai.call({ job: 'speaking', part: test.part, questions: test.questions, answers: a.answers.map(x => ({ question: x.question, transcript: x.transcript, seconds: x.seconds })) });
+        const r = await App.ai.call({ job: 'speaking', part: test.part, prep: a.research ? 600 : undefined, questions: test.questions, answers: a.answers.map(x => ({ part: test.part, question: x.question, transcript: x.transcript, seconds: x.seconds })) });
         a.ai = r.result; a.aiError = '';
       } catch (e) { a.aiError = e.message; }
       App.save();
@@ -172,13 +181,14 @@
   };
 
   // =====================================================================================================
-  // The full Speaking test, like the exam: Part 1 (about 10 questions on 3 topics), Part 2 (a cue card:
-  // press Prep → notepad + 1 minute; then 10 red seconds to start, or recording starts by itself; up to 2 minutes),
-  // Part 3 (discussion on the same subject). Every answer is checked by the AI in the background, and its
-  // feedback is shown after the answer; the summary puts it all together.
+  // The full Speaking test, like the exam: Part 1 (about 11 questions on 3 random topics), Part 2 (a cue card:
+  // press Prep → notepad + 1 minute, or Research mode → 10 minutes; then 10 red seconds to start, or recording starts
+  // by itself; up to 2 minutes), Part 3 (discussion on the same subject). Every answer is checked by the AI in the
+  // background and its feedback is shown after the answer; at the end the whole test gets one mark, as an examiner
+  // gives it. The words you collected from today's article are on the screen in Parts 2 and 3.
   // =====================================================================================================
   const LIMIT = { 1: 40, 2: 120, 3: 60 };
-  const MIN_WORDS = 15;
+  const MIN_WORDS = 2;      // even a short answer gets feedback (the whole test is marked at the end)
   const used = kind => {
     const n = {};
     Object.values(App.state.attempts).filter(a => a.exam && a.plan).forEach(a => {
@@ -188,17 +198,30 @@
   };
   // least-used first, random among equals
   const leastUsed = (list, counts, k) => App.shuffle(list).sort((x, y) => (counts[x.id] || 0) - (counts[y.id] || 0)).slice(0, k);
+  // n of a topic's questions, picked at random but asked in their own order (the first ones open the topic)
+  const pick = (qs, n) => App.shuffle(qs.map((q, i) => i)).slice(0, n).sort((x, y) => x - y).map(i => qs[i]);
+  // the article whose words you collected are on the screen in Parts 2 and 3: the one you read last (today or
+  // yesterday), unless you already did a speaking test with it on an earlier day
+  function wordsFrom() {
+    if (!App.topic || !App.myWords) return '';
+    const c = App.topic.speakingCard();
+    if (c) return c.kit;
+    const s = App.topic.state(), today = App.today();
+    if (!s.l || s.s === 'used') return '';
+    const before = Object.values(App.state.attempts).some(a => a.exam && a.finishedAt && a.plan && a.plan.art === s.l.id && App.dateKey(new Date(a.finishedAt)) !== today);
+    return before ? '' : s.l.id;
+  }
   function makePlan() {
     const bank = App.speakingBank || { part1: [], cards: [] }, counts = used('topic');
-    const intro = leastUsed(bank.part1.filter(t => t.intro), counts, 1);
-    const more = leastUsed(bank.part1.filter(t => !t.intro), counts, 2);
-    const p1 = [];
-    intro.forEach(t => t.questions.slice(0, 4).forEach(q => p1.push({ topic: t.topic, q })));
-    more.forEach(t => t.questions.slice(0, 3).forEach(q => p1.push({ topic: t.topic, q })));
+    // Part 1: three topics from the whole bank, the ones you have had least often first (random among equals)
+    const topics = leastUsed(bank.part1.filter(t => !t.intro), counts, 3), p1 = [];
+    // 4 + 4 + 3 questions: the topic with the fewest questions gives 3 (wherever it comes in the test)
+    const bySize = topics.slice().sort((x, y) => y.questions.length - x.questions.length);
+    topics.forEach(t => pick(t.questions, bySize.indexOf(t) < 2 ? 4 : 3).forEach(q => p1.push({ topic: t.topic, q })));
     // Parts 2 & 3 on the subject of the article you read last, when there is one
     const kitCard = App.topic ? App.topic.speakingCard() : null;
     const card = kitCard || leastUsed(bank.cards, used('card'), 1)[0] || null;
-    return { topics: intro.concat(more).map(t => t.id), p1: p1.slice(0, 11), card, p3: card ? card.part3.slice(0, 5) : [], kit: kitCard ? kitCard.kit : '' };
+    return { topics: topics.map(t => t.id), p1, card, p3: card ? card.part3.slice(0, 5) : [], kit: kitCard ? kitCard.kit : '', art: wordsFrom() };
   }
   App.speakingExamPlan = makePlan;
 
@@ -220,25 +243,67 @@
     });
   }
 
+  // the checks running in this page: a "checking" mark with none running here was cut off (the page was closed or
+  // reloaded while it ran), so the summary starts it again
+  const flying = new Set();
+  // the try as it is in the state now (a copy from your other window may have replaced the object meanwhile)
+  const liveOf = a => (App.state.attempts && App.state.attempts[a.id]) || a;
   // one answer → the AI check (in the background); the result is kept on the answer
   function checkAnswer(a, ans) {
     const words = App.wordCount(ans.transcript);
     if (words < MIN_WORDS) { ans.fb = null; ans.fbError = words ? 'short' : 'empty'; App.save(); return Promise.resolve(); }
     if (!App.ai.url()) { ans.fbError = 'off'; App.save(); return Promise.resolve(); }
-    ans.fbError = ''; ans.checking = true;
-    return App.ai.call({ job: 'speaking', part: ans.part, questions: [ans.question], answers: [{ question: ans.question, transcript: ans.transcript, seconds: ans.seconds }] })
-      .then(r => { ans.fb = r.result; }, e => { ans.fbError = e.message; })
-      .then(() => { ans.checking = false; summarise(a); App.save(); App.emit && App.emit('speaking-fb'); });
+    const i = a.answers.indexOf(ans), key = 'a:' + a.id + ':' + i;
+    ans.fbError = ''; ans.checking = true; flying.add(key);
+    return App.ai.call({ job: 'speaking', part: ans.part, prep: ans.part === 2 && ans.prep > 60 ? ans.prep : undefined, questions: [ans.question],
+      answers: [{ part: ans.part, question: ans.question, transcript: ans.transcript, seconds: ans.seconds }] })
+      // (an older worker refuses answers under 15 words)
+      .then(r => ({ fb: r.result }), e => ({ err: /not enough speech/i.test(e.message) ? 'short' : e.message }))
+      .then(o => {
+        flying.delete(key);
+        const A = liveOf(a), x = (A.answers && A.answers[i]) || ans;
+        if (o.fb) { x.fb = o.fb; x.fbError = ''; } else x.fbError = o.err;
+        x.checking = false; summarise(A); App.save(); App.emit('speaking-fb');
+      });
+  }
+  // the whole test → one mark, as the examiner gives it: on the average performance across the parts
+  function checkWhole(a) {
+    const xs = a.answers.filter(x => App.wordCount(x.transcript));
+    if (!App.ai.url()) return Promise.resolve();
+    if (xs.reduce((n, x) => n + App.wordCount(x.transcript), 0) < 15) { a.whole = null; a.wholeError = 'short'; App.save(); return Promise.resolve(); }
+    const key = 'w:' + a.id;
+    a.wholeChecking = true; a.wholeError = ''; a.wholeStale = false; a.wholeN = xs.length; flying.add(key);
+    App.save(true);
+    App.emit('speaking-fb');
+    return App.ai.call({ job: 'speaking', whole: true, part: 1, prep: a.research ? a.prep : undefined, questions: xs.map(x => x.question),
+      answers: xs.map(x => ({ part: x.part, question: x.question, transcript: x.transcript, seconds: x.seconds })) }, 150)
+      .then(r => ({ r: r.result }), e => ({ err: e.message || 'The AI check failed' }))
+      .then(o => {
+        flying.delete(key);
+        const A = liveOf(a);
+        // an older worker marks the first answers only, without saying "whole": the average of the answers is kept then
+        if (o.err) A.wholeError = o.err;
+        else if (o.r && o.r.whole === true && o.r.criteria) { A.whole = o.r; A.wholeAt = Date.now(); A.wholeError = ''; }
+        else { A.whole = null; A.wholeError = 'old'; }
+        A.wholeChecking = false; summarise(A); App.save(); App.emit('speaking-fb');
+      });
   }
   // listeners for feedback arriving (the screen that shows it redraws)
   const fbListeners = new Set();
   App.emit = name => { if (name === 'speaking-fb') fbListeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); };
   const onFeedback = fn => { fbListeners.add(fn); App.onLeave(() => fbListeners.delete(fn)); };
 
-  // all the checks → one estimated band (the average of each criterion, then IELTS rounding)
+  // the band: the mark for the whole test when there is one; until then (or with an older worker) the average of
+  // the answers checked so far (each criterion, then IELTS rounding)
   const round = x => { const w = Math.floor(x), r = x - w; return r >= 0.75 ? w + 1 : r >= 0.25 ? w + 0.5 : w; };
   function summarise(a) {
-    const fbs = a.answers.filter(x => x.fb && x.fb.criteria);
+    const W = a.whole;
+    if (W && W.criteria && W.band > 0) {
+      a.ai = { band: W.band, criteria: W.criteria, strengths: W.strengths || [], mistakes: W.mistakes || [], better: W.better || [], tips: W.tips || [],
+        checked: a.wholeN || a.answers.length, whole: true };
+      return;
+    }
+    const fbs = a.answers.filter(x => x.fb && x.fb.criteria && x.fb.band > 0);
     if (!fbs.length) { a.ai = null; return; }
     const weight = x => x.part === 2 ? 3 : 1;      // the long turn counts more
     const crit = {};
@@ -283,6 +348,8 @@
     const plan = makePlan();
     if (!plan.p1.length || !plan.card) { el.innerHTML = '<div class="page narrow"><h1>No speaking topics</h1><p class="muted">The speaking topic file did not load.</p><a class="btn" href="#/today">Back</a></div>'; return; }
     const a = App.openAttempt(test, { exam: true, plan, answers: [], notes: '' });
+    const artList = () => plan.art && App.myWords ? App.myWords.list(plan.art) : [];
+    const spoken = () => a.answers.filter(x => x.part > 1).map(x => x.transcript).join(' ');
     const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
     let stream = null, alive = true, started = false;
     App.focusMode();
@@ -295,36 +362,43 @@
         '<div class="page narrow">' + inner + '</div></div>';
     };
     const setTimer = (left, red) => { const t = App.$('#timer', el); if (t) { t.textContent = App.fmtTime(left); t.classList.toggle('low', !!red); } };
-    // the words from your article (Parts 2 and 3 on its subject), ticked as you say them
+    // Parts 2 and 3 on your article's subject; the words you collected from it on the screen, ticked as you say them
     let kit = plan.kit && App.topic ? App.topic.kit(plan.kit) : null, artsReady = false;
-    // the words may arrive after the test opened (they take about half a minute after "I've read it", or the article was
-    // read in another window): Parts 2 and 3 switch to the article's subject as long as Part 2 hasn't started
+    // the questions may arrive after the test opened (they take about half a minute after "I've read it", or the article
+    // was read in another window): Parts 2 and 3 switch to the article's subject as long as Part 2 hasn't started
     const takeKit = () => {
+      if (!plan.art) { plan.art = wordsFrom(); a.plan = plan; }
       if (kit || !App.topic) return false;
       const c = App.topic.speakingCard();
       if (!c) return false;
-      plan.card = c; plan.p3 = c.part3.slice(0, 5); plan.kit = c.kit;
+      plan.card = c; plan.p3 = c.part3.slice(0, 5); plan.kit = c.kit; plan.art = c.kit;
       a.plan = plan; kit = App.topic.kit(c.kit);
       App.save(true);
       return true;
     };
+    const wordsLine = () => {
+      if (!plan.art) return '';
+      const n = artList().length;
+      return n ? ' Your <b>' + n + '</b> word' + (n === 1 ? '' : 's') + ' from it will be on the screen in Parts 2 and 3 — try to use them.'
+        : ' You haven\'t added any of its words to your word bank: <a href="#/articles/' + esc(plan.art) + '">open the article</a>, select the words you want to use and press <b>+ Add to my word bank</b>.';
+    };
     const st = () => App.topic ? App.topic.state() : { s: 'off' };
     const kitNote = () => {
-      if (kit) return '<p class="kit-note">Parts 2 and 3 are on the subject of the article you read: <b>' + esc(kit.topic || '') + '</b>. Its words will be on the screen — try to use them.</p>';
+      if (kit) return '<p class="kit-note">Parts 2 and 3 are on the subject of the article you read: <b>' + esc(kit.topic || '') + '</b>.' + wordsLine() + '</p>';
       const s = st(), title = s.l ? '“' + esc(s.l.title || 'your article') + '”' : '';
       if (s.s === 'none') {
         const id = App.articles && App.articles.list().length ? App.articles.todayId() : null;
         return '<p class="kit-note muted">Parts 2 and 3 are on a general subject: no article was marked as read today or yesterday. ' +
-          (id ? '<a href="#/articles/' + esc(id) + '">Read today\'s article</a>' : 'Read an article') + ' and press <b>I\'ve read it</b> at the end — then they are on its subject, with its words on the screen.</p>';
+          (id ? '<a href="#/articles/' + esc(id) + '">Read today\'s article</a>' : 'Read an article') + ', add the words you want to use to your word bank and press <b>I\'ve read it</b> at the end — then they are on its subject, with your words on the screen.</p>';
       }
-      if (s.s === 'missing' && artsReady && !App.articles.byId(s.l.id)) return '<p class="kit-note muted">The words from ' + title + ' have not been made yet, and the article is not on this device. Open it on the device that has your article pack (or add the pack in Settings).</p>';
-      if (s.s === 'busy' || s.s === 'missing') return '<p class="kit-note"><span class="spinner"></span> Getting the words from ' + title + '… Parts 2 and 3 will be on its subject as soon as they are ready (about half a minute).</p>';
-      if (s.s === 'error') return '<p class="kit-note warnc">Could not get the words from ' + title + ': ' + esc(s.error) + ' <button class="link small" id="kitRetry">Try again</button></p>';
-      if (s.s === 'noai') return '<p class="kit-note muted">Set up the AI checker in Settings to get Parts 2 and 3 on the subject of ' + title + '.</p>';
-      if (s.s === 'used') return '<p class="kit-note muted">You already did a speaking test on ' + title + ' on an earlier day, so today\'s Parts 2 and 3 are on a new subject. Read a new article to practise its words.</p>';
+      if (s.s === 'missing' && artsReady && !App.articles.byId(s.l.id)) return '<p class="kit-note muted">The questions on ' + title + ' have not been made yet, and the article is not on this device. Open it on the device that has your article pack (or add the pack in Settings).' + wordsLine() + '</p>';
+      if (s.s === 'busy' || s.s === 'missing') return '<p class="kit-note"><span class="spinner"></span> Making questions on the subject of ' + title + '… Parts 2 and 3 will be on it as soon as they are ready (about half a minute).' + wordsLine() + '</p>';
+      if (s.s === 'error') return '<p class="kit-note warnc">Could not make questions on the subject of ' + title + ': ' + esc(s.error) + ' <button class="link small" id="kitRetry">Try again</button>' + wordsLine() + '</p>';
+      if (s.s === 'noai') return '<p class="kit-note muted">Set up the AI checker in Settings to get Parts 2 and 3 on the subject of ' + title + '.' + wordsLine() + '</p>';
+      if (s.s === 'used') return '<p class="kit-note muted">You already did a speaking test on ' + title + ' on an earlier day, so today\'s Parts 2 and 3 are on a new subject. Read a new article and add its words to your word bank to practise them.</p>';
       return '';
     };
-    const chips = () => kit ? App.topic.chips(kit, a.answers.filter(x => x.part > 1).map(x => x.transcript).join(' ')) : '';
+    const chips = () => App.topic ? App.topic.chips(artList(), spoken()) : '';
     const cue = (notes) => '<div class="cuecard"><p class="cue-topic">' + esc(plan.card.cue) + '</p><p>You should say:</p><ul>' + plan.card.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' +
       (notes != null ? '<div class="notes-mini">' + (notes ? esc(notes) : '<i class="muted">no notes</i>') + '</div>' : '') + '</div>';
 
@@ -332,10 +406,10 @@
     const intro = () => {
       frame(0, '<h1>Full speaking test</h1><p class="lead">About 14 minutes, like the exam:</p><ol class="steps-list">' +
         '<li><b>Part 1</b> — ' + plan.p1.length + ' short questions about ' + Array.from(new Set(plan.p1.map(x => x.topic))).map(esc).join(', ') + '. Answer each in 2–4 sentences.</li>' +
-        '<li><b>Part 2</b> — a topic card. Press <b>Prep</b>: you get a notepad and <b>1 minute</b>. Then you have <b>10 seconds</b> to start, or the recording starts by itself. Talk for up to <b>2 minutes</b>.</li>' +
+        '<li><b>Part 2</b> — a topic card. Press <b>Prep</b>: you get a notepad and <b>1 minute</b> (or choose <b>Research mode</b>: 10 minutes to get ready any way you like). Then you have <b>10 seconds</b> to start, or the recording starts by itself. Talk for up to <b>2 minutes</b>.</li>' +
         '<li><b>Part 3</b> — ' + plan.p3.length + ' discussion questions on the same subject. Give longer answers with reasons and examples.</li></ol>' +
         '<div id="kitNote" aria-live="polite">' + kitNote() + '</div>' +
-        '<p class="muted small">After every answer the AI examiner gives you feedback (it reads what the browser wrote down, so it marks fluency, vocabulary and grammar — not pronunciation). Your voice is recorded so you can listen back; it stays on this device.' +
+        '<p class="muted small">After every answer the AI examiner gives you feedback, and at the end it marks the whole test together, as the examiner does (it reads what the browser wrote down, so it marks fluency, vocabulary and grammar — not pronunciation). Your voice is recorded so you can listen back; it stays on this device.' +
         (SR ? '' : ' <b>This browser can\'t write down speech</b> — use Chrome, or type a rough transcript after each answer.') + '</p>' +
         (canSpeak ? '<label class="check"><input type="checkbox" id="voice"' + (App.state.settings.examinerVoice === false ? '' : ' checked') + '> The examiner reads each question aloud</label>' : '') +
         '<button class="btn big" id="go">' + (canRecord ? 'Allow the microphone and start' : 'Start') + '</button>');
@@ -387,13 +461,14 @@
       el.querySelector('.rec') && el.querySelector('.rec').classList.remove('wait');
       if (btn) btn.disabled = false;
       const before = a.answers.filter(x => x.part > 1).map(x => x.transcript).join(' ');
-      if (r) { r.onText = t => { const live = App.$('#live', el); if (live) live.textContent = App.wordCount(t) + ' words heard'; if (kit && part > 1) App.topic.mark(el, kit, before + ' ' + t); }; r.start(); }
+      if (r) { r.onText = t => { const live = App.$('#live', el); if (live) live.textContent = App.wordCount(t) + ' words heard'; if (part > 1 && App.topic) App.topic.mark(el, artList(), before + ' ' + t); }; r.start(); }
       let moved = false;
       const stop = async () => {
         if (moved) return; moved = true;
         stopTimer();
         const seconds = Math.round((Date.now() - started) / 1000);
         const ans = { part, topic: topic || '', question: q, seconds, transcript: '' };
+        if (part === 2) ans.prep = a.prep || 60;
         if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
         if (r) {
           const out = await r.stop();
@@ -410,6 +485,8 @@
       };
       const stopTimer = App.countdown(limit, left => setTimer(left, left < 10), stop);
       if (btn) btn.onclick = stop;
+      const typing = App.$('#typed', el);
+      if (typing && part > 1 && App.topic) typing.oninput = () => App.topic.mark(el, artList(), before + ' ' + typing.value);
     }
 
     // ---- feedback after an answer ----
@@ -431,20 +508,27 @@
 
     // ---- Part 2 ----
     function part2() {
-      takeKit();      // the article's words came while you were doing Part 1
+      takeKit();      // the questions on your article's subject came while you were doing Part 1
       frame(2, '<p class="eyebrow">Part 2 · the long turn</p><h1>Now I\'m going to give you a topic</h1><p class="lead">You\'ll have <b>one minute</b> to think about what to say, and you can make notes. Then talk for <b>one to two minutes</b>. I\'ll tell you when the time is up.</p>' +
-        '<button class="btn big" id="prep">Prep</button>');
+        '<div class="row wrap"><button class="btn big" id="prep">Prep · 1 minute</button><button class="btn big ghost" id="research">Research mode · 10 minutes</button></div>' +
+        '<p class="small muted"><b>Research mode</b> is for practice: 10 minutes to get ready any way you like — look up words, plan each point, write phrases in the notepad. The exam gives you 1 minute.</p>');
       say('Now I\'m going to give you a topic, and I\'d like you to talk about it for one to two minutes. You have one minute to think about what you are going to say. You can make some notes if you wish.');
-      App.$('#prep', el).onclick = prep;
+      App.$('#prep', el).onclick = () => prep(60);
+      App.$('#research', el).onclick = () => prep(600);
     }
-    function prep() {
+    function prep(seconds) {
       if (canSpeak) window.speechSynthesis.cancel();
-      frame(2, '<p class="eyebrow">Part 2 · prepare</p>' + cue() + chips() + '<label class="field notepad">Notepad<textarea id="notes" rows="6" placeholder="key words, not sentences…"></textarea></label><button class="btn ghost" id="ready">I\'m ready — start now</button>');
+      const research = seconds > 60;
+      a.research = research; a.prep = seconds;
+      App.save(true);
+      frame(2, '<p class="eyebrow">Part 2 · ' + (research ? 'research mode · 10 minutes' : 'prepare') + '</p>' + cue() + chips() +
+        (research ? '<p class="research-hint small">Use the time any way you like: look up words (select one on the card for its Uzbek meaning), plan what to say for each point, write useful phrases. Press the button when you are ready — you don\'t have to wait for the 10 minutes.</p>' : '') +
+        '<label class="field notepad">Notepad<textarea id="notes" rows="' + (research ? 12 : 6) + '" placeholder="' + (research ? 'your plan, words and phrases…' : 'key words, not sentences…') + '"></textarea></label><button class="btn ghost" id="ready">I\'m ready — start now</button>');
       const notes = App.$('#notes', el);
       notes.focus();
       notes.oninput = () => { a.notes = notes.value; };
       let over = false;
-      const stop = App.countdown(60, left => setTimer(left, left < 10), () => { if (!over) { over = true; a.notes = notes.value; redTen(); } });
+      const stop = App.countdown(seconds, left => setTimer(left, left < (research ? 60 : 10)), () => { if (!over) { over = true; a.notes = notes.value; redTen(); } });
       App.$('#ready', el).onclick = () => { if (over) return; over = true; stop(); a.notes = notes.value; talk(); };
     }
     // after the minute: 10 red seconds to begin, then the recording starts anyway
@@ -469,10 +553,13 @@
     function finish() {
       if (stream) stream.getTracks().forEach(t => t.stop());
       a.finishedAt = Date.now();
+      // the words you had on the screen, kept with the try (you may add or remove words later)
+      a.artWords = plan.art && App.topic && App.topic.snapshot ? App.topic.snapshot(plan.art) : [];
       summarise(a);
       App.plan.taskDone('speaking', a.id);
       App.save();
       App.guardMsg = null;
+      checkWhole(a);
       App.go('#/attempt/' + a.id);
     }
   };
@@ -484,12 +571,19 @@
       summarise(a);
       const pending = a.answers.filter(x => x.checking).length;
       const ai = a.ai;
-      const head = ai ? '<div class="fb"><div class="fb-band"><span class="big">' + App.bandText(ai.band) + '</span><span>estimated speaking band<br><small>from ' + ai.checked + ' checked answer' + (ai.checked === 1 ? '' : 's') + ' · pronunciation not marked</small></span></div>' +
+      const canAsk = !!App.ai.url() && !a.wholeChecking;
+      const wholeLine = a.wholeChecking ? '<p class="small whole-note"><span class="spinner"></span> The AI examiner is marking the whole test ' + (ai && ai.whole ? 'again' : 'together') + '…' + (ai && !ai.whole ? ' Until then this is the average of your answers.' : '') + '</p>'
+        : a.wholeError === 'old' ? '<p class="small whole-note warnc">Your AI checker is an older version, so this band is the average of your answers. Redeploy the worker (paste the new worker file in Cloudflare and press Deploy) to get one mark for the whole test' + (canAsk ? ', then <button class="link small" id="markWhole">mark the whole test</button>.' : '.') + '</p>'
+        : a.wholeError === 'short' ? '<p class="small whole-note muted">Too few words were written down to mark the whole test. Fix the transcripts below, then mark it.' + (canAsk ? ' <button class="link small" id="markWhole">Mark the whole test</button>' : '') + '</p>'
+        : a.wholeError ? '<p class="small whole-note warnc">The mark for the whole test failed: ' + esc(a.wholeError) + (canAsk ? ' <button class="link small" id="markWhole">Try again</button>' : '') + '</p>'
+        : ai && ai.whole && a.wholeStale ? '<p class="small whole-note">You changed a transcript after the test was marked.' + (canAsk ? ' <button class="link small" id="markWhole">Mark the whole test again</button>' : '') + '</p>'
+        : !(ai && ai.whole) && canAsk && a.answers.length ? '<p class="small whole-note">' + (ai ? 'This band is the average of your answers. ' : '') + '<button class="btn small" id="markWhole">Mark the whole test together</button></p>' : '';
+      const head = ai ? '<div class="fb"><div class="fb-band"><span class="big">' + App.bandText(ai.band) + '</span><span>estimated speaking band<br><small>' + (ai.whole ? 'the whole test marked together, as the examiner does (' + ai.checked + ' answers)' : 'the average of ' + ai.checked + ' checked answer' + (ai.checked === 1 ? '' : 's')) + ' · pronunciation not marked</small></span></div>' + wholeLine +
         '<div class="crits">' + Object.keys(ai.criteria).map(k => '<div class="crit"><div class="crit-head"><span>' + ({ fluency: 'Fluency & coherence', lexical: 'Lexical resource', grammar: 'Grammatical range & accuracy' }[k]) + '</span><b>' + App.bandText(ai.criteria[k].band) + '</b></div><p>' + esc(ai.criteria[k].comment) + '</p></div>').join('') + '</div>' +
         (ai.mistakes.length ? '<h3>Mistakes to fix</h3><ul class="fixes">' + ai.mistakes.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
         (ai.better.length ? '<h3>Better words</h3><ul class="better">' + ai.better.map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b> <small>' + esc(b.why) + '</small></span><button class="link save-phrase" data-phrase="' + esc(b.instead) + '">+ Save</button></li>').join('') + '</ul>' : '') +
         (ai.tips.length ? '<h3>Next time</h3><ol class="tips">' + ai.tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>' : '') + '</div>'
-        : '<div class="card"><h3>AI feedback</h3><p class="muted">' + (pending ? '<span class="spinner"></span> Checking your answers…' : 'No answer could be checked yet. Fix the transcripts below (the browser may have misheard), then check again.') + '</p></div>';
+        : '<div class="card"><h3>AI feedback</h3><p class="muted">' + (pending || a.wholeChecking ? '<span class="spinner"></span> Checking your answers…' : 'No answer could be checked yet. Fix the transcripts below (the browser may have misheard), then check again.') + '</p>' + (a.wholeChecking ? '' : wholeLine) + '</div>';
       const card = x => {
         const i = a.answers.indexOf(x), st = App.speechStats(x.transcript, x.seconds);
         return '<section class="card answer-card"><p class="eyebrow">' + (x.part === 2 ? 'Your talk' : 'Question') + (x.topic && x.part === 1 ? ' · ' + esc(x.topic) : '') + (x.fb ? ' · <span class="bandpill">' + App.bandText(x.fb.band) + '</span>' : '') + '</p><h3>' + esc(x.question) + '</h3>' +
@@ -500,19 +594,28 @@
           answerFeedback(x) + (!x.checking && (x.fbError || x.edited) && App.ai.url() ? '<button class="btn small ghost" data-recheck="' + i + '">Check this answer again</button>' : '') + '</details></section>';
       };
       el.innerHTML = '<div class="page wide sresult"><header class="page-head"><div><p class="eyebrow">Speaking · full test · analysis</p><h1>' + esc(a.plan.card ? a.plan.card.title : test.title) + '</h1><p class="muted">' + new Date(a.finishedAt).toLocaleDateString('en-GB') + ' · ' + a.answers.length + ' answers' + (pending ? ' · ' + pending + ' still being checked' : '') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div></header>' +
-        '<div class="cols"><div>' + head + (a.plan.kit && App.topic ? App.topic.usedHTML(a.plan.kit, a.answers.filter(x => x.part > 1).map(x => x.transcript).join(' ')) : '') + '</div><div>' +
+        '<div class="cols"><div>' + head + (App.topic ? App.topic.usedHTML(artWords(), a.answers.filter(x => x.part > 1).map(x => x.transcript).join(' '), a.plan.art || a.plan.kit) : '') + '</div><div>' +
         [1, 2, 3].map(p => {
           const xs = a.answers.filter(x => x.part === p);
           if (!xs.length) return '';
-          return '<h2 class="parthead">' + PART_NAME[p] + '</h2>' + (p === 2 && a.plan.card ? '<div class="cuecard small"><p class="cue-topic">' + esc(a.plan.card.cue) + '</p><ul>' + a.plan.card.points.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' + (a.notes ? '<div class="notes-mini">' + esc(a.notes) + '</div>' : '') + '</div>' : '') + xs.map(card).join('');
+          return '<h2 class="parthead">' + PART_NAME[p] + (p === 2 && a.research ? ' <small class="muted">· research mode (10 minutes to prepare)</small>' : '') + '</h2>' + (p === 2 && a.plan.card ? '<div class="cuecard small"><p class="cue-topic">' + esc(a.plan.card.cue) + '</p><ul>' + a.plan.card.points.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' + (a.notes ? '<div class="notes-mini">' + esc(a.notes) + '</div>' : '') + '</div>' : '') + xs.map(card).join('');
         }).join('') +
         '</div></div><div class="row center"><a class="btn" href="#/today">Back to Today</a><a class="btn ghost" href="#/test/' + test.id + '">A new speaking test</a></div></div>';
       App.$$('audio[data-clip]', el).forEach(au => App.clips.get(au.dataset.clip).then(b => { if (b) { au.src = URL.createObjectURL(b); App.onLeave(() => URL.revokeObjectURL(au.src)); } else au.replaceWith(Object.assign(document.createElement('p'), { className: 'small muted', textContent: 'The recording is on the device you used.' })); }).catch(() => {}));
-      App.$$('[data-t]', el).forEach(t => t.onchange = () => { const x = a.answers[t.dataset.t]; x.transcript = t.value; x.edited = true; App.save(); render(); });
+      App.$$('[data-t]', el).forEach(t => t.onchange = () => { const x = a.answers[t.dataset.t]; x.transcript = t.value; x.edited = true; if (a.whole) a.wholeStale = true; App.save(); render(); });
       App.$$('[data-recheck]', el).forEach(b => b.onclick = () => { const x = a.answers[b.dataset.recheck]; x.edited = false; checkAnswer(a, x); render(); });
+      const mw = App.$('#markWhole', el);
+      if (mw) mw.onclick = () => { checkWhole(a); render(); };
     };
-    // checks that never finished (the page was closed) → try again once
-    a.answers.forEach(x => { if (x.checking && !x._again) { x._again = true; x.checking = false; checkAnswer(a, x); } });
+    // your words from the article: the copy kept with the try (an older try: the words the AI picked then)
+    const artWords = () => {
+      if (a.artWords) return a.artWords;
+      const k = a.plan.kit && App.topic ? App.topic.kit(a.plan.kit) : null;
+      return k && Array.isArray(k.words) ? k.words : [];
+    };
+    // checks that never finished (the page was closed or reloaded while they ran) → again; not the ones still running
+    a.answers.forEach((x, i) => { if (x.checking && !flying.has('a:' + a.id + ':' + i)) { x.checking = false; checkAnswer(a, x); } });
+    if (a.wholeChecking && !flying.has('w:' + a.id)) { a.wholeChecking = false; checkWhole(a); }
     render();
     onFeedback(() => { if (location.hash.indexOf('#/attempt/' + a.id) === 0) render(); });
   };

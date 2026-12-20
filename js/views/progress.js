@@ -95,6 +95,15 @@
     App.$$('[data-f]', box).forEach(b => b.onclick = () => { box.dataset.filter = b.dataset.f; mistakes(box); });
   }
 
+  // the words you collected from articles, by article (they are on the screen when you speak and write on its subject)
+  function artWords() {
+    const arts = App.myWords ? App.myWords.all() : [];
+    return '<section class="card art-bank"><h2>From articles <small class="muted">' + arts.reduce((n, x) => n + x.words.length, 0) + '</small></h2>' + (arts.length ? arts.map(x =>
+      '<div class="art-bank-item"><div class="row between"><h3><a href="#/articles/' + esc(x.id) + '">' + esc(x.title) + '</a></h3><a class="link small" href="#/articles/' + esc(x.id) + '/words">Practise →</a></div>' +
+      '<ul class="mywords">' + x.words.map(w => '<li><b>' + esc(w.w) + '</b>' + (w.uz ? '<span lang="uz">' + esc(w.uz) + '</span>' : '') +
+        '<button class="link small" data-unmine="' + esc(x.id) + '" data-w="' + esc(w.w) + '" aria-label="Remove “' + esc(w.w) + '”">×</button></li>').join('') + '</ul></div>').join('')
+      : '<p class="muted small">While you read an article, select a word you want to use and press <b>+ Add to my word bank</b>. The words from the article you read last are on the screen in speaking (Parts 2 and 3) and Writing Task 2.</p>') + '</section>';
+  }
   function words(box) {
     const all = App.words.all(), due = App.words.due(), ph = App.state.phrases;
     box.innerHTML = '<div class="cols"><section class="card"><div class="row between"><h2>Word bank <small class="muted">' + all.length + '</small></h2>' + (due.length ? '<a class="btn small" href="#/words">Review ' + Math.min(10, due.length) + ' due</a>' : '<span class="small muted">Nothing due today</span>') + '</div>' +
@@ -103,7 +112,7 @@
         : '<p class="muted small">Synonyms from each test\'s analysis come here.</p>') + '</section>' +
       '<section class="card"><h2>Phrase bank <small class="muted">' + ph.length + '</small></h2>' + (ph.length ? '<ul class="phrases">' + ph.slice().reverse().map(p => '<li><span>' + esc(p.text) + (App.wordCount(p.text) <= 5 ? App.uz.line(p.text, p.uz) : '') + '</span><button class="link small" data-del="' + esc(p.text) + '">Remove</button></li>').join('') + '</ul>'
         : '<p class="muted small">Save useful phrases from model answers and the AI\'s “better words” — then use them in your next essay or talk.</p>') +
-      '<form class="row" id="addPhrase"><input name="p" placeholder="Add your own phrase…" aria-label="New phrase"><button class="btn small">Add</button></form></section></div>';
+      '<form class="row" id="addPhrase"><input name="p" placeholder="Add your own phrase…" aria-label="New phrase"><button class="btn small">Add</button></form></section></div>' + artWords();
     // keep the Uzbek on the words themselves too, so it syncs to your other devices
     App.uz.fill(box).then(() => {
       let changed = false;
@@ -115,6 +124,7 @@
       if (changed) App.save(true);
     });
     App.$$('[data-del]', box).forEach(b => b.onclick = () => { App.state.phrases = App.state.phrases.filter(p => p.text !== b.dataset.del); App.save(); words(box); });
+    App.$$('[data-unmine]', box).forEach(b => b.onclick = () => { App.myWords.remove(b.dataset.unmine, b.dataset.w); words(box); });
     App.$('#addPhrase', box).onsubmit = e => { e.preventDefault(); const v = e.target.p.value.trim(); if (v) { App.state.phrases.push({ text: v, added: Date.now() }); App.save(); words(box); } };
   }
 

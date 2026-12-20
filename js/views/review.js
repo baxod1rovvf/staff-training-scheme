@@ -1,10 +1,13 @@
-// The analysis after a Reading or Listening test, in four steps:
+// The analysis after a Reading or Listening test, in three steps:
 // 1. your mistakes, with the sentence that holds each answer highlighted in the passage
-// 2. keywords: in Reading, the test screen again with a note to fill in under each wrong question; in Listening, a table
-// 3. the synonym table  4. a short synonym quiz (the words go to your word bank)
+// 2. keywords & synonyms, in one: under each question you got wrong you write pairs — a key word of the question ≈ the
+//    words in the passage that mean the same — and can check them with the answer key's pairs. In Reading this is the
+//    test screen again with a note under each wrong question; in Listening, a table. The key's pairs for the questions
+//    you got right are listed below.
+// 3. a short synonym quiz (your pairs and the key's go to your word bank)
 (function () {
   const App = window.App, esc = App.esc;
-  const STEPS = ['Mistakes', 'Keyword table', 'Synonym table', 'Synonym quiz'];
+  const STEPS = ['Mistakes', 'Keywords & synonyms', 'Synonym quiz'];
   const REASONS = {
     reading: ['Missed the paraphrase', 'Not Given trap', 'Didn\'t know a word', 'Misread the question', 'Spelling / word limit', 'Ran out of time', 'Guessed'],
     listening: ['Didn\'t hear it', 'Missed the paraphrase', 'Fell for a distractor', 'Spelling / word limit', 'Lost my place', 'Didn\'t know a word', 'Guessed']
@@ -47,8 +50,10 @@
   };
 
   App.reviewRL = function (el, rawTest, a) {
-    a.review = a.review || { step: 0 };
+    a.review = a.review || { step: 0, v: 2 };
     const r = a.review;
+    // (an analysis begun when the keyword table and the synonym table were two steps: 4 steps → 3)
+    if (r.v !== 2) { const m = x => (x || 0) >= 2 ? x - 1 : x || 0; r.step = m(r.step); r.maxStep = m(r.maxStep); r.v = 2; }
     r.keywords = r.keywords || {}; r.reasons = r.reasons || {};
     let test = App.withAnalysis(rawTest), qs = App.questionsOf(test);
     const wrongNs = qs.filter(q => a.results[q.n] && !a.results[q.n].ok).map(q => q.n);
@@ -65,7 +70,8 @@
     const go = step => { r.step = step; App.save(true); entering = true; render(); entering = false; };
     // when the AI's answer sentences arrive, the step is drawn again: keep your place and the box you were typing in
     const keepPlace = () => {
-      const act = document.activeElement, sel = act && act.dataset && act.dataset.k ? 'textarea[data-k="' + act.dataset.k + '"][data-n="' + act.dataset.n + '"]' : '';
+      const act = document.activeElement, d = (act && act.dataset) || {};
+      const sel = d.side ? 'input[data-key="' + d.key + '"][data-i="' + d.i + '"][data-side="' + d.side + '"]' : '';
       const caret = sel ? [act.selectionStart, act.selectionEnd] : null, y = window.scrollY;
       const panes = ['#kpass', '#kqs'].map(s => { const p = App.$(s, el); return p ? p.scrollTop : 0; });
       return () => {
@@ -80,11 +86,11 @@
       el.innerHTML = '<div class="page wide review">' +
         '<header class="page-head"><div><p class="eyebrow">' + App.skillName[test.skill] + ' · analysis</p><h1>' + esc(test.title) + '</h1><p class="undo-line">' + App.undoButton(a) + '</p></div>' +
         '<div class="scorebox"><span class="big">' + a.score + '<small>/' + a.total + '</small></span><span>band ' + App.bandText(a.band) + '<br><small>' + App.fmtTime(a.elapsed || 0) + (a.overTime ? ' · over time' : '') + (isL && a.plays > 1 ? ' · heard ' + a.plays + '×' : '') + '</small></span></div></header>' +
-        App.stepper(STEPS, r.done ? 4 : step) + '<div id="stepBody"></div></div>';
+        App.stepper(STEPS, r.done ? STEPS.length : step) + '<div id="stepBody"></div></div>';
       App.$$('.stepper li', el).forEach((li, i) => { if (r.done || i <= (r.maxStep || 0)) { li.classList.add('clickable'); li.onclick = () => go(i); } });
       r.maxStep = Math.max(r.maxStep || 0, step);
       const body = App.$('#stepBody', el);
-      [mistakes, keywordTable, synonymTable, quiz][step](body);
+      [mistakes, keywordTable, quiz][Math.min(step, 2)](body);
     };
 
     // ---------- 1. mistakes ----------
@@ -112,7 +118,7 @@
               (!res.ok ? '<div class="reasons"><span class="small">Why did you miss it?</span>' + REASONS[test.skill].map(x => '<button class="chipbtn' + (r.reasons[q.n] === x ? ' on' : '') + '" data-reason="' + esc(x) + '" data-q="' + q.n + '">' + esc(x) + '</button>').join('') + '</div>' : '') +
               (!res.ok && q.group.type === 'gap' ? '<label class="drill">Type the correct answer once: <input data-drill="' + q.n + '" autocomplete="off" spellcheck="false"></label>' : '') +
               '</div></li>';
-          }).join('') + '</ol><button class="btn wide" id="next">Next: keyword table →</button></aside></div>';
+          }).join('') + '</ol><button class="btn wide" id="next">Next: keywords &amp; synonyms →</button></aside></div>';
         const pass = App.$('#rpass', body);
         // the words you highlighted in the test; click more (the answer sentences keep opening their question)
         if (!isL) App.hl.attach(pass, { units: '.phead, .ptext', ignore: 'mark.ev', get: c => c ? (a.hl = a.hl || {}) : a.hl, save: () => App.save() });
@@ -150,7 +156,7 @@
       draw();
     }
 
-    // ---------- 2. keyword table ----------
+    // ---------- 2. keywords & synonyms ----------
     // (listening: a table of the questions you missed, topped up to 4 with ones that have synonyms when only 1–2 were wrong)
     function rowsForTable() {
       const withSyn = new Set((test.synonyms || []).map(s => s.n));
@@ -171,16 +177,121 @@
       const ch = App.choicesOf(q.group, q), label = v => { const o = ch.find(x => x.k === v); return o && o.t && o.t !== v && !/^(tfng|ynng)$/.test(q.group.type) ? v + ' — ' + o.t : v; };
       return '<p class="kw-ans small">Answer: <b>' + esc(App.answerText(q)) + '</b>' + (given && !res.ok ? ' · you put <s>' + esc(label(given)) + '</s>' : '') + '</p>';
     }
-    function groupRow(g) {
-      return '<tr class="kw-group"><td></td><td colspan="3"><div class="kw-box">' + (g.instructions ? '<p class="small muted">' + esc(g.instructions) + '</p>' : '') +
+    function groupRow(g, span) {
+      return '<tr class="kw-group"><td></td><td colspan="' + (span || 3) + '"><div class="kw-box">' + (g.instructions ? '<p class="small muted">' + esc(g.instructions) + '</p>' : '') +
         '<ul class="kw-opts box">' + g.options.map(o => '<li><b>' + esc(o.k) + '</b><span>' + esc(o.t) + '</span></li>').join('') + '</ul></div></td></tr>';
     }
     function keywordTable(body) {
       return isL ? keywordTableL(body) : keywordScreen(body);
     }
 
+    // your pairs for a question: r.keywords[key].pairs = [{ q, p }]
+    // (an older note kept two lists, "a, b" ↔ "c, d": they become pairs, matched in order)
+    const splitList = t => String(t || '').split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
+    function pairsOf(key) {
+      const k = r.keywords[key] = r.keywords[key] || {};
+      if (!Array.isArray(k.pairs)) {
+        const qa = splitList(k.q), pa = splitList(k.p), n = Math.max(qa.length, pa.length, 1);
+        k.pairs = Array.from({ length: n }, (_, i) => ({ q: qa[i] || '', p: pa[i] || '' }));
+      }
+      return k.pairs;
+    }
+    const full = x => !!(String(x.q || '').trim() && String(x.p || '').trim());
+    // (the two lists are kept as well, for the site on a device that hasn't updated yet)
+    const keepLists = key => {
+      const k = r.keywords[key], ps = pairsOf(key).filter(full);
+      k.q = ps.map(x => x.q.trim()).join(', '); k.p = ps.map(x => x.p.trim()).join(', ');
+    };
+    const place = isL ? 'transcript' : 'passage';
+    const pairRow = (key, i, x) => '<div class="kp-row">' +
+      '<input data-key="' + key + '" data-i="' + i + '" data-side="q" value="' + esc(x.q || '') + '"' + (i ? '' : ' placeholder="e.g. businesses"') + ' aria-label="Key word in the question (pair ' + (i + 1) + ')" autocomplete="off" spellcheck="false" enterkeyhint="next">' +
+      '<span class="eq" aria-hidden="true">≈</span>' +
+      '<input data-key="' + key + '" data-i="' + i + '" data-side="p" value="' + esc(x.p || '') + '"' + (i ? '' : ' placeholder="e.g. companies"') + ' aria-label="The same meaning in the ' + place + ' (pair ' + (i + 1) + ')" autocomplete="off" spellcheck="false" enterkeyhint="next">' +
+      (i ? '<button type="button" class="kp-del" data-del="' + i + '" aria-label="Remove pair ' + (i + 1) + '" title="Remove this pair">×</button>' : '<span class="kp-del" aria-hidden="true"></span>') + '</div>';
+    const longNote = key => pairsOf(key).some(x => full(x) && !App.shortPair({ q: x.q.trim(), p: x.p.trim() }))
+      ? '<p class="kp-long small muted">Only pairs of up to 3 words a side (and not the same word) go to your word bank.</p>' : '';
+    const pairsHTML = key => '<div class="kp" data-key="' + key + '"><div class="kp-cols" aria-hidden="true"><span>Key word in the question</span><span></span><span>Same meaning in the ' + place + '</span><span></span></div>' +
+      pairsOf(key).map((x, i) => pairRow(key, i, x)).join('') + '<button type="button" class="link small kp-add">+ another pair</button>' + longNote(key) + '</div>';
+
+    // the answer key's pairs: the test's own synonym table (or, for a test without one, the AI's)
+    const keyPairs = () => (test.synonyms || []).filter(App.shortPair).slice().sort((x, y) => x.n - y.n);
+    const qOf = n => qs.find(q => q.n === n) || {};
+    const uzQ = p => App.uz.line(p.q, p.uq, App.plainText(qOf(p.n).text || '')), uzP = p => App.uz.line(p.p, p.up, qOf(p.n).evidence || '');
+    function keyHTML(ns) {
+      const ps = keyPairs().filter(p => ns.includes(p.n));
+      if (ps.length) return '<details class="kp-key"><summary class="small">Check with the answer key · ' + ps.length + ' pair' + (ps.length === 1 ? '' : 's') + '</summary><ul class="kp-keylist">' +
+        ps.map(p => '<li><span>' + esc(p.q) + uzQ(p) + '</span><span class="eq">≈</span><span><b>' + esc(p.p) + '</b>' + uzP(p) + '</span></li>').join('') + '</ul></details>';
+      return '<p class="kp-key small muted">' + (aiState === 'busy' ? '<span class="spinner"></span> The AI is finding the answer key\'s synonyms…' : 'The answer key has no synonym pair for this question.') + '</p>';
+    }
+    // the key's pairs for the other questions (the ones you got right): they go to your word bank too
+    function othersHTML(noted) {
+      const ps = keyPairs().filter(p => !noted.has(p.n));
+      if (!ps.length) return '';
+      return '<section class="kp-right"><h3>' + (wrongNs.length ? 'Synonyms in the questions you got right' : 'The synonyms in this test') + '</h3>' +
+        '<div class="table-wrap"><table class="syn"><thead><tr><th>#</th><th>In the question</th><th></th><th>In the ' + (isL ? 'recording' : 'passage') + '</th></tr></thead><tbody>' +
+        ps.map(p => '<tr><td>' + p.n + '</td><td>' + esc(p.q) + uzQ(p) + '</td><td class="eq">≈</td><td><b>' + esc(p.p) + '</b>' + uzP(p) + '</td></tr>').join('') + '</tbody></table></div>' +
+        (App.uz.linesOn() ? '<p class="small muted uz-legend">The grey lines are the Uzbek meanings. Select or double-tap any other word to translate it.</p>' : '') + '</section>';
+    }
+    const noKey = () => keyPairs().length || aiState === 'busy' ? ''
+      : '<p class="small muted kp-nokey">This test has no answer-key synonyms' + (aiState ? ' (' + esc(aiState.replace(/^error: /, '')) + ')' : App.ai.url() ? '' : ' — the AI checker in Settings can make them') + '. Your own pairs still go to your word bank.</p>';
+
+    // typing in the pairs; adding or removing a pair draws that block again
+    function wirePairs(root, changed) { App.$$('.kp', root).forEach(kp => wireKp(kp, changed)); }
+    function wireKp(kp, changed) {
+      const key = kp.dataset.key;
+      const redraw = focusI => {
+        const tpl = document.createElement('template');
+        tpl.innerHTML = pairsHTML(key);
+        const fresh = tpl.content.firstElementChild;
+        kp.replaceWith(fresh);
+        wireKp(fresh, changed);
+        const f = focusI != null && App.$('input[data-i="' + focusI + '"][data-side="q"]', fresh);
+        if (f) f.focus();
+        if (changed) changed(key);
+      };
+      App.$$('input[data-side]', kp).forEach(inp => {
+        inp.oninput = () => {
+          const x = pairsOf(key)[Number(inp.dataset.i)];
+          if (!x) return;
+          x[inp.dataset.side] = inp.value;
+          keepLists(key);
+          App.save(true);
+          const ln = App.$('.kp-long', kp), want = longNote(key);
+          if (!!ln !== !!want) { if (ln) ln.remove(); else kp.insertAdjacentHTML('beforeend', want); }
+          if (changed) changed(key);
+        };
+        // Enter: from the question word to its passage word, then to the next pair (a new one at the end)
+        inp.onkeydown = e => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          const i = Number(inp.dataset.i), ps = pairsOf(key);
+          if (inp.dataset.side === 'q') { const f = App.$('input[data-i="' + i + '"][data-side="p"]', kp); if (f) f.focus(); return; }
+          if (i < ps.length - 1) { const f = App.$('input[data-i="' + (i + 1) + '"][data-side="q"]', kp); if (f) f.focus(); return; }
+          if (full(ps[i])) { ps.push({ q: '', p: '' }); App.save(true); redraw(i + 1); }
+        };
+      });
+      App.$('.kp-add', kp).onclick = () => { pairsOf(key).push({ q: '', p: '' }); App.save(true); redraw(pairsOf(key).length - 1); };
+      App.$$('[data-del]', kp).forEach(b => b.onclick = () => { pairsOf(key).splice(Number(b.dataset.del), 1); keepLists(key); App.save(true); redraw(null); });
+    }
+
+    // on to the quiz: your complete pairs (each once) and the key's go to the word bank
+    function toQuiz() {
+      const key = keyPairs(), seen = new Set(key.map(p => App.norm(p.q) + '≈' + App.norm(p.p))), own = [];
+      Object.keys(r.keywords).forEach(k => pairsOf(k).filter(full).forEach(x => {
+        const p = { n: Number(k), q: x.q.trim(), p: x.p.trim(), mine: true }, id = App.norm(p.q) + '≈' + App.norm(p.p);
+        if (App.shortPair(p) && !seen.has(id)) { seen.add(id); own.push(p); }
+      }));
+      const uzOf = (t, known) => known || (App.uz.get(t) || {}).uz || '';
+      r.quizPairs = key.concat(own).map(p => ({ n: p.n, q: p.q, p: p.p, uq: uzOf(p.q, p.uq), up: uzOf(p.p, p.up) }));
+      App.words.add(r.quizPairs, test.id);
+      if (!r.quizPairs.length) { r.done = true; App.save(); App.go('#/today'); return; }
+      App.save();
+      go(2);
+    }
+
     // Reading: the same screen as the test — the passage on the left, the questions as you answered them on the
-    // right — with a note under each question you got wrong. Every note has to be filled in before you go on.
+    // right — with a note under each question you got wrong: pairs of its key words and the passage's words. Every
+    // note needs at least one pair before you go on.
     function noteUnits() {
       // a "Choose TWO" group gets one note for all its wrong answers
       const out = [];
@@ -192,9 +303,9 @@
       });
       return out;
     }
-    const filled = u => { const k = r.keywords[u.key] || {}; return !!(String(k.q || '').trim() && String(k.p || '').trim()); };
+    const filled = u => pairsOf(u.key).some(full);
     function noteHTML(u) {
-      const q = u.q, k = r.keywords[u.key] || {}, ch = App.choicesOf(q.group, q);
+      const q = u.q, ch = App.choicesOf(q.group, q);
       const label = v => { const o = ch.find(x => x.k === v); return o && o.t && o.t !== v && !/^(tfng|ynng)$/.test(q.group.type) ? v + ' — ' + o.t : v; };
       const given = u.ns.map(n => (a.results[n] || {}).given).filter(Boolean);
       const right = q.group.type === 'multi' ? App.answerText(q) : label((a.results[q.n] || {}).answer || String(q.answer).split('|')[0]);
@@ -203,8 +314,7 @@
         '<div class="kq-head"><b>Note · ' + who + '</b><span class="kq-tick" aria-hidden="true">✓</span>' +
         '<span class="kq-ans">' + (given.length ? 'You put <s>' + esc(given.map(label).join(', ')) + '</s>' : 'You left it empty') + ' · Correct: <b>' + esc(right) + '</b></span>' +
         (q.evidence ? '<button type="button" class="link small" data-peek="' + q.n + '">Show the sentence</button>' : '') + '</div>' +
-        '<div class="kq-fields"><label>Key words in the question<textarea rows="2" data-k="q" data-n="' + u.key + '" placeholder="e.g. businesses, employ">' + esc(k.q || '') + '</textarea></label>' +
-        '<label>Words in the passage<textarea rows="2" data-k="p" data-n="' + u.key + '" placeholder="e.g. companies, paying">' + esc(k.p || '') + '</textarea></label></div></div>';
+        pairsHTML(u.key) + keyHTML(u.ns) + '</div>';
     }
     function keywordScreen(body) {
       const units = noteUnits(), marks = {};
@@ -213,14 +323,14 @@
       const bar = left => '<span class="kwx-count" aria-live="polite">' + (units.length ? (left ? '<b>' + left + '</b> of ' + units.length + ' notes left' : 'All ' + units.length + ' notes done ✓') : 'No mistakes — nothing to note') + '</span>';
       body.innerHTML = '<div class="kwx" id="kwx">' +
         '<div class="kwx-bar"><p class="kwx-lead">' + (units.length
-          ? 'Under each question you got wrong, write its <b>key words</b> and the words in the passage that say the same thing.'
-          : 'You got every question right. Look over the passage and the questions, then go on.') + '</p>' +
-          '<div class="kwx-act">' + bar(units.filter(u => !filled(u)).length) + '<button class="btn ghost small" data-back>← Mistakes</button><button class="btn small" data-next>Next: synonym table →</button></div></div>' +
+          ? 'Under each question you got wrong, write its <b>key words</b> and, next to each, the words in the passage that mean the same (<b>its synonym</b>). Then check them with the answer key.'
+          : 'You got every question right. Look over the synonyms below the questions, then go on.') + '</p>' +
+          '<div class="kwx-act">' + bar(units.filter(u => !filled(u)).length) + '<button class="btn ghost small" data-back>← Mistakes</button><button class="btn small" data-next>Next: synonym quiz →</button></div></div>' +
         '<div class="tabs mobile-only" role="tablist"><button data-pane="passage">Passage</button><button class="on" data-pane="qs">Questions</button></div>' +
         '<div class="split" data-pane="qs"><article class="passage" id="kpass"><h2>' + esc(test.title) + '</h2>' + (test.subtitle ? '<p class="psub">' + esc(test.subtitle) + '</p>' : '') +
           (App.safeSrc(test.image) ? '<img class="gimg" src="' + esc(test.image) + '" alt="" loading="lazy">' : '') + App.renderPassage(test, marks) + '</article>' +
         '<aside class="questions" id="kqs">' + App.renderGroups(test, a.answers) +
-          '<div class="kwx-foot">' + bar(units.filter(u => !filled(u)).length) + '<button class="btn ghost" data-back>← Mistakes</button><button class="btn" data-next>Next: synonym table →</button></div></aside></div></div>';
+          '<div class="kwx-foot">' + bar(units.filter(u => !filled(u)).length) + '<button class="btn ghost" data-back>← Mistakes</button><button class="btn" data-next>Next: synonym quiz →</button></div></aside></div></div>';
       const frame = App.$('#kwx', body), pass = App.$('#kpass', body), qsEl = App.$('#kqs', body), split = App.$('.split', body);
       // your answers as you gave them, but they can't be changed here
       App.$$('input, select', qsEl).forEach(x => { x.disabled = true; });
@@ -248,9 +358,12 @@
         if (!list || !list.classList.contains('kq-notes')) { list = document.createElement('div'); list.className = 'kq-notes'; box.after(list); }
         list.appendChild(tpl.content);
       });
+      // below the questions: the key's pairs for the questions you got right
+      App.$('.kwx-foot', qsEl).insertAdjacentHTML('beforebegin', noKey() + othersHTML(new Set([].concat.apply([], units.map(u => u.ns)))));
       // your highlights from the test, in the passage and in the questions (click words to add more)
       App.hl.attach(pass, { units: '.phead, .ptext', get: c => c ? (a.hl = a.hl || {}) : a.hl, save: () => App.save(true) });
       App.hl.attach(qsEl, { units: '.instr, .qtext, .optlist, .layout', skip: 'sup, .tnote, select', get: c => c ? (a.hlq = a.hlq || {}) : a.hlq, save: () => App.save(true) });
+      App.uz.fill(qsEl);
       const showPane = p => {
         split.dataset.pane = p;
         App.$$('.tabs button', body).forEach(x => x.classList.toggle('on', x.dataset.pane === p));
@@ -261,12 +374,9 @@
         App.$$('.kwx-count', body).forEach(c => { c.outerHTML = bar(left); });
         return left;
       };
-      App.$$('textarea', qsEl).forEach(t => t.oninput = () => {
-        const n = t.dataset.n;
-        r.keywords[n] = Object.assign(r.keywords[n] || {}, { [t.dataset.k]: t.value });
-        App.save(true);
-        const u = units.find(x => String(x.key) === n), note = t.closest('.kq-note');
-        if (note.classList.contains('done') !== filled(u)) { note.classList.toggle('done', filled(u)); note.classList.remove('missing'); count(); }
+      wirePairs(qsEl, key => {
+        const u = units.find(x => String(x.key) === String(key)), note = u && App.$('.kq-note[data-unit="' + u.key + '"]', qsEl);
+        if (note && note.classList.contains('done') !== filled(u)) { note.classList.toggle('done', filled(u)); note.classList.remove('missing'); count(); }
       });
       App.$$('[data-peek]', qsEl).forEach(b => b.onclick = () => {
         const n = b.dataset.peek, on = !b.classList.contains('on');
@@ -281,76 +391,41 @@
         const todo = units.filter(u => !filled(u));
         if (todo.length) {
           const u = todo[0], note = App.$('.kq-note[data-unit="' + u.key + '"]', qsEl);
-          const t = App.$$('textarea', note).find(x => !x.value.trim());
-          App.toast('Fill in the note for ' + (u.ns.length > 1 ? 'questions ' + u.ns.join(' & ') : 'question ' + u.key) + ' first' + (todo.length > 1 ? ' (' + todo.length + ' left)' : ''));
+          const t = App.$$('input[data-side]', note).find(x => !x.value.trim());
+          App.toast('Write at least one pair for ' + (u.ns.length > 1 ? 'questions ' + u.ns.join(' & ') : 'question ' + u.key) + ' first' + (todo.length > 1 ? ' (' + todo.length + ' notes left)' : ''));
           showPane('qs');
           note.classList.add('missing');
           note.scrollIntoView({ behavior: 'smooth', block: 'center' });
           if (t) t.focus({ preventScroll: true });
           return;
         }
-        App.save();
-        go(2);
+        toQuiz();
       });
       // coming here from another step: bring the whole screen into view, as in the test
       if (entering) requestAnimationFrame(() => frame.scrollIntoView({ block: 'start' }));
     }
 
+    // Listening: a table — each question with your pairs and the answer key to check them
     function keywordTableL(body) {
       const rows = rowsForTable(), shown = new Set();
-      body.innerHTML = '<div class="narrowish"><p class="lead">For each question, write its <b>key words</b>, then find the words in the ' + (isL ? 'transcript' : 'passage') + ' that say the same thing in a different way. IELTS almost never repeats the question\'s words — spotting these paraphrases is the skill.</p>' +
-        '<div class="table-wrap"><table class="kw"><thead><tr><th>#</th><th>Question</th><th>Key words in the question</th><th>Words in the ' + (isL ? 'transcript' : 'passage') + '</th></tr></thead><tbody>' +
+      body.innerHTML = '<div class="narrowish"><p class="lead">For each question, write its <b>key words</b> and, next to each, the words in the transcript that say the same thing in a different way (<b>its synonym</b>). IELTS almost never repeats the question\'s words — spotting these paraphrases is the skill. Then check them with the answer key.</p>' + noKey() +
+        '<div class="table-wrap"><table class="kw kw-pairs"><thead><tr><th>#</th><th>Question</th><th>Key words ≈ the same meaning in the transcript</th></tr></thead><tbody>' +
         rows.map(q => {
-          const k = r.keywords[q.n] || {}, g = q.group, box = sharedBox(g) && !shown.has(g) ? groupRow(g) : '';
+          const g = q.group, box = sharedBox(g) && !shown.has(g) ? groupRow(g, 2) : '';
           shown.add(g);
-          return box + '<tr><td>' + q.n + '</td><td class="kw-q">' + esc(q.text) + askedWith(q) + (q.evidence ? '<button class="link small peek" data-n="' + q.n + '">peek at the sentence</button><div class="peeked" hidden>“' + esc(q.evidence) + '”</div>' : '') + '</td>' +
-          '<td data-label="Key words in the question"><textarea rows="2" data-k="q" data-n="' + q.n + '" placeholder="e.g. businesses, employ">' + esc(k.q || '') + '</textarea></td><td data-label="Words in the ' + (isL ? 'transcript' : 'passage') + '"><textarea rows="2" data-k="p" data-n="' + q.n + '" placeholder="e.g. companies, paying">' + esc(k.p || '') + '</textarea></td></tr>'; }).join('') +
-        '</tbody></table></div><div class="row between"><button class="btn ghost" id="back">← Mistakes</button><button class="btn" id="next">Next: synonym table →</button></div></div>';
-      App.$$('textarea', body).forEach(t => t.oninput = () => { const n = t.dataset.n; r.keywords[n] = Object.assign(r.keywords[n] || {}, { [t.dataset.k]: t.value }); App.save(true); });
+          return box + '<tr' + (wrongNs.includes(q.n) ? ' class="was-wrong"' : '') + '><td>' + q.n + '</td><td class="kw-q">' + esc(q.text) + askedWith(q) + (q.evidence ? '<button class="link small peek" data-n="' + q.n + '">peek at the sentence</button><div class="peeked" hidden>“' + esc(q.evidence) + '”</div>' : '') + '</td>' +
+            '<td data-label="Key words ≈ the same meaning in the transcript">' + pairsHTML(q.n) + keyHTML([q.n]) + '</td></tr>';
+        }).join('') +
+        '</tbody></table></div>' + othersHTML(new Set(rows.map(q => q.n))) +
+        '<div class="row between"><button class="btn ghost" id="back">← Mistakes</button><button class="btn" id="next">Next: synonym quiz →</button></div></div>';
+      wirePairs(body);
+      App.uz.fill(body);
       App.$$('.peek', body).forEach(b => b.onclick = () => { b.nextElementSibling.hidden = !b.nextElementSibling.hidden; });
       App.$('#back', body).onclick = () => go(0);
-      App.$('#next', body).onclick = () => { App.save(); go(2); };
+      App.$('#next', body).onclick = toQuiz;
     }
 
-    // ---------- 3. synonym table ----------
-    function myPairs() {
-      // your own pairs from the keyword table: "a, b" in the question column ↔ "c, d" in the passage column, matched in order
-      const out = [];
-      Object.keys(r.keywords).forEach(n => {
-        const k = r.keywords[n], qa = String(k.q || '').split(/[,;\n]/).map(x => x.trim()).filter(Boolean), pa = String(k.p || '').split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
-        qa.forEach((qw, i) => { if (pa[i]) out.push({ n: Number(n), q: qw, p: pa[i], mine: true }); });
-      });
-      return out;
-    }
-    function synonymTable(body) {
-      const pairs = (test.synonyms || []).filter(App.shortPair).sort((x, y) => x.n - y.n);
-      const mine = myPairs().filter(App.shortPair).filter(m => !pairs.some(p => App.norm(p.q) === App.norm(m.q) && App.norm(p.p) === App.norm(m.p)));
-      const missed = new Set(wrongNs);
-      const qOf = n => qs.find(q => q.n === n) || {};
-      body.innerHTML = '<div class="narrowish"><p class="lead">These are the paraphrases in this test. Read them slowly — they go into your word bank and come back in warm-ups after 1, 2, 4, 7, 15 and 30 days.</p>' +
-        (pairs.length ? '<div class="table-wrap"><table class="syn"><thead><tr><th>#</th><th>In the question</th><th></th><th>In the ' + (isL ? 'recording' : 'passage') + '</th></tr></thead><tbody>' +
-          pairs.map(p => '<tr class="' + (missed.has(p.n) ? 'was-wrong' : '') + '"><td>' + p.n + '</td><td>' + esc(p.q) + App.uz.line(p.q, p.uq, App.plainText(qOf(p.n).text || '')) + '</td><td class="eq">≈</td>' +
-            '<td><b>' + esc(p.p) + '</b>' + App.uz.line(p.p, p.up, qOf(p.n).evidence || '') + '</td></tr>').join('') + '</tbody></table></div>' +
-          (App.uz.linesOn() ? '<p class="small muted uz-legend">The grey lines are the Uzbek meanings. Select or double-tap any other word to translate it.</p><p class="small warnc uz-note" hidden></p>' : '')
-          : aiState === 'busy' ? '<p class="card loading"><span class="spinner"></span> The AI is making the synonym table for this test…</p>'
-          : '<p class="muted">This test has no prepared synonym table' + (aiState ? ' (' + esc(aiState.replace(/^error: /, '')) + ')' : App.ai.url() ? '' : ' — the AI checker in Settings can make one') + '. Your own pairs from the keyword table are below.</p>') +
-        (mine.length ? '<h3>Your own pairs from the keyword table</h3><ul class="mine">' + mine.map((m, i) => '<li><label><input type="checkbox" data-mine="' + i + '" checked> ' + esc(m.q) + ' ≈ <b>' + esc(m.p) + '</b></label></li>').join('') + '</ul>' : '') +
-        (missed.size ? '<p class="small muted">Rows in colour belong to questions you missed.</p>' : '') +
-        '<div class="row between"><button class="btn ghost" id="back">← Keyword table</button><button class="btn" id="next">' + (pairs.length || mine.length ? 'Learned them — take the quiz →' : 'Finish') + '</button></div></div>';
-      App.uz.fill(body);
-      App.$('#back', body).onclick = () => go(1);
-      App.$('#next', body).onclick = () => {
-        const chosen = mine.filter((m, i) => { const c = App.$('[data-mine="' + i + '"]', body); return c && c.checked; });
-        const uzOf = (t, known) => known || (App.uz.get(t) || {}).uz || '';
-        r.quizPairs = pairs.concat(chosen).map(p => ({ n: p.n, q: p.q, p: p.p, uq: uzOf(p.q, p.uq), up: uzOf(p.p, p.up) }));
-        App.words.add(r.quizPairs, test.id);
-        if (!r.quizPairs.length) { r.done = true; App.save(); App.go('#/today'); return; }
-        App.save();
-        go(3);
-      };
-    }
-
-    // ---------- 4. quiz ----------
+    // ---------- 3. quiz ----------
     function quiz(body) {
       const pairs = (r.quizPairs || test.synonyms || []).filter(App.shortPair).map(p => Object.assign({ id: App.words.idOf(p.q, p.p) }, p));
       if (!pairs.length) { body.innerHTML = '<p>No synonyms to practise.</p>'; return; }
