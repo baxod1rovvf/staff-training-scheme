@@ -140,7 +140,7 @@ h2 .sk svg { width: 17px; height: 17px; }
 .exam-bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 14px; padding: 10px 18px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .exam-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .exam-title b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.exam-title .eyebrow { margin: 0; }
+.exam-title .eyebrow { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .timer { font: 700 1.1rem var(--ui); font-variant-numeric: tabular-nums; padding: 4px 12px; border-radius: 999px; background: var(--bg); }
 .timer.low { background: var(--bad-soft); color: var(--bad); }
 .exam-foot { display: flex; justify-content: flex-end; align-items: center; gap: 14px; padding: 12px 18px 24px; }

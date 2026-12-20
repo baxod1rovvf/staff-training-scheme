@@ -284,9 +284,10 @@
     if (!plan.p1.length || !plan.card) { el.innerHTML = '<div class="page narrow"><h1>No speaking topics</h1><p class="muted">The speaking topic file did not load.</p><a class="btn" href="#/today">Back</a></div>'; return; }
     const a = App.openAttempt(test, { exam: true, plan, answers: [], notes: '' });
     const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
-    let stream = null, alive = true;
+    let stream = null, alive = true, started = false;
     App.focusMode();
-    App.guard('Leave the speaking test? This try will be lost.');
+    // before you press Start there is nothing to lose (and the page may be drawn again with your article's subject)
+    App.guard(() => started ? 'Leave the speaking test? This try will be lost.' : '');
     App.onLeave(() => { alive = false; if (stream) stream.getTracks().forEach(t => t.stop()); if (canSpeak) window.speechSynthesis.cancel(); });
 
     const frame = (part, inner) => {
@@ -295,30 +296,69 @@
     };
     const setTimer = (left, red) => { const t = App.$('#timer', el); if (t) { t.textContent = App.fmtTime(left); t.classList.toggle('low', !!red); } };
     // the words from your article (Parts 2 and 3 on its subject), ticked as you say them
-    const kit = plan.kit && App.topic ? App.topic.kit(plan.kit) : null;
+    let kit = plan.kit && App.topic ? App.topic.kit(plan.kit) : null, artsReady = false;
+    // the words may arrive after the test opened (they take about half a minute after "I've read it", or the article was
+    // read in another window): Parts 2 and 3 switch to the article's subject as long as Part 2 hasn't started
+    const takeKit = () => {
+      if (kit || !App.topic) return false;
+      const c = App.topic.speakingCard();
+      if (!c) return false;
+      plan.card = c; plan.p3 = c.part3.slice(0, 5); plan.kit = c.kit;
+      a.plan = plan; kit = App.topic.kit(c.kit);
+      App.save(true);
+      return true;
+    };
+    const st = () => App.topic ? App.topic.state() : { s: 'off' };
+    const kitNote = () => {
+      if (kit) return '<p class="kit-note">Parts 2 and 3 are on the subject of the article you read: <b>' + esc(kit.topic || '') + '</b>. Its words will be on the screen — try to use them.</p>';
+      const s = st(), title = s.l ? '“' + esc(s.l.title || 'your article') + '”' : '';
+      if (s.s === 'none') {
+        const id = App.articles && App.articles.list().length ? App.articles.todayId() : null;
+        return '<p class="kit-note muted">Parts 2 and 3 are on a general subject: no article was marked as read today or yesterday. ' +
+          (id ? '<a href="#/articles/' + esc(id) + '">Read today\'s article</a>' : 'Read an article') + ' and press <b>I\'ve read it</b> at the end — then they are on its subject, with its words on the screen.</p>';
+      }
+      if (s.s === 'missing' && artsReady && !App.articles.byId(s.l.id)) return '<p class="kit-note muted">The words from ' + title + ' have not been made yet, and the article is not on this device. Open it on the device that has your article pack (or add the pack in Settings).</p>';
+      if (s.s === 'busy' || s.s === 'missing') return '<p class="kit-note"><span class="spinner"></span> Getting the words from ' + title + '… Parts 2 and 3 will be on its subject as soon as they are ready (about half a minute).</p>';
+      if (s.s === 'error') return '<p class="kit-note warnc">Could not get the words from ' + title + ': ' + esc(s.error) + ' <button class="link small" id="kitRetry">Try again</button></p>';
+      if (s.s === 'noai') return '<p class="kit-note muted">Set up the AI checker in Settings to get Parts 2 and 3 on the subject of ' + title + '.</p>';
+      if (s.s === 'used') return '<p class="kit-note muted">You already did a speaking test on ' + title + ' on an earlier day, so today\'s Parts 2 and 3 are on a new subject. Read a new article to practise its words.</p>';
+      return '';
+    };
     const chips = () => kit ? App.topic.chips(kit, a.answers.filter(x => x.part > 1).map(x => x.transcript).join(' ')) : '';
     const cue = (notes) => '<div class="cuecard"><p class="cue-topic">' + esc(plan.card.cue) + '</p><p>You should say:</p><ul>' + plan.card.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' +
       (notes != null ? '<div class="notes-mini">' + (notes ? esc(notes) : '<i class="muted">no notes</i>') + '</div>' : '') + '</div>';
 
     // ---- intro ----
-    frame(0, '<h1>Full speaking test</h1><p class="lead">About 14 minutes, like the exam:</p><ol class="steps-list">' +
-      '<li><b>Part 1</b> — ' + plan.p1.length + ' short questions about ' + Array.from(new Set(plan.p1.map(x => x.topic))).map(esc).join(', ') + '. Answer each in 2–4 sentences.</li>' +
-      '<li><b>Part 2</b> — a topic card. Press <b>Prep</b>: you get a notepad and <b>1 minute</b>. Then you have <b>10 seconds</b> to start, or the recording starts by itself. Talk for up to <b>2 minutes</b>.</li>' +
-      '<li><b>Part 3</b> — ' + plan.p3.length + ' discussion questions on the same subject. Give longer answers with reasons and examples.</li></ol>' +
-      (kit ? '<p class="kit-note">Parts 2 and 3 are on the subject of the article you read: <b>' + esc(kit.topic || '') + '</b>. Its words will be on the screen — try to use them.</p>' : '') +
-      '<p class="muted small">After every answer the AI examiner gives you feedback (it reads what the browser wrote down, so it marks fluency, vocabulary and grammar — not pronunciation). Your voice is recorded so you can listen back; it stays on this device.' +
-      (SR ? '' : ' <b>This browser can\'t write down speech</b> — use Chrome, or type a rough transcript after each answer.') + '</p>' +
-      (canSpeak ? '<label class="check"><input type="checkbox" id="voice"' + (App.state.settings.examinerVoice === false ? '' : ' checked') + '> The examiner reads each question aloud</label>' : '') +
-      '<button class="btn big" id="go">' + (canRecord ? 'Allow the microphone and start' : 'Start') + '</button>');
-    const vb = App.$('#voice', el);
-    if (vb) vb.onchange = () => { App.state.settings.examinerVoice = vb.checked; App.save(true); };
-    App.$('#go', el).onclick = async () => {
-      if (canRecord) {
-        try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-        catch (e) { App.toast('The microphone was blocked — allow it in the browser and try again'); return; }
-      }
-      part1(0);
+    const intro = () => {
+      frame(0, '<h1>Full speaking test</h1><p class="lead">About 14 minutes, like the exam:</p><ol class="steps-list">' +
+        '<li><b>Part 1</b> — ' + plan.p1.length + ' short questions about ' + Array.from(new Set(plan.p1.map(x => x.topic))).map(esc).join(', ') + '. Answer each in 2–4 sentences.</li>' +
+        '<li><b>Part 2</b> — a topic card. Press <b>Prep</b>: you get a notepad and <b>1 minute</b>. Then you have <b>10 seconds</b> to start, or the recording starts by itself. Talk for up to <b>2 minutes</b>.</li>' +
+        '<li><b>Part 3</b> — ' + plan.p3.length + ' discussion questions on the same subject. Give longer answers with reasons and examples.</li></ol>' +
+        '<div id="kitNote" aria-live="polite">' + kitNote() + '</div>' +
+        '<p class="muted small">After every answer the AI examiner gives you feedback (it reads what the browser wrote down, so it marks fluency, vocabulary and grammar — not pronunciation). Your voice is recorded so you can listen back; it stays on this device.' +
+        (SR ? '' : ' <b>This browser can\'t write down speech</b> — use Chrome, or type a rough transcript after each answer.') + '</p>' +
+        (canSpeak ? '<label class="check"><input type="checkbox" id="voice"' + (App.state.settings.examinerVoice === false ? '' : ' checked') + '> The examiner reads each question aloud</label>' : '') +
+        '<button class="btn big" id="go">' + (canRecord ? 'Allow the microphone and start' : 'Start') + '</button>');
+      const vb = App.$('#voice', el), rt = App.$('#kitRetry', el);
+      if (vb) vb.onchange = () => { App.state.settings.examinerVoice = vb.checked; App.save(true); };
+      if (rt) rt.onclick = () => App.topic.make(st().l.id);
+      App.$('#go', el).onclick = async () => {
+        if (canRecord) {
+          try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+          catch (e) { App.toast('The microphone was blocked — allow it in the browser and try again'); return; }
+        }
+        started = true;
+        part1(0);
+      };
     };
+    intro();
+    // while you are on this screen: follow the words being made (and start making them if nobody has yet)
+    const onIntro = () => alive && !started && App.$('#kitNote', el);
+    if (App.topic) {
+      App.onLeave(App.topic.onChange(() => { if (onIntro()) { takeKit(); intro(); } }));
+      const s = st();
+      if (s.s === 'missing' && App.articles) App.articles.ready().then(() => { artsReady = true; if (onIntro()) { App.topic.ensure(s.l.id); intro(); } });
+    }
 
     // ---- one question (Parts 1 and 3) ----
     function question(part, i, list, label, next) {
@@ -391,6 +431,7 @@
 
     // ---- Part 2 ----
     function part2() {
+      takeKit();      // the article's words came while you were doing Part 1
       frame(2, '<p class="eyebrow">Part 2 · the long turn</p><h1>Now I\'m going to give you a topic</h1><p class="lead">You\'ll have <b>one minute</b> to think about what to say, and you can make notes. Then talk for <b>one to two minutes</b>. I\'ll tell you when the time is up.</p>' +
         '<button class="btn big" id="prep">Prep</button>');
       say('Now I\'m going to give you a topic, and I\'d like you to talk about it for one to two minutes. You have one minute to think about what you are going to say. You can make some notes if you wish.');

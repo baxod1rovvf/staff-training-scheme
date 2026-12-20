@@ -23,6 +23,26 @@
       '<aside class="questions editor"><textarea id="essay" spellcheck="false" autocapitalize="sentences" placeholder="Start writing here…">' + esc(a.text) + '</textarea>' +
       '<div class="row between small"><span id="wc"></span><span class="muted">Spell-check is off, like in the exam.</span></div></aside></div></div>';
     App.$$('.tabs button', el).forEach(b => b.onclick = () => { App.$$('.tabs button', el).forEach(x => x.classList.toggle('on', x === b)); el.querySelector('.split').dataset.pane = b.dataset.pane; });
+    // today's planned writing opened before your article's task was ready: say why, and where it is once it's ready
+    const day = App.plan.today(), planned = !test.kit && App.topic && !day.rest && !day.done.writing && day.tasks.some(t => t.skill === 'writing' && t.testId === test.id);
+    if (planned) {
+      const note = document.createElement('div');
+      note.id = 'kitNote'; note.setAttribute('aria-live', 'polite');
+      App.$('.task-prompt', el).prepend(note);
+      const draw = () => {
+        const s = App.topic.state(), title = s.l ? '“' + esc(s.l.title || 'your article') + '”' : '', kt = App.topic.writingTest(test.task);
+        note.innerHTML = kt ? '<p class="kit-note">Today\'s writing is on the subject of ' + title + ' now. <a href="#/test/' + esc(kt.id) + '">Open it →</a></p>'
+          : s.s === 'busy' || (s.s === 'missing' && !(ready && !App.articles.byId(s.l.id))) ? '<p class="kit-note"><span class="spinner"></span> Making today\'s writing task from ' + title + '… (about half a minute)</p>'
+          : s.s === 'error' ? '<p class="kit-note warnc">Could not make a writing task from ' + title + ': ' + esc(s.error) + ' <button class="link small" id="kitRetry">Try again</button></p>'
+          : s.s === 'none' ? '<p class="kit-note muted small">Read today\'s article and press <b>I\'ve read it</b> — then today\'s writing is on its subject.</p>' : '';
+        const rt = App.$('#kitRetry', note);
+        if (rt) rt.onclick = () => App.topic.make(s.l.id);
+      };
+      let ready = false;
+      draw();
+      App.onLeave(App.topic.onChange(() => { if (document.body.contains(note)) draw(); }));
+      if (App.articles) App.articles.ready().then(() => { ready = true; const s = App.topic.state(); if (s.s === 'missing') App.topic.ensure(s.l.id); if (document.body.contains(note)) draw(); });
+    }
     const ta = App.$('#essay', el), wc = App.$('#wc', el);
     const count = () => { const n = App.wordCount(ta.value); wc.innerHTML = '<b>' + n + '</b> words' + (n < min ? ' · ' + (min - n) + ' to go' : ' ✓'); wc.classList.toggle('good', n >= min); return n; };
     count();

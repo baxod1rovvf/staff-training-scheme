@@ -42,35 +42,56 @@
       clearTimeout(timer);
       timer = setTimeout(() => App.sync.push().catch(() => {}), 3000);
     },
+    // Saves this device's copy. If the other device saved since this one last synced (syncBase), its new things are
+    // taken in first — so a device that was left open on an old copy never wipes out what the other one did.
     async push() {
       if (!App.sync.on() || busy) return;
       busy = true;
       try {
-        const s = App.state;
-        await App.ai.call({ job: 'save', code: s.settings.syncCode, updatedAt: s.updatedAt, data: JSON.stringify(s) }, 30);
-        s.settings.lastSync = Date.now();
+        const code = App.state.settings.syncCode;
+        const r = await App.ai.call({ job: 'load', code }, 30);
+        if (r.data && r.updatedAt > (App.state.settings.syncBase || 0)) take(r, true);
+        const at = Math.max(Date.now(), (r.updatedAt || 0) + 1);
+        App.state.updatedAt = at;
+        await App.ai.call({ job: 'save', code, updatedAt: at, data: JSON.stringify(App.state) }, 30);
+        Object.assign(App.state.settings, { lastSync: Date.now(), syncBase: at });
         App.save(true);
         App.sync.error = '';
       } catch (e) { App.sync.error = e.message; throw e; }
       finally { busy = false; }
     },
-    // Takes the saved copy when it is newer than this device's. → true when something changed
+    // Takes the saved copy when the other device saved since this one last synced: as it is when this device has
+    // nothing new, merged with this device's copy when both have. force = take it as it is. → true when something changed
     async pull(force) {
       if (!App.sync.on()) return false;
       try {
         const r = await App.ai.call({ job: 'load', code: App.state.settings.syncCode }, 30);
         App.sync.error = '';
-        if (r.data && (force || r.updatedAt > (App.state.updatedAt || 0))) {
-          const theirs = JSON.parse(r.data), mine = App.state.settings;
-          theirs.settings = Object.assign({}, theirs.settings, { aiUrl: mine.aiUrl, syncCode: mine.syncCode, lastSync: Date.now() });
-          App.replaceState(theirs);
+        const base = App.state.settings.syncBase || 0, mineNew = (App.state.updatedAt || 0) > base;
+        if (r.data && (force || r.updatedAt > base)) {
+          take(r, !force && mineNew);
+          if (!force && mineNew) App.sync.schedule();
           return true;
         }
-        if (!r.data || r.updatedAt < (App.state.updatedAt || 0)) App.sync.schedule();
+        if (!r.data || mineNew) App.sync.schedule();
         return false;
       } catch (e) { App.sync.error = e.message; throw e; }
     }
   };
+  // the synced copy r → this device (merged with this device's copy, or as it is); this device keeps its AI address,
+  // its sync code and any test it has not finished yet
+  function take(r, merge) {
+    const theirs = JSON.parse(r.data), mine = App.state, keep = { aiUrl: mine.settings.aiUrl, syncCode: mine.settings.syncCode, lastSync: Date.now(), syncBase: r.updatedAt };
+    let next;
+    if (merge) next = App.mergeStates(mine, theirs);
+    else {
+      next = theirs;
+      next.attempts = next.attempts || {};
+      Object.values(mine.attempts || {}).forEach(a => { if (!a.finishedAt && !next.attempts[a.id]) next.attempts[a.id] = a; });
+    }
+    next.settings = Object.assign({}, merge ? mine.settings : theirs.settings, keep);
+    App.replaceState(next);
+  }
   // coming back to the tab or window, and every 2 minutes while it is open: fetch what the other device saved
   let lastPull = 0;
   const pullNow = () => {

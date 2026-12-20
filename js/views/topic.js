@@ -38,12 +38,22 @@
       const art = App.articles && App.articles.byId(id);
       return { id, kit, title: (kit && kit.title) || (art && art.title) || '' };
     },
-    // today's Part 2 card from the article, unless you have already done a speaking test with it
+    // where the linked article's words stand: ready, being made, failed, not made yet, no AI, or no article read
+    state() {
+      const l = App.topic.linked();
+      if (!l) return { s: 'none' };
+      if (l.kit) return { s: App.topic.speakingCard() ? 'ready' : 'used', l };
+      if (busy[l.id]) return { s: 'busy', l };
+      if (errors[l.id]) return { s: 'error', l, error: errors[l.id] };
+      return { s: App.ai.url() ? 'missing' : 'noai', l };
+    },
+    // today's Part 2 card from the article, unless you did a speaking test with it on an earlier day
+    // (a second test the same day keeps it)
     speakingCard() {
       const l = App.topic.linked();
       if (!l || !l.kit || !l.kit.card) return null;
-      const id = 'kit-' + l.id;
-      if (finished(a => a.exam && a.plan && a.plan.card && a.plan.card.id === id)) return null;
+      const id = 'kit-' + l.id, today = App.today();
+      if (finished(a => a.exam && a.plan && a.plan.card && a.plan.card.id === id && App.dateKey(new Date(a.finishedAt)) !== today)) return null;
       return Object.assign({ id, kit: l.id }, l.kit.card, { part3: (l.kit.card.part3 || []).slice() });
     },
     // today's writing task from the article (Task 1 or 2), unless you have already written it

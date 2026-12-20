@@ -276,7 +276,7 @@
         '<div class="mag-wrap"><div class="mag">' + data.pages.map((pg, i) => '<figure class="apage" data-i="' + i + '" style="aspect-ratio:' + pg.w + '/' + pg.h + '"><img alt="Page ' + (i + 1) + '" data-page="' + (i + 1) + '"><div class="tl"></div></figure>').join('') + '</div></div>' +
         '<article class="easy" hidden><img class="easy-cover" alt="" data-page="1"><h1>' + esc(a.title) + '</h1>' + paragraphs(data) + '</article>' +
         '<section class="card reader-end"><h2>Words you looked up</h2><div id="looked"></div>' +
-        '<div class="row wrap">' + (r.read[id] ? '<p class="done-line">✓ You read this on ' + esc(App.niceDate(new Date(r.read[id]).toISOString().slice(0, 10), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="unread">Mark as not read</button>'
+        '<div class="row wrap">' + (r.read[id] ? '<p class="done-line">✓ You read this on ' + esc(App.niceDate(App.dateKey(new Date(r.read[id])), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="unread">Mark as not read</button>'
           : '<button class="btn" id="readDone">I\'ve read it ✓</button>') + '<a class="btn ghost" href="#/today">Back to Today</a></div></section>' +
         (r.read[id] && App.topic ? App.topic.readerHTML(id) : '') + '</div>';
       const mag = App.$('.mag', el), easy = App.$('.easy', el), wrap = App.$('.mag-wrap', el);

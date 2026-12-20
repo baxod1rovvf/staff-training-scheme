@@ -224,6 +224,42 @@
   };
   App.replaceState = s => { App.adoptState(s); seen = JSON.stringify(App.state); localStorage.setItem(KEY, seen); };
 
+  // Two copies of your progress that BOTH changed since the devices last synced → one copy with everything from both:
+  // every test, day, word, phrase, article read and its words. (A thing removed on one device while the other changed
+  // can come back — better than losing work.) Settings are this device's.
+  const both = (a, b, pick) => { const out = Object.assign({}, b, a); Object.keys(a).forEach(k => { if (k in b) out[k] = pick(a[k], b[k]); }); return out; };
+  const tried = x => (x.finishedAt ? 100 : 0) + (x.review ? (x.review.done ? 10 : 0) + (x.review.maxStep || 0) : 0) + (x.ai ? 5 : 0) +
+    (Array.isArray(x.answers) ? x.answers.filter(y => y && y.fb).length : 0);
+  App.mergeStates = (mine, theirs) => {
+    mine = normal(JSON.parse(JSON.stringify(mine))); theirs = normal(JSON.parse(JSON.stringify(theirs)));
+    const out = Object.assign({}, theirs, mine);
+    out.attempts = both(mine.attempts, theirs.attempts, (a, b) => tried(b) > tried(a) ? b : a);
+    out.days = both(mine.days, theirs.days, (a, b) => Object.assign({}, a, { done: Object.assign({}, b.done, a.done), finishedAt: a.finishedAt || b.finishedAt }));
+    out.words = both(mine.words, theirs.words, (a, b) => (b.seen || 0) > (a.seen || 0) ? b : a);
+    out.analysis = both(mine.analysis, theirs.analysis, (a, b) => (b.at || 0) > (a.at || 0) ? b : a);
+    out.customTests = both(mine.customTests, theirs.customTests, a => a);
+    out.drafts = both(mine.drafts, theirs.drafts, a => a);
+    const have = new Set(mine.phrases.map(p => App.norm(p.text)));
+    out.phrases = mine.phrases.concat(theirs.phrases.filter(p => !have.has(App.norm(p.text))));
+    if (mine.reading || theirs.reading) {
+      const ra = mine.reading || {}, rb = theirs.reading || {};
+      out.reading = Object.assign({}, rb, ra, {
+        read: both(ra.read || {}, rb.read || {}, Math.max),
+        // the newer word list for an article, keeping the sentences you checked on either device
+        kits: both(ra.kits || {}, rb.kits || {}, (x, y) => {
+          const k = (y.at || 0) > (x.at || 0) ? y : x, o = k === x ? y : x;
+          return Object.assign({}, k, { words: (k.words || []).map(w => w.mine ? w : Object.assign({}, w, { mine: ((o.words || []).find(v => v.w === w.w) || {}).mine || null })) });
+        }),
+        days: Object.assign({}, rb.days, ra.days),
+        podcasts: Object.assign({}, rb.podcasts, ra.podcasts),
+        words: both(ra.words || {}, rb.words || {}, (x, y) => { const s = new Set(x.map(w => App.norm(w.text))); return x.concat(y.filter(w => !s.has(App.norm(w.text)))); })
+      });
+    }
+    out.settings = mine.settings;
+    out.updatedAt = Math.max(mine.updatedAt || 0, theirs.updatedAt || 0);
+    return out;
+  };
+
   // Two windows of the site at once (the installed app and a browser tab) each hold a copy of your progress. When the
   // other one saves, this one takes its copy at once, so it never shows an old day (yesterday's article on today's
   // writing) or writes its old copy over the new one. The page is drawn again when you come back to this window.

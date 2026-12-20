@@ -73,8 +73,11 @@ Settings → *Articles*, once on each device. It is kept in the browser's storag
 `topic` job and keeps the answer in your progress (`reading.kits`, synced): the topic, 10 words (`w`, `pos`, `uz`, `def`,
 `ex`; your own sentence and the AI's verdict are added as `mine`), a Part 2 cue card with 5 Part 3 questions, a Task 1
 chart and a Task 2 question. Speaking and writing use the article you read **last, today or yesterday**: Today's speaking
-card becomes its Part 2 card (once — after that the topic bank again), and the writing task becomes `#/test/kit-<article>-w1`
-or `-w2`. Read nothing for two days and the plan goes back to the usual banks. The word cards are at
+card becomes its Part 2 card (every try that day; on a later day the topic bank again), and the writing task becomes
+`#/test/kit-<article>-w1` or `-w2`. Read nothing for two days and the plan goes back to the usual banks. The speaking
+test's first screen and today's writing task say which it is: on the article's subject, words still being made (a
+spinner — the test takes them as soon as they come, even after you've started, until Part 2), could not be made (with
+*Try again*), or a general subject because no article was marked read. The word cards are at
 `#/articles/<id>/words`; each sentence is checked by the `usage` job. The sound uses the browser's own voice.
 
 ## Tests
@@ -111,5 +114,8 @@ Speaking: `part`, `questions` (Part 2: `cueCard: { topic, points }`), `sample`, 
 | `worker/ielts-ai.js` | the Cloudflare Worker |
 
 Progress is saved in the browser (localStorage; voice recordings in IndexedDB). With sync on, everything except the
-recordings is also kept under your private sync code in the worker's KV storage. Two windows open at once (the installed
+recordings is also kept under your private sync code in the worker's KV storage. When both devices changed something
+since they last met, the two copies are merged (tests, days, words, articles read and their word cards from both), so a
+device that was offline for a while never wipes what the other did; *Download from cloud* in Settings still takes the
+cloud copy as it is. Two windows open at once (the installed
 app and a browser tab) stay in step: when one saves, the other takes the new copy and redraws when you come back to it.
