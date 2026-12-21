@@ -237,7 +237,7 @@ input.gap { display: inline-block; width: 150px; min-height: 34px; padding: 4px 
 table { width: 100%; border-collapse: collapse; font-size: .92rem; }
 th { text-align: left; font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line-2); }
 td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-/* reading keywords: the test screen again (passage | questions as you answered them), a note under each wrong question */
+/* keywords & synonyms: the test screen again (passage or transcript | questions as you answered them), a note under each wrong question */
 .kwx { display: flex; flex-direction: column; height: calc(100vh - 82px); min-height: 520px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; scroll-margin-top: 70px; }
 .kwx-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; padding: 10px 18px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .kwx-lead { flex: 1; min-width: 260px; margin: 0; font-size: .92rem; }
@@ -271,6 +271,7 @@ td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: to
 .kq-ans s { color: var(--bad); }
 .kq-ans b { color: var(--good); }
 .kq-head .link { margin-left: auto; }
+.kq-head .link + .link { margin-left: 0; }
 /* keywords & synonyms: pairs of a question word ≈ the passage's word, and the answer key to check them */
 .kp { margin-top: 8px; font-family: var(--ui); }
 .kp-cols, .kp-row { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 28px; gap: 6px; align-items: center; }
@@ -289,8 +290,6 @@ details.kp-key summary { cursor: pointer; color: var(--accent); font-weight: 600
 .kp-right { margin: 22px 0 10px; font-family: var(--ui); }
 .kp-right h3 { margin: 0 0 8px; font-size: 1rem; }
 .kp-nokey { margin: 14px 0; }
-table.kw-pairs td:last-child { min-width: 300px; }
-table.kw tr.was-wrong td:first-child { color: var(--bad); }
 @media (max-width: 860px) {
   .kwx { height: auto; min-height: 0; overflow: visible; border-radius: var(--r-sm); scroll-margin-top: 0; }
   .kwx-bar { padding: 10px 12px; }
@@ -301,41 +300,11 @@ table.kw tr.was-wrong td:first-child { color: var(--bad); }
   .kwx .split > .passage { border-right: 0; }
   .kwx .split[data-pane="qs"] > .passage, .kwx .split:not([data-pane="qs"]) > .questions { display: none; }
   .kwx .tabs.mobile-only { top: 0; }
+  .kwx .player { scroll-margin-top: 64px; }   /* clear of the sticky Transcript | Questions tabs */
   .kq-head .link { margin-left: 0; }
 }
-table.kw td textarea { min-height: 56px; font-size: .9rem; }
-table.kw td:first-child { font-weight: 800; width: 34px; }
-.kw-q { min-width: 200px; max-width: 320px; }
-.kw-opts { list-style: none; margin: 8px 0 4px; padding: 0; font-size: .88rem; }
-.kw-opts li { display: flex; gap: 8px; padding: 2px 0; }
-.kw-opts li b { flex: none; min-width: 1.1em; color: var(--muted); }
-.kw-opts li.right { color: var(--good); font-weight: 600; }
-.kw-opts li.right b { color: var(--good); }
-.kw-opts li.picked span { text-decoration: line-through; color: var(--bad); }
-.kw-opts li.picked small { text-decoration: none; display: inline-block; }
-.kw-opts.box { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 2px 18px; margin-bottom: 0; }
-.kw-box { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
-.kw-box p { margin: 0 0 4px; }
-tr.kw-group td { border-bottom: 0; padding-top: 14px; }
-.kw-ans { margin: 6px 0 2px; color: var(--muted); }
-.kw-ans b { color: var(--ink); }
-/* on a phone each row is stacked: the question with its choices, then the two boxes, full width */
-@media (max-width: 760px) {
-  table.kw, table.kw tbody, table.kw tr, table.kw td { display: block; }
-  table.kw thead { display: none; }
-  table.kw tr { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  table.kw td { border: 0; padding: 3px 0; grid-column: 2; }
-  table.kw td:first-child { grid-column: 1; grid-row: 1 / span 3; width: auto; padding-top: 1px; }
-  table.kw td[data-label]::before { content: attr(data-label); display: block; margin: 6px 0 4px; font-size: .72rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-  table.kw tr.kw-group { display: block; border-bottom: 0; padding-bottom: 0; }
-  table.kw tr.kw-group td:first-child { display: none; }
-  .kw-q { min-width: 0; max-width: none; }
-  table.kw-pairs td:last-child { min-width: 0; }
-}
-.peeked { margin-top: 6px; padding: 8px 10px; background: var(--mark); border-radius: 6px; font: 400 .9rem/1.5 var(--serif); }
 table.syn { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 table.syn .eq { color: var(--muted); width: 24px; text-align: center; }
-table.syn tr.was-wrong td { background: var(--bad-soft); }
 table.syn.edit input { min-height: 34px; padding: 5px 8px; }
 table.syn.edit input.tiny { width: 56px; }
 ul.mine { list-style: none; padding: 0; }
@@ -480,6 +449,9 @@ blockquote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--warm
 #toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none; background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 999px; font-weight: 600; font-size: .9rem; z-index: 50; transition: opacity .2s, transform .2s var(--ease); max-width: calc(100% - 32px); text-align: center; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 @media (max-width: 760px) { #toast { bottom: 88px; } }
+/* "IELTS Daily has been updated" — under the top bar on a computer, at the top on a phone (its menu is at the bottom) */
+.update-bar { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); z-index: 45; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; width: max-content; max-width: calc(100% - 24px); padding: 10px 16px; background: var(--surface); border: 1px solid var(--line-2); border-left: 4px solid var(--accent); border-radius: var(--r-sm); box-shadow: 0 8px 24px rgba(29, 27, 24, .14); font-family: var(--ui); font-size: .92rem; }
+@media (max-width: 760px) { .update-bar { top: calc(10px + env(safe-area-inset-top)); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -586,6 +558,13 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .uz.wait::before { content: '…'; letter-spacing: .1em; }
 .uz.none { display: none; }
 .uz-legend { margin-top: 8px; }
+/* the word warm-up: the article's sentence under the question, the word with its meaning after the answer */
+.quiz-ctx { display: block; margin-top: 14px; font: 400 1.05rem/1.65 var(--serif); color: var(--ink); }
+.quiz-ctx .gap { display: inline-block; min-width: 4.5em; border-bottom: 2px solid var(--accent); color: transparent; }
+.ex-word { display: inline-flex; flex-direction: column; gap: 3px; vertical-align: top; }
+.ex-word .ex-en { font-size: .88rem; }
+.ex-word .ex-ctx { margin-top: 4px; font: italic 400 .92rem/1.5 var(--serif); color: var(--muted); }
+.ex-word .ex-ctx b { color: var(--ink); font-style: normal; }
 .ex-pair { display: inline-flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; vertical-align: top; }
 .ex-pair > span { display: inline-flex; flex-direction: column; }
 .phrases .uz { font-size: .78em; }

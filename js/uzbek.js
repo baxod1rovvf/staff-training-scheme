@@ -1,5 +1,5 @@
 // Uzbek translations of English words, everywhere on the site:
-// - a small Uzbek line under each word of the synonym table, the word bank and the quiz answers;
+// - a small Uzbek line under each word of the synonym tables and the quiz answers;
 // - select (or double-tap) any word or short phrase on any page to see it in Uzbek, with a short English meaning.
 // Translations come from the AI checker (the worker's "translate" job) and are kept on this device, so a word is
 // looked up only once.
@@ -224,7 +224,7 @@
   // ---------- the Settings card ----------
   App.uz.html = () => '<section class="card"><h2>Uzbek translations</h2>' +
     '<label class="check"><input type="checkbox" id="uzTap"' + (App.uz.tapOn() ? ' checked' : '') + '> Select or double-tap any English word to see it in Uzbek</label>' +
-    '<label class="check"><input type="checkbox" id="uzLines"' + (App.uz.linesOn() ? ' checked' : '') + '> Show Uzbek under the synonyms, in the word bank and in quiz answers</label>' +
+    '<label class="check"><input type="checkbox" id="uzLines"' + (App.uz.linesOn() ? ' checked' : '') + '> Show Uzbek under the synonyms and in the quizzes</label>' +
     '<p class="small muted">Translations come from your AI checker and are kept on this device (' + App.uz.count() + ' saved). ' +
     (App.uz.count() ? '<button class="link small" id="uzClear">Forget them</button>' : '') + '</p></section>';
   App.uz.wire = el => {

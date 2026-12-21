@@ -30,8 +30,10 @@
 
   // ---------- your words from each article: reading.mine[articleId][word] = { w, uz, pos, en, ctx, at, gone } ----------
   // (a removed word stays as { gone: true } with the time, so a copy from your other device can't bring it back)
+  // The daily word warm-up keeps its review on the word too — box, due, seen, right — so it syncs with it (newer `at` wins).
   const store = () => { const r = App.state.reading || (App.state.reading = {}); return r.mine || (r.mine = {}); };
   const keyOf = t => App.norm(t).slice(0, 80);
+  const REVIEW = ['box', 'due', 'seen', 'right'];
   // a word taken from a heading in capitals or from the start of a sentence is kept in small letters ("BENEFITS",
   // "Getting" → "benefits", "getting"); a name stays as it is when the translation says so ("proper noun")
   const tidy = (t, v) => {
@@ -52,6 +54,8 @@
       const m = store()[id] || (store()[id] = {}), now = Date.now(), old = m[k];
       m[k] = { w: tidy(text, v || old), uz: (v && v.uz) || (old && old.uz) || '', pos: (v && v.pos) || (old && old.pos) || '', en: (v && v.en) || (old && old.en) || '',
         ctx: String(ctx || (old && old.ctx) || '').slice(0, 300), added: old && !old.gone ? old.added || old.at : now, at: now, mine: old && !old.gone ? old.mine || null : null };
+      // a word you add again keeps its place in the warm-up
+      if (old && !old.gone) REVIEW.forEach(f => { if (old[f] != null) m[k][f] = old[f]; });
       App.save();
       return m[k];
     },
@@ -60,6 +64,32 @@
       if (!m || !m[k]) return;
       m[k] = { w: m[k].w, gone: true, at: Date.now() };
       App.save();
+    },
+    // ---- the word warm-up: a new word comes the day after you add it, then after 1, 2, 4, 7, 15 and 30 days ----
+    // every word once (one you took from two articles is one word): { key, id, w, uz, pos, en, ctx, box, due, … }
+    review() {
+      const by = {};
+      Object.keys(store()).forEach(id => Object.keys(store()[id] || {}).forEach(k => {
+        const x = store()[id][k];
+        if (!x || !x.w || x.gone) return;
+        const have = by[k], first = App.addDays(App.dateKey(new Date(x.added || x.at || Date.now())), 1);
+        const it = Object.assign({ key: k, id }, x, { box: x.box || 0, due: x.due || first });
+        if (have) ['uz', 'pos', 'en', 'ctx'].forEach(f => { if (!it[f] && have[f]) it[f] = have[f]; else if (!have[f] && it[f]) have[f] = it[f]; });
+        if (!have || (x.at || 0) > (have.at || 0)) by[k] = it;
+      }));
+      return Object.values(by);
+    },
+    due() { const t = App.today(); return App.myWords.review().filter(x => x.due <= t).sort((a, b) => a.due.localeCompare(b.due) || (a.added || 0) - (b.added || 0)); },
+    mark(key, right) {
+      const gaps = App.REVIEW_GAPS, now = Date.now();
+      Object.values(store()).forEach(m => {
+        const x = m && m[key];
+        if (!x || !x.w || x.gone) return;
+        x.seen = (x.seen || 0) + 1;
+        if (right) { x.right = (x.right || 0) + 1; x.box = Math.min(gaps.length - 1, (x.box || 0) + 1); x.due = App.addDays(App.today(), gaps[x.box]); }
+        else { x.box = 0; x.due = App.addDays(App.today(), gaps[0]); }
+        x.at = now;
+      });
     },
     // every article you took words from, newest first: [{ id, title, words }]
     all() {

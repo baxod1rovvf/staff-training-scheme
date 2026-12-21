@@ -1,4 +1,4 @@
-// Progress: estimated bands, trends, accuracy by question type, the mistake notebook, the word and phrase bank,
+// Progress: estimated bands, trends, accuracy by question type, the mistake notebook, your word bank, synonyms and phrases,
 // the writing history and the speaking archive.
 (function () {
   const App = window.App, esc = App.esc;
@@ -31,6 +31,7 @@
     const daysLeft = s.settings.examDate ? App.daysBetween(App.today(), s.settings.examDate) : null;
 
     // this week vs last week
+    const bank = App.myWords ? App.myWords.review() : [];
     const week = off => {
       const keys = Array.from({ length: 7 }, (_, i) => App.addDays(App.today(), -i - off));
       const from = App.parseKey(keys[6]).getTime(), to = App.parseKey(keys[0]).getTime() + 86400000;
@@ -38,7 +39,8 @@
       return {
         days: keys.filter(k => App.plan.isComplete(s.days[k])).length,
         tasks: atts.length,
-        words: Object.values(s.words).filter(w => w.added >= from && w.added < to).length
+        // the words you added to your word bank (from articles) that week
+        words: bank.filter(w => (w.added || w.at) >= from && (w.added || w.at) < to).length
       };
     };
     const tw = week(0), lw = week(7);
@@ -59,7 +61,7 @@
       '<section class="bands">' + skills.map((sk, i) => '<div class="bandcard">' + App.skillIcon(sk) + '<span>' + App.skillName[sk] + '</span><b>' + App.bandText(est[i]) + '</b></div>').join('') +
       '<div class="bandcard overall"><span>Overall estimate</span><b>' + App.bandText(all) + '</b><small>target ' + target + (daysLeft != null && daysLeft >= 0 ? ' · ' + daysLeft + ' days left' : '') + '</small></div></section>' +
       '<p class="small muted">Estimates use your last 3 results in each skill. Reading and Listening are scaled from one passage/part to the 40-question band table.</p>' +
-      '<section class="card"><h2>This week</h2><div class="weekstats"><div><b>' + tw.days + '</b> / 7' + diff(tw.days, lw.days) + '<span>full days</span></div><div><b>' + tw.tasks + '</b>' + diff(tw.tasks, lw.tasks) + '<span>tasks done</span></div><div><b>' + tw.words + '</b>' + diff(tw.words, lw.words) + '<span>new words</span></div><div><b>' + App.words.learned() + '</b><span>words learned (seen 3+ times right)</span></div></div></section>' +
+      '<section class="card"><h2>This week</h2><div class="weekstats"><div><b>' + tw.days + '</b> / 7' + diff(tw.days, lw.days) + '<span>full days</span></div><div><b>' + tw.tasks + '</b>' + diff(tw.tasks, lw.tasks) + '<span>tasks done</span></div><div><b>' + tw.words + '</b>' + diff(tw.words, lw.words) + '<span>new words</span></div><div><b>' + bank.filter(w => w.box >= 3).length + '</b><span>words learned (right 3 times in a row)</span></div></div></section>' +
       '<section class="trends">' + skills.map(sk => '<div class="card"><h3>' + App.skillName[sk] + '</h3>' + App.trendSVG(App.attemptsBySkill(sk).filter(a => bandOf(a) > 0).slice(-12).map(a => ({ label: when(a.finishedAt) + ' · ' + title(a), band: bandOf(a) })), target) + '</div>').join('') + '</section>' +
       '<div class="cols"><section class="card"><h2>Accuracy by question type</h2>' + (typeRows.length ? '<ul class="hbars">' + typeRows.map((r, i) => '<li><span>' + esc(r.k) + ' <small class="muted">(' + r.n + ')</small></span><div class="hbar"><i style="width:' + r.pct + '%" class="' + (i === 0 && typeRows.length > 1 ? 'weak' : '') + '"></i></div><b>' + r.pct + '%</b></li>').join('') + '</ul>' + (typeRows.length > 1 ? '<p class="small">Weakest: <b>' + esc(typeRows[0].k) + '</b> — practise this type next.</p>' : '') : '<p class="muted small">Finish a Reading or Listening test to see this.</p>') + '</section>' +
       '<section class="card"><h2>Why you lose marks</h2>' + (reasonRows.length ? '<ul class="hbars">' + reasonRows.map(r => '<li><span>' + esc(r) + '</span><div class="hbar"><i style="width:' + (reasons[r] / reasons[reasonRows[0]] * 100) + '%"></i></div><b>' + reasons[r] + '</b></li>').join('') + '</ul>' : '<p class="muted small">After a test, tag each mistake with a reason (“Missed the paraphrase”, “Not Given trap”…). The most common ones show up here.</p>') + '</section></div>';
@@ -95,10 +97,13 @@
     App.$$('[data-f]', box).forEach(b => b.onclick = () => { box.dataset.filter = b.dataset.f; mistakes(box); });
   }
 
-  // the words you collected from articles, by article (they are on the screen when you speak and write on its subject)
+  // your word bank: the words you collected from articles, by article. They come to the daily warm-up, and the ones from
+  // the article you read last are on the screen when you speak and write on its subject.
   function artWords() {
-    const arts = App.myWords ? App.myWords.all() : [];
-    return '<section class="card art-bank"><h2>From articles <small class="muted">' + arts.reduce((n, x) => n + x.words.length, 0) + '</small></h2>' + (arts.length ? arts.map(x =>
+    const arts = App.myWords ? App.myWords.all() : [], due = App.myWords ? App.myWords.due() : [];
+    return '<section class="card art-bank"><div class="row between"><h2>My word bank <small class="muted">' + App.myWords.review().length + '</small></h2>' +
+      (due.length ? '<a class="btn small" href="#/words">Review ' + Math.min(10, due.length) + ' due</a>' : arts.length ? '<span class="small muted">Nothing due today</span>' : '') + '</div>' +
+      (arts.length ? '<p class="small muted">They come to the daily word warm-up: the day after you add one, then after 1, 2, 4, 7, 15 and 30 days.</p>' : '') + (arts.length ? arts.map(x =>
       '<div class="art-bank-item"><div class="row between"><h3><a href="#/articles/' + esc(x.id) + '">' + esc(x.title) + '</a></h3><a class="link small" href="#/articles/' + esc(x.id) + '/words">Practise →</a></div>' +
       '<ul class="mywords">' + x.words.map(w => '<li><b>' + esc(w.w) + '</b>' + (w.uz ? '<span lang="uz">' + esc(w.uz) + '</span>' : '') +
         '<button class="link small" data-unmine="' + esc(x.id) + '" data-w="' + esc(w.w) + '" aria-label="Remove “' + esc(w.w) + '”">×</button></li>').join('') + '</ul></div>').join('')
@@ -106,13 +111,13 @@
   }
   function words(box) {
     const all = App.words.all(), due = App.words.due(), ph = App.state.phrases;
-    box.innerHTML = '<div class="cols"><section class="card"><div class="row between"><h2>Word bank <small class="muted">' + all.length + '</small></h2>' + (due.length ? '<a class="btn small" href="#/words">Review ' + Math.min(10, due.length) + ' due</a>' : '<span class="small muted">Nothing due today</span>') + '</div>' +
+    box.innerHTML = artWords() + '<div class="cols"><section class="card"><div class="row between"><h2>Synonyms from your tests <small class="muted">' + all.length + '</small></h2>' + (due.length ? '<a class="btn small" href="#/synonyms">Review ' + Math.min(10, due.length) + ' due</a>' : '<span class="small muted">Nothing due today</span>') + '</div>' +
       (all.length ? '<div class="table-wrap"><table class="syn"><thead><tr><th>Question word</th><th></th><th>Passage word</th><th>Strength</th><th>Next</th></tr></thead><tbody>' +
         all.map(w => '<tr><td>' + esc(w.q) + App.uz.line(w.q, w.uq) + '</td><td class="eq">≈</td><td><b>' + esc(w.p) + '</b>' + App.uz.line(w.p, w.up) + '</td><td><span class="dots" title="level ' + w.box + ' of 5">' + [0, 1, 2, 3, 4].map(i => '<i class="' + (i < w.box ? 'on' : '') + '"></i>').join('') + '</span></td><td class="small">' + (w.due <= App.today() ? 'today' : App.niceDate(w.due, { day: 'numeric', month: 'short' })) + '</td></tr>').join('') + '</tbody></table></div>'
         : '<p class="muted small">Synonyms from each test\'s analysis come here.</p>') + '</section>' +
       '<section class="card"><h2>Phrase bank <small class="muted">' + ph.length + '</small></h2>' + (ph.length ? '<ul class="phrases">' + ph.slice().reverse().map(p => '<li><span>' + esc(p.text) + (App.wordCount(p.text) <= 5 ? App.uz.line(p.text, p.uz) : '') + '</span><button class="link small" data-del="' + esc(p.text) + '">Remove</button></li>').join('') + '</ul>'
         : '<p class="muted small">Save useful phrases from model answers and the AI\'s “better words” — then use them in your next essay or talk.</p>') +
-      '<form class="row" id="addPhrase"><input name="p" placeholder="Add your own phrase…" aria-label="New phrase"><button class="btn small">Add</button></form></section></div>' + artWords();
+      '<form class="row" id="addPhrase"><input name="p" placeholder="Add your own phrase…" aria-label="New phrase"><button class="btn small">Add</button></form></section></div>';
     // keep the Uzbek on the words themselves too, so it syncs to your other devices
     App.uz.fill(box).then(() => {
       let changed = false;

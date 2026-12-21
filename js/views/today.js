@@ -1,4 +1,5 @@
-// Today: the two tasks of the day, the warm-up, the streak and the exam countdown. Also the word warm-up page (#/words).
+// Today: the two tasks of the day, the warm-up, the streak and the exam countdown. Also the word warm-up page (#/words:
+// the words you collect from articles) and the synonym review (#/synonyms: the pairs from the tests' analysis).
 (function () {
   const App = window.App, esc = App.esc;
   const ICON = {
@@ -19,7 +20,7 @@
 
   App.views.today = function (el) {
     const s = App.state, day = App.plan.today(), done = App.plan.isComplete(day);
-    const streak = App.plan.streak(), due = App.words.due();
+    const streak = App.plan.streak(), due = App.myWords.due();
     const daysLeft = s.settings.examDate ? App.daysBetween(App.today(), s.settings.examDate) : null;
     const pending = Object.values(s.attempts).filter(a => a.finishedAt && (a.skill === 'reading' || a.skill === 'listening') && !(a.review && a.review.done))
       .sort((a, b) => b.finishedAt - a.finishedAt)[0];
@@ -65,7 +66,7 @@
       onboarding + status +
       (day.rest ? '' : '<div class="tasks">' + cards + '</div>') +
       (pending ? '<a class="card notice" href="#/attempt/' + pending.id + '"><b>Finish the analysis</b> of “' + esc((App.getTest(pending.testId) || {}).title || '') + '” — keywords &amp; synonyms and the quiz are waiting. →</a>' : '') +
-      (due.length ? '<section class="card warm"><div><h2>Word warm-up</h2><p class="muted">' + Math.min(10, due.length) + ' synonym' + (due.length === 1 ? '' : 's') + ' to review · about 2 minutes</p></div><a class="btn" href="#/words">Review</a></section>' : '') +
+      (due.length ? '<section class="card warm"><div><h2>Word warm-up</h2><p class="muted">' + Math.min(10, due.length) + ' word' + (due.length === 1 ? '' : 's') + ' from your word bank to review · about 2 minutes</p></div><a class="btn" href="#/words">Review</a></section>' : '') +
       (App.articles ? App.articles.todayHTML() : '') +
       (App.install ? App.install.hintHTML() : '') +
       '<section class="card"><div class="row between"><h2>This week</h2><a class="link" href="#/progress">All progress →</a></div><ul class="week">' + week + '</ul></section>' +
@@ -81,26 +82,96 @@
     on('unrest', () => { App.plan.rest(false); App.render(); });
   };
 
-  // ---------- word warm-up: up to 10 due synonyms ----------
+  // ---------- word warm-up: up to 10 words from your word bank (the words you collect from articles) ----------
   App.views.words = function (el) {
-    const due = App.words.due().slice(0, 10);
-    if (!due.length) {
-      el.innerHTML = '<div class="page narrow"><h1>No words to review</h1><p class="muted">New synonyms come from the analysis after each Reading and Listening test. Words come back after 1, 2, 4, 7, 15 and 30 days.</p><a class="btn" href="#/today">Back to Today</a></div>';
+    const due = App.myWords.due().slice(0, 10), bank = App.myWords.review().length, syn = App.words.due().length;
+    const synLink = syn ? '<p class="small"><a class="link" href="#/synonyms">Review ' + Math.min(10, syn) + ' synonym' + (syn === 1 ? '' : 's') + ' from your tests →</a></p>' : '';
+    const qs = App.wordQuiz(due);
+    if (!qs.length) {
+      el.innerHTML = '<div class="page narrow"><h1>No words to review</h1><p class="muted">' + (bank
+        ? 'All ' + bank + ' word' + (bank === 1 ? ' in your word bank is' : 's in your word bank are') + ' learned for now. A word comes back the day after you add it, then after 1, 2, 4, 7, 15 and 30 days.'
+        : 'Your word bank is empty. While you read an article, select or double-tap a word you want to learn and press <b>+ Add to my word bank</b>. It comes here the next day.') +
+        '</p>' + synLink + '<a class="btn" href="#/today">Back to Today</a></div>';
       return;
     }
     App.runQuiz(el, {
-      title: 'Word warm-up', pairs: due.map(w => ({ q: w.q, p: w.p, uq: w.uq, up: w.up, id: w.id })),
-      onAnswer: (pair, right) => App.words.mark(pair.id, right),
-      onEnd: (score, total) => { App.save(); return '<a class="btn" href="#/today">Back to Today</a>'; }
+      title: 'Word warm-up', questions: qs,
+      onAnswer: (x, right) => App.myWords.mark(x.key, right),
+      onEnd: () => { App.save(); return '<a class="btn" href="#/today">Back to Today</a>' + synLink; }
     });
+  };
+  // the synonyms from each test's analysis, reviewed on their own (Progress → Words & phrases)
+  App.views.synonyms = function (el) {
+    const due = App.words.due().slice(0, 10);
+    if (!due.length) {
+      el.innerHTML = '<div class="page narrow"><h1>No synonyms to review</h1><p class="muted">The synonyms from each Reading and Listening analysis come back after 1, 2, 4, 7, 15 and 30 days.</p><a class="btn" href="#/progress/words">Words &amp; phrases</a></div>';
+      return;
+    }
+    App.runQuiz(el, {
+      title: 'Synonym review', pairs: due.map(w => ({ q: w.q, p: w.p, uq: w.uq, up: w.up, id: w.id })),
+      onAnswer: (pair, right) => App.words.mark(pair.id, right),
+      onEnd: () => { App.save(); return '<a class="btn" href="#/progress/words">Words &amp; phrases</a>'; }
+    });
+  };
+
+  // The warm-up's questions, in turn: the word's sentence from the article with a gap (which word fits?), what the word
+  // means, and which word has this meaning. A meaning is the Uzbek (or the English when the Uzbek lines are off or there
+  // is none). Wrong answers are your other words, topped up with common IELTS words.
+  const LETTER = 'A-Za-z\u00C0-\u024F';
+  const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const wordRe = (w, g) => new RegExp('(^|[^' + LETTER + '])' + reEsc(w) + '(?![' + LETTER + '])', g ? 'gi' : 'i');
+  // the sentence around the word: all of it when short, else about 90 letters each side
+  function around(ctx, at, len) {
+    if (ctx.length <= 200) return ctx;
+    let a = Math.max(0, at - 90), b = Math.min(ctx.length, at + len + 90);
+    if (a > 0) a = ctx.indexOf(' ', a) + 1 || a;
+    if (b < ctx.length) { const sp = ctx.lastIndexOf(' ', b); if (sp > at + len) b = sp; }
+    return (a > 0 ? '…' : '') + ctx.slice(a, b).trim() + (b < ctx.length ? '…' : '');
+  }
+  App.wordQuiz = (words, max) => {
+    const pool = App.myWords.review();
+    const meaning = x => String((App.uz.linesOn() && x.uz) || x.en || x.uz || '').trim();
+    // up to n wrong answers: different from the right one and from each other
+    const wrongs = (right, list, n) => {
+      const seen = new Set([App.norm(right)]), out = [];
+      App.shuffle(list).forEach(v => { const k = App.norm(v); if (v && k && !seen.has(k) && out.length < n) { seen.add(k); out.push(v); } });
+      return out;
+    };
+    return App.shuffle(words).slice(0, max || 10).map((x, i) => {
+      const mean = meaning(x), uzMean = mean && mean === x.uz, others = pool.filter(y => y.key !== x.key);
+      const m = x.ctx && wordRe(x.w).exec(x.ctx);
+      const kinds = [], badMeanings = wrongs(mean, others.map(meaning), 3);
+      if (m) kinds.push('gap');
+      if (mean && badMeanings.length >= 2) kinds.push('meaning');
+      if (mean) kinds.push('word');
+      if (!kinds.length) return null;
+      const want = ['gap', 'meaning', 'word'][i % 3], kind = kinds.includes(want) ? want : kinds[0];
+      const badWords = () => { const w = wrongs(x.w, others.map(y => y.w), 3); return w.concat(wrongs(x.w, App.spareWords.filter(v => !w.includes(v)), 3 - w.length)); };
+      const snip = m ? around(x.ctx, m.index + m[1].length, x.w.length) : x.ctx ? around(x.ctx, 0, 0) : '';
+      // (the question is a heading, so the sentence is a block span in it, not a paragraph)
+      const said = html => html ? '<span class="quiz-ctx">“' + html + '”</span>' : '';
+      // the word in its sentence, as the article wrote it: in bold, or hidden behind a gap
+      const mark = (t, gap) => esc(t.replace(wordRe(x.w, true), (all, pre) => pre + '\u0001' + all.slice(pre.length) + '\u0002'))
+        .replace(/\u0001([^\u0002]*)\u0002/g, (all, w) => gap ? '<span class="gap" aria-label="gap">______</span>' : '<b>' + w + '</b>');
+      const ask = kind === 'gap' ? 'Which word from your word bank fits the gap?' + said(mark(snip, true))
+        : kind === 'meaning' ? 'What does <b>“' + esc(x.w) + '”</b> mean?' + said(m ? mark(snip) : '')
+        : 'Which word means <b' + (uzMean ? ' lang="uz"' : '') + '>“' + esc(mean) + '”</b>?';
+      const right = kind === 'meaning' ? mean : x.w;
+      // (one line each: the word with its part of speech and Uzbek; the English meaning; the sentence)
+      const explain = '<span class="ex-word"><span><b>' + esc(x.w) + '</b>' + (x.pos ? ' <small class="muted">' + esc(x.pos) + '</small>' : '') +
+        (x.uz ? ' — <span lang="uz">' + esc(x.uz) + '</span>' : '') + '</span>' + (x.en ? '<small class="muted ex-en">' + esc(x.en) + '</small>' : '') +
+        (snip ? '<small class="ex-ctx">“' + (m ? mark(snip) : esc(snip)) + '”</small>' : '') + '</span>';
+      return { pair: x, right, ask, explain, options: App.shuffle([right].concat(kind === 'meaning' ? badMeanings : badWords())) };
+    }).filter(Boolean);
   };
 
   // A multiple-choice quiz, one question at a time, used by the warm-up and the review flow.
   App.runQuiz = (el, o) => {
-    const qs = App.makeQuiz(o.pairs, o.max || o.pairs.length);
+    // o.questions: questions made already (the word warm-up); o.pairs: synonym pairs, made into questions here
+    const qs = o.questions || App.makeQuiz(o.pairs, o.max || o.pairs.length);
     let i = 0, score = 0;
     // fetch the Uzbek for the answers now, so it is there when each answer is shown
-    if (App.uz.linesOn() && App.ai.url()) {
+    if (!o.questions && App.uz.linesOn() && App.ai.url()) {
       const need = [];
       qs.forEach(x => { if (!x.pair.uq) need.push({ text: x.pair.q }); if (!x.pair.up) need.push({ text: x.pair.p }); });
       if (need.length) App.uz.fetch(need).catch(() => {});
@@ -124,10 +195,11 @@
         if (!right) b.classList.add('wrong');
         const ex = App.$('.explain', el);
         ex.hidden = false;
-        ex.innerHTML = (right ? '✓ ' : '✗ ') + '<span class="ex-pair"><span><b>' + esc(q.pair.q) + '</b>' + App.uz.line(q.pair.q, q.pair.uq) + '</span> ≈ ' +
-          '<span><b>' + esc(q.pair.p) + '</b>' + App.uz.line(q.pair.p, q.pair.up) + '</span></span>';
+        ex.innerHTML = (right ? '✓ ' : '✗ ') + (q.explain || '<span class="ex-pair"><span><b>' + esc(q.pair.q) + '</b>' + App.uz.line(q.pair.q, q.pair.uq) + '</span> ≈ ' +
+          '<span><b>' + esc(q.pair.p) + '</b>' + App.uz.line(q.pair.p, q.pair.up) + '</span></span>');
         App.uz.fill(ex);
-        setTimeout(() => { i++; show(); }, right ? (App.uz.linesOn() ? 1300 : 900) : 2200);
+        // (a word with its meaning and sentence takes a little longer to read)
+        setTimeout(() => { i++; show(); }, q.explain ? (right ? 2000 : 3600) : right ? (App.uz.linesOn() ? 1300 : 900) : 2200);
       });
     };
     show();

@@ -1,7 +1,7 @@
 // The daily plan — a 4-day cycle:
 //   Day 1: one Reading passage + a full Speaking test      Day 2: Listening Parts 2 & 4 + Writing Task 1
 //   Day 3: one Reading passage + a full Speaking test      Day 4: Listening Parts 1 & 3 (same test) + Writing Task 2
-// Also the streak and the word bank.
+// Also the streak and your synonyms from the tests.
 (function () {
   const App = window.App;
   const DAYS = {
@@ -109,8 +109,9 @@
     tomorrowType() { const d = App.plan.today(); return isComplete(d) ? nextType(d.type) : d.type; }
   };
 
-  // ---------- word bank (synonyms you learn), reviewed after 1, 2, 4, 7, 15, 30 days ----------
+  // ---------- your synonyms (the pairs from each test's analysis), reviewed after 1, 2, 4, 7, 15, 30 days ----------
   const GAPS = [1, 2, 4, 7, 15, 30];
+  App.REVIEW_GAPS = GAPS;   // the words you collect from articles come back on the same days (js/views/topic.js)
   const wordId = (q, p) => (App.norm(q) + '~' + App.norm(p)).slice(0, 120);
   App.words = {
     idOf: wordId,
@@ -128,7 +129,7 @@
       if (added || changed) App.save();
       return added;
     },
-    // pairs taken out of the tables as wrong (js/removed-pairs.js) leave the word bank too
+    // pairs taken out of the tables as wrong (js/removed-pairs.js) leave your synonyms too
     prune() {
       const gone = new Set((App.removedPairs || []).map(([t, q, p]) => t + '|' + wordId(q, p)));
       let n = 0;
@@ -153,7 +154,7 @@
   };
 
   // Words that look like answers but aren't, for quizzes with few words.
-  const SPARE = ['significant', 'decline', 'approximately', 'enhance', 'obtain', 'reluctant', 'abundant', 'consequence', 'feasible',
+  const SPARE = App.spareWords = ['significant', 'decline', 'approximately', 'enhance', 'obtain', 'reluctant', 'abundant', 'consequence', 'feasible',
     'vital', 'diminish', 'emerge', 'substantial', 'typical', 'previous', 'rapid', 'adequate', 'contemporary', 'evident', 'restrict'];
 
   // Builds quiz questions from synonym pairs: half "which passage word means X?", half the other way round.

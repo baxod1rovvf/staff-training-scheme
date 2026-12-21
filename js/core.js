@@ -179,7 +179,7 @@
     days: {},          // 'YYYY-MM-DD' → { type: 1–4, tasks: [{ skill, testId, parts? }], done: { skill: attemptId }, rest: false }
     analysis: {},      // testId → { evidence, synonyms } found by the AI for tests that came without them
     attempts: {},      // id → one try at a test (any skill)
-    words: {},         // id → a synonym pair in your word bank (spaced review)
+    words: {},         // id → a synonym pair from a test's analysis (spaced review; your word bank is reading.mine)
     phrases: [],       // saved useful phrases
     customTests: {},   // tests made in the Constructor
     drafts: {}         // unfinished writing, by test id

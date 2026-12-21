@@ -84,6 +84,46 @@
     else if (e.target.closest('[data-install-hide]')) App.install.hideHint();
   });
 
+  // ---------- a newer version of the site ----------
+  // A window left open — the app above all — keeps running the page it opened with, even after the site has changed
+  // (an old page with a new worker can show things like "0 words"). So when the window comes back into view, and every
+  // half hour while it is open, it reads index.html again and compares the version (at most every 10 minutes; always
+  // the same address, so the service worker keeps one copy). If a newer one is out, a bar offers to reload. It waits
+  // while a test or a speaking task is open (anything that asks before you leave), and "Later" hides it for an hour.
+  const CHECK_URL = 'index.html?version-check', EVERY = 10 * 60 * 1000;
+  let newer = '', asked = 0, later = 0;
+  const bar = () => document.getElementById('updateBar');
+  function showBar() {
+    if (!newer || bar() || Date.now() < later || App.guardText()) return;
+    const b = document.createElement('div');
+    b.id = 'updateBar'; b.className = 'update-bar'; b.setAttribute('role', 'status');
+    b.innerHTML = '<span><b>IELTS Daily has been updated.</b> Reload to use the new version.</span>' +
+      '<button class="btn small" data-update>Reload</button><button class="link small" data-update-later>Later</button>';
+    document.body.appendChild(b);
+  }
+  async function checkVersion() {
+    if (!App.VERSION || App.VERSION === 'dev' || navigator.onLine === false || document.visibilityState === 'hidden') return;
+    if (newer) return showBar();
+    if (Date.now() - asked < EVERY) return;
+    asked = Date.now();
+    try {
+      const res = await fetch(CHECK_URL, { cache: 'no-cache' });
+      const m = res.ok && /js\/core\.js\?v=([\w.-]+)/.exec(await res.text());
+      if (m && m[1] !== App.VERSION) { newer = m[1]; showBar(); }
+    } catch (e) { /* offline or the site is down: try again later */ }
+  }
+  App.checkVersion = () => { asked = 0; return checkVersion(); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
+  window.addEventListener('focus', checkVersion);
+  window.addEventListener('hashchange', () => { if (newer) setTimeout(showBar, 300); });   // after a test, when its guard is gone
+  setInterval(checkVersion, 30 * 60 * 1000);
+  setTimeout(checkVersion, 60 * 1000);
+  document.addEventListener('click', e => {
+    if (!e.target.closest) return;
+    if (e.target.closest('[data-update]')) { App.save(true); location.reload(); }
+    else if (e.target.closest('[data-update-later]')) { later = Date.now() + 60 * 60 * 1000; const b = bar(); if (b) b.remove(); }
+  });
+
   // the service worker makes the site installable and lets it open offline (https only; localhost for testing)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     // (on install, sw.js saves this page and its files itself, so they open offline from the first visit)

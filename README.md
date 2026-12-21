@@ -22,7 +22,9 @@ Listening and Writing open again with your answers and time kept; a speaking try
 
 **Install it as an app** (the green "I" icon): Settings → *App on your phone or computer* has the Install button
 (Chrome, Edge, Android) or the steps (iPhone: Share → Add to Home Screen; Safari on a Mac: File → Add to Dock).
-`sw.js` lets it open offline; it always fetches the newest version first when online.
+`sw.js` lets it open offline; it always fetches the newest version first when online. A window left open (the app above
+all) checks for a newer version when you come back to it, and every half hour: then a bar says *IELTS Daily has been
+updated* with a *Reload* button (not during a test or speaking; *Later* hides it for an hour).
 Every script and style in `index.html` ends in `?v=<version>` (Settings shows it): when you change a file,
 change that version in `index.html` (all lines at once), so a page never runs with files of another version.
 
@@ -34,7 +36,7 @@ are kept: a test's with that try (the analysis shows them; a new try starts clea
 
 **Uzbek translations**: select (or double-tap on a phone) any English word or short phrase on any page and a small box
 shows it in Uzbek, with its part of speech and a simple English meaning; *Save* puts it in your phrase bank. The synonym
-table, the word bank, the phrase bank and the quiz answers show the Uzbek under each word. Translations come from the
+tables, the phrase bank and the quiz answers show the Uzbek under each word. Translations come from the
 worker's `translate` job and are kept on the device (Settings → *Uzbek translations* turns both off or on).
 
 Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `main` branch
@@ -44,13 +46,14 @@ Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `ma
 
 | Part | What you get |
 |---|---|
-| **Today** | the day's two tasks, a 2-minute synonym warm-up, streak, exam countdown, this week at a glance |
-| **Reading / Listening** | exam-style screen with a timer (Listening: the recording, or the computer reads the transcript) → **analysis in 3 steps**: your mistakes with the answer sentence highlighted in the passage/transcript (tag *why* you missed each one; retype missed gap answers) → **keywords & synonyms** in one step: under each question you got wrong you write pairs — a key word in the question ≈ the words in the passage that say the same (Reading: the test screen again, passage and questions as you answered them, with your highlights, and "Show the sentence" lights up where the answer is; Listening: a table where each question shows its A/B/C choices or the box of options, with the right answer); you can't go on until each of those questions has a pair. *Check with the answer key* under a question shows the key's pairs for it, and the synonyms in the questions you got right are listed below (short pairs of 1–3 words, with Uzbek under each) → **synonym quiz**. The key's pairs and your own short pairs go to your word bank and come back after 1, 2, 4, 7, 15 and 30 days |
+| **Today** | the day's two tasks, a 2-minute **word warm-up** from your word bank (the words you collect from articles), streak, exam countdown, this week at a glance |
+| **Word warm-up** | up to 10 of your words that are due, one question at a time, in turn: the word's sentence from the article with a gap (*which word fits?*), *what does it mean?* (the Uzbek, or the English when the Uzbek lines are off or there is none) and *which word means …?*; after each answer the word with its Uzbek, English meaning and sentence. A word comes the day after you add it, then after 1, 2, 4, 7, 15 and 30 days (a wrong answer brings it back tomorrow) |
+| **Reading / Listening** | exam-style screen with a timer (Listening: the recording, or the computer reads the transcript) → **analysis in 3 steps**: your mistakes with the answer sentence highlighted in the passage/transcript (tag *why* you missed each one; retype missed gap answers) → **keywords & synonyms** in one step: under each question you got wrong you write pairs — a key word in the question ≈ the words in the passage that say the same (the test screen again: the questions as you answered them, with your highlights, beside the passage — in Listening the transcript, with the recording above it and "▶ Listen to this bit" under each note — and "Show the sentence" lights up where the answer is); you can't go on until each of those questions has a pair. *Check with the answer key* under a question shows the key's pairs for it, and the synonyms in the questions you got right are listed below (short pairs of 1–3 words, with Uzbek under each) → **synonym quiz**. The key's pairs and your own short pairs are saved to **your synonyms** (Progress → Words & phrases) and come back in the *synonym review* there after 1, 2, 4, 7, 15 and 30 days |
 | **Writing** | timer, word counter, chart drawn for Task 1, with the **12 Task 1 structures** beside it (tap one for examples; each is ticked when you use it, and the result says which you used) → **AI check** (band for each of the 4 criteria, mistakes with corrections, better words, 3 tips, your essay one band higher) + self-check list + model answer + useful phrases |
 | **Speaking** | Part 1/3 questions or a Part 2 cue card with 1 minute to prepare (or Research mode: 10 minutes) → each answer recorded (kept on the device) and written down by the browser → playback, words per minute, filler words → **AI feedback** on fluency, vocabulary and grammar + sample answer |
 | **Articles** (helper) | one magazine article a day on Today, picked at random from those you have not read; shown as its own pages (the original look) with an invisible text layer, so you can select or double-tap any word for its Uzbek meaning; an *Easy read* view with plain paragraphs for phones; the words you looked up are listed at the end; *I've read it* marks it. A **podcast** tick sits next to it |
-| **Your words and questions from the article** | you collect the words you want to use yourself: select or double-tap a word in the article and press **+ Add to my word bank** in its box (*Remove* takes it out again); *Words you looked up* at the end has a + on each word, and *Add them all*. Your words are listed at the end of the article (× removes one) and in Progress → Words → *From articles*. Their cards show the word, its Uzbek, a button to hear it, a simple meaning and the sentence it came from, and a box for your own sentence — the AI says whether you used the word well and gives a better sentence. After *I've read it*, Speaking Parts 2 & 3 and Writing Task 1 (a chart) and Task 2 are on the article's subject — the one you marked read last, today or yesterday. Speaking (Parts 2 and 3) and Task 2 show **only the words you collected from that article** on the screen (ticked as you use them) and a *words you used* count in the result; Task 1 shows the Task 1 structures instead |
-| **Progress** | estimated band per skill and overall, band trends, accuracy by question type (your weakest type), why you lose marks, this week vs last week, **mistake notebook**, word bank, phrase bank, writing history, speaking archive |
+| **Your words and questions from the article** | you collect the words you want to use yourself: select or double-tap a word in the article and press **+ Add to my word bank** in its box (*Remove* takes it out again); *Words you looked up* at the end has a + on each word, and *Add them all*. Your words are listed at the end of the article (× removes one) and in Progress → Words & phrases → *My word bank*, and they come to the daily word warm-up. Their cards show the word, its Uzbek, a button to hear it, a simple meaning and the sentence it came from, and a box for your own sentence — the AI says whether you used the word well and gives a better sentence. After *I've read it*, Speaking Parts 2 & 3 and Writing Task 1 (a chart) and Task 2 are on the article's subject — the one you marked read last, today or yesterday. Speaking (Parts 2 and 3) and Task 2 show **only the words you collected from that article** on the screen (ticked as you use them) and a *words you used* count in the result; Task 1 shows the Task 1 structures instead |
+| **Progress** | estimated band per skill and overall, band trends, accuracy by question type (your weakest type), why you lose marks, this week vs last week, **mistake notebook**, your word bank (with its warm-up), synonyms from your tests (with their review), phrase bank, writing history, speaking archive |
 | **Constructor** | build your own tests for all four skills; mark the answer sentences by selecting them in the preview, or press **Fill with AI** to find them and the synonyms; export/import as a file |
 | **Settings** | exam date and target band, the AI checker's address, **sync between phone and laptop**, Uzbek translations on/off, installing the app, backup/restore |
 
@@ -117,7 +120,7 @@ Speaking: `part`, `questions` (Part 2: `cueCard: { topic, points }`), `sample`, 
 | File | What it holds |
 |---|---|
 | `js/core.js` | helpers, saved progress, page switcher, band tables |
-| `js/plan.js` | the daily plan, streak, word bank (spaced review), quiz builder |
+| `js/plan.js` | the daily plan, streak, your synonyms from the tests (spaced review), quiz builder |
 | `js/ai.js` | calls to the worker; sync |
 | `js/uzbek.js` | Uzbek translations: the select-a-word box and the Uzbek lines under words |
 | `js/ui.js` | passage highlighting, question inputs, charts, AI feedback, voice storage |
