@@ -1,4 +1,5 @@
-// Highlighter for reading passages and articles: click (or tap) a word to mark it, click it again to clear it.
+// Highlighter for reading passages, test questions (Reading and Listening), listening transcripts and articles:
+// click (or tap) a word to mark it, click it again to clear it.
 // Marks are kept as { unit: [word, …] }: a unit is a paragraph (or one magazine page) and a word is its place in
 // that unit, so the marks come back in the same place next time. A double-click or double-tap (the Uzbek popup)
 // leaves no mark behind, and dragging to select text marks nothing.
