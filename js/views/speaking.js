@@ -160,7 +160,7 @@
             '<label class="field small">Transcript (fix anything the browser misheard)<textarea rows="3" data-t="' + i + '">' + esc(x.transcript) + '</textarea></label></section>';
         }).join('') +
         (test.sample ? '<details class="card"><summary><h3>Sample answer</h3></summary><div class="essay">' + esc(test.sample).replace(/\n/g, '<br>') + '</div></details>' : '') +
-        (test.phrases && test.phrases.length ? '<section class="card"><h3>Useful phrases</h3><ul class="phrases">' + test.phrases.map(p => '<li><span>' + esc(p) + '</span><button class="link save-phrase" data-phrase="' + esc(p) + '">' + (App.state.phrases.some(y => y.text === p) ? 'Saved ✓' : '+ Save') + '</button></li>').join('') + '</ul></section>' : '') +
+        (test.phrases && test.phrases.length ? '<section class="card"><h3>Useful phrases</h3><ul class="phrases">' + test.phrases.map(p => '<li><span>' + esc(p) + '</span>' + App.saveBtn(p) + '</li>').join('') + '</ul></section>' : '') +
         '</div></div><div class="row center"><a class="btn" href="#/today">Back to Today</a><a class="btn ghost" href="#/test/' + test.id + '">Record again</a></div></div>';
       App.$$('audio[data-clip]', el).forEach(au => App.clips.get(au.dataset.clip).then(b => { if (b) { au.src = URL.createObjectURL(b); App.onLeave(() => URL.revokeObjectURL(au.src)); } else au.replaceWith(Object.assign(document.createElement('p'), { className: 'small muted', textContent: 'The recording is on the device you used.' })); }).catch(() => {}));
       App.$$('[data-t]', el).forEach(t => t.onchange = () => { a.answers[t.dataset.t].transcript = t.value; App.save(); });
@@ -338,7 +338,7 @@
     return '<div class="fbmini"><div class="fbmini-head"><span class="bandpill">' + App.bandText(r.band) + '</span>' +
       Object.keys(r.criteria || {}).map(k => '<span class="small">' + (CRIT_SHORT[k] || k) + ' <b>' + App.bandText(r.criteria[k].band) + '</b></span>').join('') + '</div>' +
       (r.mistakes && r.mistakes.length ? '<ul class="fixes">' + r.mistakes.slice(0, 4).map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
-      (r.better && r.better.length ? '<ul class="better">' + r.better.slice(0, 4).map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b></span><button class="link save-phrase" data-phrase="' + esc(b.instead) + '">+ Save</button></li>').join('') + '</ul>' : '') +
+      (r.better && r.better.length ? '<ul class="better">' + r.better.slice(0, 4).map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b></span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '') +
       (r.tips && r.tips.length ? '<p class="small"><b>Tip:</b> ' + esc(r.tips[0]) + '</p>' : '') +
       (r.improved ? '<details><summary class="small">The same answer, a band higher</summary><p class="essay small">' + esc(r.improved) + '</p></details>' : '') + '</div>';
   }
@@ -581,7 +581,7 @@
       const head = ai ? '<div class="fb"><div class="fb-band"><span class="big">' + App.bandText(ai.band) + '</span><span>estimated speaking band<br><small>' + (ai.whole ? 'the whole test marked together, as the examiner does (' + ai.checked + ' answers)' : 'the average of ' + ai.checked + ' checked answer' + (ai.checked === 1 ? '' : 's')) + ' · pronunciation not marked</small></span></div>' + wholeLine +
         '<div class="crits">' + Object.keys(ai.criteria).map(k => '<div class="crit"><div class="crit-head"><span>' + ({ fluency: 'Fluency & coherence', lexical: 'Lexical resource', grammar: 'Grammatical range & accuracy' }[k]) + '</span><b>' + App.bandText(ai.criteria[k].band) + '</b></div><p>' + esc(ai.criteria[k].comment) + '</p></div>').join('') + '</div>' +
         (ai.mistakes.length ? '<h3>Mistakes to fix</h3><ul class="fixes">' + ai.mistakes.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
-        (ai.better.length ? '<h3>Better words</h3><ul class="better">' + ai.better.map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b> <small>' + esc(b.why) + '</small></span><button class="link save-phrase" data-phrase="' + esc(b.instead) + '">+ Save</button></li>').join('') + '</ul>' : '') +
+        (ai.better.length ? '<h3>Better words</h3><ul class="better">' + ai.better.map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b> <small>' + esc(b.why) + '</small></span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '') +
         (ai.tips.length ? '<h3>Next time</h3><ol class="tips">' + ai.tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>' : '') + '</div>'
         : '<div class="card"><h3>AI feedback</h3><p class="muted">' + (pending || a.wholeChecking ? '<span class="spinner"></span> Checking your answers…' : 'No answer could be checked yet. Fix the transcripts below (the browser may have misheard), then check again.') + '</p>' + (a.wholeChecking ? '' : wholeLine) + '</div>';
       const card = x => {

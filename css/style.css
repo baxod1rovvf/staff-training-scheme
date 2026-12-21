@@ -340,8 +340,8 @@ ul.good li::marker { content: '✓  '; color: var(--good); }
 .fixes small { color: var(--muted); }
 .better, .phrases { list-style: none; padding: 0; }
 .better li, .phrases li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.save-word { white-space: nowrap; flex-shrink: 0; }
 .better small { color: var(--muted); }
-.save-phrase { white-space: nowrap; flex-shrink: 0; }
 .tips li { margin-bottom: 6px; }
 .improved summary { cursor: pointer; font-weight: 700; color: var(--accent); margin-top: 14px; }
 .essay { font: 400 1rem/1.75 var(--serif); }
@@ -419,7 +419,6 @@ blockquote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--warm
 .hrow audio { max-width: 260px; height: 36px; }
 .hrow b a { color: inherit; }
 .bandpill { grid-column: 2; grid-row: 2 / span 2; font-weight: 800; font-size: 1.3rem; color: var(--accent); }
-#addPhrase { margin-top: 12px; }
 
 /* ---------- library / constructor ---------- */
 .libsec { margin-bottom: 26px; }
@@ -567,7 +566,6 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .ex-word .ex-ctx b { color: var(--ink); font-style: normal; }
 .ex-pair { display: inline-flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; vertical-align: top; }
 .ex-pair > span { display: inline-flex; flex-direction: column; }
-.phrases .uz { font-size: .78em; }
 .uz-pop { position: fixed; z-index: 60; width: max-content; max-width: min(300px, calc(100vw - 16px)); padding: 10px 12px 8px;
   background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm); box-shadow: 0 6px 24px rgba(29, 27, 24, .16);
   font: 14px/1.45 var(--ui); color: var(--ink); animation: uzIn .14s var(--ease); }

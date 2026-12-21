@@ -211,18 +211,21 @@
       '<div class="crits">' + crit + '</div>' +
       (r.strengths && r.strengths.length ? '<h3>What you did well</h3><ul class="good">' + li(r.strengths) + '</ul>' : '') +
       (r.mistakes && r.mistakes.length ? '<h3>Mistakes to fix</h3><ul class="fixes">' + r.mistakes.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
-      (r.better && r.better.length ? '<h3>Better words</h3><ul class="better">' + r.better.map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b> <small>' + esc(b.why) + '</small></span><button class="link save-phrase" data-phrase="' + esc(b.instead) + '">+ Save</button></li>').join('') + '</ul>' : '') +
+      (r.better && r.better.length ? '<h3>Better words</h3><ul class="better">' + r.better.map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b> <small>' + esc(b.why) + '</small></span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '') +
       (r.tips && r.tips.length ? '<h3>Next time</h3><ol class="tips">' + li(r.tips) + '</ol>' : '') +
       (r.improved ? '<details class="improved"><summary>Your answer, one band higher</summary><div class="essay">' + esc(r.improved).replace(/\n/g, '<br>') + '</div></details>' : '') +
       '</div>';
   };
-  // "+ Save" buttons anywhere → phrase bank
+
+  // "+ Save" under the AI's better words and a test's useful phrases: into your word bank (Progress → Words)
+  App.saveBtn = text => '<button type="button" class="link save-word" data-word="' + esc(text) + '" title="Save to my word bank"' +
+    (App.myWords && App.myWords.inBank(text) ? ' disabled>Saved ✓' : '>+ Save') + '</button>';
   document.addEventListener('click', e => {
-    const b = e.target.closest('.save-phrase');
-    if (!b) return;
-    const text = b.dataset.phrase;
-    if (!App.state.phrases.some(p => p.text === text)) { App.state.phrases.push({ text, added: Date.now() }); App.save(); }
+    const b = e.target.closest('.save-word');
+    if (!b || b.disabled || !App.myWords) return;
+    App.myWords.save(b.dataset.word, '');
     b.textContent = 'Saved ✓'; b.disabled = true;
+    App.toast('Saved to your word bank');
   });
 
   // ---------- step bar (review flow) ----------

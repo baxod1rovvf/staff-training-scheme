@@ -1,8 +1,8 @@
-// Progress: estimated bands, trends, accuracy by question type, the mistake notebook, your word bank, synonyms and phrases,
+// Progress: estimated bands, trends, accuracy by question type, the mistake notebook, your word bank and synonyms,
 // the writing history and the speaking archive.
 (function () {
   const App = window.App, esc = App.esc;
-  const TABS = [['overview', 'Overview'], ['mistakes', 'Mistake notebook'], ['words', 'Words & phrases'], ['writing', 'Writing'], ['speaking', 'Speaking']];
+  const TABS = [['overview', 'Overview'], ['mistakes', 'Mistake notebook'], ['words', 'Words'], ['writing', 'Writing'], ['speaking', 'Speaking']];
   const bandOf = a => a.skill === 'reading' || a.skill === 'listening' ? a.band : a.ai ? a.ai.band : 0;
   const title = a => (App.getTest(a.testId) || { title: '(deleted test)' }).title;
   const when = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
@@ -97,27 +97,26 @@
     App.$$('[data-f]', box).forEach(b => b.onclick = () => { box.dataset.filter = b.dataset.f; mistakes(box); });
   }
 
-  // your word bank: the words you collected from articles, by article. They come to the daily warm-up, and the ones from
-  // the article you read last are on the screen when you speak and write on its subject.
+  // your word bank: the words you collected from articles, by article, and the ones you saved anywhere else ("Saved from
+  // your practice"). They come to the daily warm-up, and the ones from the article you read last are on the screen when
+  // you speak and write on its subject.
   function artWords() {
     const arts = App.myWords ? App.myWords.all() : [], due = App.myWords ? App.myWords.due() : [];
     return '<section class="card art-bank"><div class="row between"><h2>My word bank <small class="muted">' + App.myWords.review().length + '</small></h2>' +
       (due.length ? '<a class="btn small" href="#/words">Review ' + Math.min(10, due.length) + ' due</a>' : arts.length ? '<span class="small muted">Nothing due today</span>' : '') + '</div>' +
       (arts.length ? '<p class="small muted">They come to the daily word warm-up: the day after you add one, then after 1, 2, 4, 7, 15 and 30 days.</p>' : '') + (arts.length ? arts.map(x =>
-      '<div class="art-bank-item"><div class="row between"><h3><a href="#/articles/' + esc(x.id) + '">' + esc(x.title) + '</a></h3><a class="link small" href="#/articles/' + esc(x.id) + '/words">Practise →</a></div>' +
+      '<div class="art-bank-item"><div class="row between">' + (x.own ? '<h3>' + esc(x.title) + '</h3>'
+        : '<h3><a href="#/articles/' + esc(x.id) + '">' + esc(x.title) + '</a></h3><a class="link small" href="#/articles/' + esc(x.id) + '/words">Practise →</a>') + '</div>' +
       '<ul class="mywords">' + x.words.map(w => '<li><b>' + esc(w.w) + '</b>' + (w.uz ? '<span lang="uz">' + esc(w.uz) + '</span>' : '') +
         '<button class="link small" data-unmine="' + esc(x.id) + '" data-w="' + esc(w.w) + '" aria-label="Remove “' + esc(w.w) + '”">×</button></li>').join('') + '</ul></div>').join('')
-      : '<p class="muted small">While you read an article, select a word you want to use and press <b>+ Add to my word bank</b>. The words from the article you read last are on the screen in speaking (Parts 2 and 3) and Writing Task 2.</p>') + '</section>';
+      : '<p class="muted small">Select or double-tap a word you want to learn on any page and press <b>+ Add to my word bank</b>, or press <b>+ Save</b> next to the AI\'s better words. The words from the article you read last are on the screen in speaking (Parts 2 and 3) and Writing Task 2.</p>') + '</section>';
   }
   function words(box) {
-    const all = App.words.all(), due = App.words.due(), ph = App.state.phrases;
-    box.innerHTML = artWords() + '<div class="cols"><section class="card"><div class="row between"><h2>Synonyms from your tests <small class="muted">' + all.length + '</small></h2>' + (due.length ? '<a class="btn small" href="#/synonyms">Review ' + Math.min(10, due.length) + ' due</a>' : '<span class="small muted">Nothing due today</span>') + '</div>' +
+    const all = App.words.all(), due = App.words.due();
+    box.innerHTML = artWords() + '<section class="card"><div class="row between"><h2>Synonyms from your tests <small class="muted">' + all.length + '</small></h2>' + (due.length ? '<a class="btn small" href="#/synonyms">Review ' + Math.min(10, due.length) + ' due</a>' : '<span class="small muted">Nothing due today</span>') + '</div>' +
       (all.length ? '<div class="table-wrap"><table class="syn"><thead><tr><th>Question word</th><th></th><th>Passage word</th><th>Strength</th><th>Next</th></tr></thead><tbody>' +
         all.map(w => '<tr><td>' + esc(w.q) + App.uz.line(w.q, w.uq) + '</td><td class="eq">≈</td><td><b>' + esc(w.p) + '</b>' + App.uz.line(w.p, w.up) + '</td><td><span class="dots" title="level ' + w.box + ' of 5">' + [0, 1, 2, 3, 4].map(i => '<i class="' + (i < w.box ? 'on' : '') + '"></i>').join('') + '</span></td><td class="small">' + (w.due <= App.today() ? 'today' : App.niceDate(w.due, { day: 'numeric', month: 'short' })) + '</td></tr>').join('') + '</tbody></table></div>'
-        : '<p class="muted small">Synonyms from each test\'s analysis come here.</p>') + '</section>' +
-      '<section class="card"><h2>Phrase bank <small class="muted">' + ph.length + '</small></h2>' + (ph.length ? '<ul class="phrases">' + ph.slice().reverse().map(p => '<li><span>' + esc(p.text) + (App.wordCount(p.text) <= 5 ? App.uz.line(p.text, p.uz) : '') + '</span><button class="link small" data-del="' + esc(p.text) + '">Remove</button></li>').join('') + '</ul>'
-        : '<p class="muted small">Save useful phrases from model answers and the AI\'s “better words” — then use them in your next essay or talk.</p>') +
-      '<form class="row" id="addPhrase"><input name="p" placeholder="Add your own phrase…" aria-label="New phrase"><button class="btn small">Add</button></form></section></div>';
+        : '<p class="muted small">Synonyms from each test\'s analysis come here.</p>') + '</section>';
     // keep the Uzbek on the words themselves too, so it syncs to your other devices
     App.uz.fill(box).then(() => {
       let changed = false;
@@ -128,9 +127,7 @@
       });
       if (changed) App.save(true);
     });
-    App.$$('[data-del]', box).forEach(b => b.onclick = () => { App.state.phrases = App.state.phrases.filter(p => p.text !== b.dataset.del); App.save(); words(box); });
     App.$$('[data-unmine]', box).forEach(b => b.onclick = () => { App.myWords.remove(b.dataset.unmine, b.dataset.w); words(box); });
-    App.$('#addPhrase', box).onsubmit = e => { e.preventDefault(); const v = e.target.p.value.trim(); if (v) { App.state.phrases.push({ text: v, added: Date.now() }); App.save(); words(box); } };
   }
 
   function writing(box) {

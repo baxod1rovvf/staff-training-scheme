@@ -180,7 +180,6 @@
     analysis: {},      // testId → { evidence, synonyms } found by the AI for tests that came without them
     attempts: {},      // id → one try at a test (any skill)
     words: {},         // id → a synonym pair from a test's analysis (spaced review; your word bank is reading.mine)
-    phrases: [],       // saved useful phrases
     customTests: {},   // tests made in the Constructor
     drafts: {}         // unfinished writing, by test id
   });
@@ -188,6 +187,17 @@
     const base = fresh();
     if (!s || typeof s !== 'object') return base;
     Object.keys(base).forEach(k => { if (s[k] == null) s[k] = base[k]; });
+    // the old phrase bank: its phrases are now in your word bank, with the other words you saved outside an article
+    // (a phrase you have removed from the word bank since stays removed)
+    if (Array.isArray(s.phrases) && s.phrases.length) {
+      const r = s.reading && typeof s.reading === 'object' ? s.reading : (s.reading = {});
+      const m = r.mine && typeof r.mine === 'object' ? r.mine : (r.mine = {}), own = m._saved || (m._saved = {});
+      s.phrases.forEach(p => {
+        const w = String((p && p.text) || '').replace(/\s+/g, ' ').trim().slice(0, 80), k = App.norm(w).slice(0, 80), t = (p && p.added) || 1;
+        if (k && !own[k]) own[k] = { w, uz: (p && p.uz) || '', pos: '', en: '', ctx: '', added: t, at: t, mine: null };
+      });
+    }
+    delete s.phrases;
     s.settings = Object.assign(base.settings, s.settings);
     return s;
   };
@@ -225,7 +235,7 @@
   App.replaceState = s => { App.adoptState(s); seen = JSON.stringify(App.state); localStorage.setItem(KEY, seen); };
 
   // Two copies of your progress that BOTH changed since the devices last synced → one copy with everything from both:
-  // every test, day, word, phrase, article read and its words. (A thing removed on one device while the other changed
+  // every test, day, synonym, article read and its words. (A thing removed on one device while the other changed
   // can come back — better than losing work.) Settings are this device's.
   const both = (a, b, pick) => { const out = Object.assign({}, b, a); Object.keys(a).forEach(k => { if (k in b) out[k] = pick(a[k], b[k]); }); return out; };
   const tried = x => (x.finishedAt ? 100 : 0) + (x.review ? (x.review.done ? 10 : 0) + (x.review.maxStep || 0) : 0) + (x.ai ? 5 : 0) +
@@ -239,8 +249,6 @@
     out.analysis = both(mine.analysis, theirs.analysis, (a, b) => (b.at || 0) > (a.at || 0) ? b : a);
     out.customTests = both(mine.customTests, theirs.customTests, a => a);
     out.drafts = both(mine.drafts, theirs.drafts, a => a);
-    const have = new Set(mine.phrases.map(p => App.norm(p.text)));
-    out.phrases = mine.phrases.concat(theirs.phrases.filter(p => !have.has(App.norm(p.text))));
     if (mine.reading || theirs.reading) {
       const ra = mine.reading || {}, rb = theirs.reading || {};
       out.reading = Object.assign({}, rb, ra, {

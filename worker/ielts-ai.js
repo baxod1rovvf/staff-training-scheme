@@ -37,10 +37,10 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-21a';
+const VERSION = '2026-12-21d';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
-const MARK_HEDGE_SECONDS = 25;   // marking takes a full model longer: give it more time before a second model is asked too
+const MARK_HEDGE_SECONDS = 30;   // marking takes a full model longer: give it more time before a second model is asked too
 const PER_MINUTE = { writing: 8, speaking: 30, analyse: 8, translate: 30, topic: 4, usage: 20, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
 const MAX_SYNC_BYTES = 4 * 1024 * 1024;
 const seen = new Map();
@@ -91,6 +91,14 @@ async function modelList(env) {
   }
   return [env.GEMINI_MODEL].concat(cached.found, [DEFAULT_MODEL, 'gemini-flash-lite-latest']).filter((m, i, a) => m && a.indexOf(m) === i);
 }
+// Marking wants a full Flash model: a Flash-Lite one marks less carefully (it lets the mistakes pull every criterion down).
+// So for marks the full models come first, one after another, and a Lite one joins only as the third, as a last resort
+// (with a GEMINI_MODEL variable, that model stays first).
+function forMarking(models, env) {
+  const rest = models.filter(m => m !== env.GEMINI_MODEL), lite = m => /-lite/.test(m);
+  const full = rest.filter(m => !lite(m)), lites = rest.filter(lite);
+  return [env.GEMINI_MODEL].concat(full.slice(0, 2), lites.slice(0, 1), full.slice(2), lites.slice(1)).filter(Boolean);
+}
 // From Google's list: text models named like gemini-3.8-flash / gemini-3.8-flash-lite (previews last). The order mixes
 // them so a busy newest model doesn't hold everything up: newest Flash, newest Flash-Lite (fast, rarely busy), the next
 // Flash, the oldest Flash (a different, settled model), then the rest. At most 7.
@@ -114,8 +122,8 @@ function pickModels(list) {
 // that is missing (404), busy (500/503/504) or out of today's free limit (429) hands over to the next one straight away.
 // Only a refused key stops everything.
 const NEXT_MODEL = [404, 429, 500, 502, 503, 504];
-async function askGemini(env, system, prompt, config, hedgeSeconds) {
-  const models = await modelList(env);
+async function askGemini(env, system, prompt, config, hedgeSeconds, marking) {
+  const models = marking ? forMarking(await modelList(env), env) : await modelList(env);
   const fails = [], ctrls = [];
   return new Promise(resolve => {
     let next = 0, running = 0, done = false, hedge = null;
@@ -193,7 +201,7 @@ function parseJson(text) {
 }
 async function askJson(env, system, prompt, temperature, opts) {
   opts = opts || {};
-  const r = await askGemini(env, system, prompt, { maxOutputTokens: opts.tokens || 8000, temperature: temperature == null ? 0.2 : temperature, responseMimeType: 'application/json' }, opts.hedge);
+  const r = await askGemini(env, system, prompt, { maxOutputTokens: opts.tokens || 8000, temperature: temperature == null ? 0.2 : temperature, responseMimeType: 'application/json' }, opts.hedge, opts.marking);
   if (!r.ok) return r;
   const json = parseJson(r.text);
   return json && typeof json === 'object' ? { ok: true, model: r.model, json } : { ok: false, shape: true, status: 502, error: 'The AI did not answer in the right shape' };
@@ -204,7 +212,7 @@ async function askMarks(env, system, prompt, keys) {
   const good = o => o && o.criteria && keys.every(k => band(o.criteria[k] && o.criteria[k].band) > 0);
   let r;
   for (let i = 0; i < 2; i++) {
-    r = await askJson(env, system, prompt, 0.2, { tokens: 12000, hedge: MARK_HEDGE_SECONDS });
+    r = await askJson(env, system, prompt, 0.2, { tokens: 12000, hedge: MARK_HEDGE_SECONDS, marking: true });
     if (r.ok && good(r.json)) return r;
     if (!r.ok && !r.shape) return r;
   }
@@ -289,11 +297,13 @@ const S_BANDS = 'FLUENCY AND COHERENCE\n' +
 // how to use them (both skills)
 const HOW_TO_MARK = 'How to mark: for each criterion, go through its descriptors from band 9 down and give the HIGHEST band whose ' +
   'positive features the answer FULLY fits (an answer must fully fit the positive features of a band to get it; a feature ' +
-  'marked "(limits)" keeps the band down). Give a WHOLE band for each criterion (as examiners do). Judge each criterion on its ' +
-  'own evidence — the bands are often different, so never give the same band to all of them by habit. Be realistic: the band a ' +
-  'trained IELTS examiner would give, neither kinder nor harsher. In each criterion\'s "comment" (2–3 short sentences, simple ' +
-  'English) say which features of that band the answer shows, quote a short example from the answer, and say exactly what is ' +
-  'missing for the next band up. ';
+  'marked "(limits)" keeps the band down). Give a WHOLE band for each criterion (as examiners do). Judge each criterion ONLY on ' +
+  'its own features in the descriptors: a mistake counts in the one criterion it belongs to and never lowers the others, so ' +
+  'many small mistakes lower the language bands while strong ideas and organisation still get their own, higher bands. The ' +
+  'bands are often different — never give the same band to all of them by habit, and never let one weak criterion pull the ' +
+  'others down. Be realistic: the band a trained IELTS examiner would give, neither kinder nor harsher. Write each ' +
+  'criterion\'s "comment" first, then its "band": in the comment (2–3 short sentences, simple English) say which features of ' +
+  'that band the answer shows, quote a short example from the answer, and say exactly what is missing for the next band up. ';
 
 // ---------- Writing ----------
 async function checkWriting(q, env) {
@@ -308,6 +318,18 @@ async function checkWriting(q, env) {
     'Rules from the descriptors: an answer under ' + minWords + ' words is not long enough to cover the task: it loses marks in ' + first +
     ' (and a very short one shows too little for high Lexical or Grammar bands); words copied from the question do not count ' +
     'and copied phrases are "language from the input material"; memorised or off-topic text cannot get a good band. ' +
+    'Keep the four criteria apart. Read the answer first for its content and organisation only, as if its English had no ' +
+    'mistakes, and decide ' + first + ' and Coherence and Cohesion; then look at the language. ' + first + ': only how fully ' +
+    'and well the task is answered — ' + (task === 1 ? 'the overview, the key features selected and compared, accurate data, the format'
+      : 'every part of the question, a clear position, how well the main ideas are extended and supported') + '; grammar, ' +
+    'spelling and word choice do not lower it unless they make the ideas impossible to understand. Coherence and Cohesion: the ' +
+    'logical order, progression, paragraphing, linking words and reference; mistakes inside a sentence do not lower it (a ' +
+    'wrongly used linking word does). Lexical Resource: the range, precision and naturalness of the vocabulary, less common ' +
+    'words, collocation, spelling and word formation; grammar mistakes do not count here. Grammatical Range and Accuracy: the ' +
+    'range of structures and their accuracy — this is where grammar mistakes (verb forms, tenses, agreement, articles, ' +
+    'plurals, sentence structure, punctuation) count: see how many sentences are error-free (8: "the majority of sentences are ' +
+    'error-free", 7: "error-free sentences are frequent") and whether the mistakes make the meaning hard to follow (6: "rarely ' +
+    'impede communication", 5: "cause some difficulty for the reader"). ' +
     (task === 1 ? 'Task 1: without a clear overview of the main trends or differences ' + first + ' is 6 at most, and with no overview ' +
       'at all usually 5; numbers must match the chart; no opinions or reasons that are not in the data. '
       : 'Task 2: every part of the question must be answered; the position must be clear from the introduction to the conclusion; ' +
@@ -317,8 +339,8 @@ async function checkWriting(q, env) {
     'correction, and a short reason; suggest up to 8 better words or phrases where the vocabulary is basic, repeated or ' +
     'unnatural; give 2–3 specific strengths and exactly 3 tips for the next essay, each one concrete action; and write ' +
     '"improved": the student\'s own essay rewritten about one band higher — keep their ideas, position and paragraph order. ' +
-    'Reply with JSON only, exactly: {"criteria":{"task":{"band":0,"comment":""},"coherence":{"band":0,"comment":""},' +
-    '"lexical":{"band":0,"comment":""},"grammar":{"band":0,"comment":""}},"strengths":["",""],' +
+    'Reply with JSON only, exactly: {"criteria":{"task":{"comment":"","band":0},"coherence":{"comment":"","band":0},' +
+    '"lexical":{"comment":"","band":0},"grammar":{"comment":"","band":0}},"strengths":["",""],' +
     '"mistakes":[{"wrong":"","right":"","why":""}],"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
   const prompt = 'IELTS Academic Writing Task ' + task + '\nQuestion:\n' + clip(q.prompt, 2000) +
     (q.chart ? '\n\nThe chart/diagram data (what the student sees):\n' + clip(q.chart, 3000) : '') +
@@ -365,6 +387,9 @@ async function checkSpeaking(q, env) {
     'fluent speech is usually about 110–170 words per minute; much slower speech, long silences or very short answers that ' +
     'do not go beyond a simple response lower Fluency and Coherence (a one-sentence answer cannot show long turns: 4 at most ' +
     'for Fluency and Coherence, and a few simple words cannot show a wide range of vocabulary or grammar). ' +
+    'Keep the criteria apart: Fluency and Coherence is about keeping going, hesitation, linking and how well the answers are ' +
+    'developed — grammar mistakes do not lower it; word choice counts in Lexical Resource; grammar mistakes count only in ' +
+    'Grammatical Range and Accuracy. ' +
     parts.map(p => PART_AIM[p]).join(' ') + ' ' +
     (research ? 'For Part 2 the student used a 10-minute "research mode" to prepare instead of the exam\'s 1 minute: mark the talk as it is, and say in the tips how it would sound with 1 minute. ' : '') +
     'Then help the student: list the most important grammar or word-choice mistakes (at most ' + (whole ? 8 : 5) + ') as the ' +
@@ -373,8 +398,8 @@ async function checkSpeaking(q, env) {
     (whole ? 'Leave "improved" empty. '
       : 'Write "improved": a band-7.5 version of the student\'s own ' + (one ? 'answer' : 'answers, one after another, each starting with its question number') +
         ', keeping their ideas and natural spoken style; make a very short answer as long as a good answer to that part should be. ') +
-    'Reply with JSON only, exactly: {"criteria":{"fluency":{"band":0,"comment":""},"lexical":{"band":0,"comment":""},' +
-    '"grammar":{"band":0,"comment":""}},"strengths":["",""],"mistakes":[{"wrong":"","right":"","why":""}],' +
+    'Reply with JSON only, exactly: {"criteria":{"fluency":{"comment":"","band":0},"lexical":{"comment":"","band":0},' +
+    '"grammar":{"comment":"","band":0}},"strengths":["",""],"mistakes":[{"wrong":"","right":"","why":""}],' +
     '"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
   const wpm = a => a.seconds > 3 ? Math.round(words(a.transcript) / a.seconds * 60) : 0;
   const prompt = 'IELTS Speaking ' + (whole ? 'test' : 'Part ' + answers[0].part) + '\n\n' + answers.map((a, i) =>

@@ -83,14 +83,22 @@
   };
 
   // ---------- word warm-up: up to 10 words from your word bank (the words you collect from articles) ----------
-  App.views.words = function (el) {
+  App.views.words = function (el, fill) {
     const due = App.myWords.due().slice(0, 10), bank = App.myWords.review().length, syn = App.words.due().length;
+    // a word saved before its Uzbek came (or from the old phrase bank) gets it first, so it can be asked
+    const bare = fill === false ? [] : due.filter(x => !x.uz && !x.en);
+    if (bare.length && App.ai.url()) {
+      const at = App.currentHash;
+      el.innerHTML = '<div class="page narrow"><p class="muted"><span class="spinner"></span> Getting the meanings of your new words…</p></div>';
+      App.myWords.addMeanings(bare).then(() => { if (App.currentHash === at) App.views.words(el, false); });
+      return;
+    }
     const synLink = syn ? '<p class="small"><a class="link" href="#/synonyms">Review ' + Math.min(10, syn) + ' synonym' + (syn === 1 ? '' : 's') + ' from your tests →</a></p>' : '';
     const qs = App.wordQuiz(due);
     if (!qs.length) {
       el.innerHTML = '<div class="page narrow"><h1>No words to review</h1><p class="muted">' + (bank
         ? 'All ' + bank + ' word' + (bank === 1 ? ' in your word bank is' : 's in your word bank are') + ' learned for now. A word comes back the day after you add it, then after 1, 2, 4, 7, 15 and 30 days.'
-        : 'Your word bank is empty. While you read an article, select or double-tap a word you want to learn and press <b>+ Add to my word bank</b>. It comes here the next day.') +
+        : 'Your word bank is empty. Select or double-tap a word you want to learn on any page and press <b>+ Add to my word bank</b>, or press <b>+ Save</b> next to the AI\'s better words. It comes here the next day.') +
         '</p>' + synLink + '<a class="btn" href="#/today">Back to Today</a></div>';
       return;
     }
@@ -100,17 +108,17 @@
       onEnd: () => { App.save(); return '<a class="btn" href="#/today">Back to Today</a>' + synLink; }
     });
   };
-  // the synonyms from each test's analysis, reviewed on their own (Progress → Words & phrases)
+  // the synonyms from each test's analysis, reviewed on their own (Progress → Words)
   App.views.synonyms = function (el) {
     const due = App.words.due().slice(0, 10);
     if (!due.length) {
-      el.innerHTML = '<div class="page narrow"><h1>No synonyms to review</h1><p class="muted">The synonyms from each Reading and Listening analysis come back after 1, 2, 4, 7, 15 and 30 days.</p><a class="btn" href="#/progress/words">Words &amp; phrases</a></div>';
+      el.innerHTML = '<div class="page narrow"><h1>No synonyms to review</h1><p class="muted">The synonyms from each Reading and Listening analysis come back after 1, 2, 4, 7, 15 and 30 days.</p><a class="btn" href="#/progress/words">See all your words</a></div>';
       return;
     }
     App.runQuiz(el, {
       title: 'Synonym review', pairs: due.map(w => ({ q: w.q, p: w.p, uq: w.uq, up: w.up, id: w.id })),
       onAnswer: (pair, right) => App.words.mark(pair.id, right),
-      onEnd: () => { App.save(); return '<a class="btn" href="#/progress/words">Words &amp; phrases</a>'; }
+      onEnd: () => { App.save(); return '<a class="btn" href="#/progress/words">See all your words</a>'; }
     });
   };
 

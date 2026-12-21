@@ -42,7 +42,11 @@
     if (w.length > 4 && !/\d/.test(w) && w === w.toUpperCase() && w !== w.toLowerCase()) return w.toLowerCase();
     return /^[A-Z][a-z'’-]*( [a-z'’-]+)*$/.test(w) ? w.charAt(0).toLowerCase() + w.slice(1) : w;
   };
+  const OWN = '_saved';
   App.myWords = {
+    // the words you save outside an article (the translation box anywhere else, "+ Save" under the AI's better words
+    // and a test's useful phrases) are kept together under this id: "Saved from your practice"
+    OWN,
     list(id) {
       const m = id && store()[id];
       return m ? Object.values(m).filter(x => x && x.w && !x.gone).sort((a, b) => (a.added || a.at) - (b.added || b.at)) : [];
@@ -64,6 +68,33 @@
       if (!m || !m[k]) return;
       m[k] = { w: m[k].w, gone: true, at: Date.now() };
       App.save();
+    },
+    // is the word anywhere in your word bank?
+    inBank(text) { const k = keyOf(text); return !!k && Object.values(store()).some(m => m && m[k] && m[k].w && !m[k].gone); },
+    // save a word from outside an article; its Uzbek and meaning are looked up if not known yet
+    save(text, ctx, v) {
+      const x = App.myWords.add(OWN, text, v || App.uz.get(text), ctx);
+      if (x && !x.uz) App.myWords.addMeanings([x]);
+      return x;
+    },
+    // take a word out of your word bank, from every article it is in
+    forget(text) { Object.keys(store()).forEach(id => { if (App.myWords.has(id, text)) App.myWords.remove(id, text); }); },
+    // fills in the Uzbek and the English meaning of words that have none yet (needs the AI checker); resolves when done
+    addMeanings(list) {
+      const need = (list || []).filter(x => x && x.w && !x.uz && !x.gone);
+      if (!need.length || !App.ai.url()) return Promise.resolve(false);
+      return App.uz.fetch(need.map(x => ({ text: x.w, context: x.ctx || '' }))).then(() => {
+        let changed = false;
+        need.forEach(x => {
+          const v = App.uz.get(x.w), k = x.key || keyOf(x.w);
+          if (v) Object.values(store()).forEach(m => {
+            const y = m && m[k];
+            if (y && y.w && !y.gone && !y.uz) { y.uz = v.uz; y.pos = y.pos || v.pos || ''; y.en = y.en || v.en || ''; y.at = Date.now(); changed = true; }
+          });
+        });
+        if (changed) App.save();
+        return changed;
+      }, () => false);
     },
     // ---- the word warm-up: a new word comes the day after you add it, then after 1, 2, 4, 7, 15 and 30 days ----
     // every word once (one you took from two articles is one word): { key, id, w, uz, pos, en, ctx, box, due, … }
@@ -95,7 +126,7 @@
     all() {
       return Object.keys(store()).map(id => {
         const ws = App.myWords.list(id), art = App.articles && App.articles.byId(id), k = kits()[id];
-        return { id, title: (art && art.title) || (k && k.title) || 'An article', words: ws, at: ws.reduce((n, x) => Math.max(n, x.added || x.at || 0), 0) };
+        return { id, own: id === OWN, title: id === OWN ? 'Saved from your practice' : (art && art.title) || (k && k.title) || 'An article', words: ws, at: ws.reduce((n, x) => Math.max(n, x.added || x.at || 0), 0) };
       }).filter(x => x.words.length).sort((a, b) => b.at - a.at);
     }
   };

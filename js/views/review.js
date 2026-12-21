@@ -4,7 +4,7 @@
 //    words in the passage (transcript) that mean the same — and can check them with the answer key's pairs. It is the
 //    test screen again, with the passage (Listening: the player and the transcript) beside the questions and a note
 //    under each wrong question. The key's pairs for the questions you got right are listed below.
-// 3. a short synonym quiz (your pairs and the key's are saved to your synonyms, Progress → Words & phrases)
+// 3. a short synonym quiz (your pairs and the key's are saved to your synonyms, Progress → Words)
 (function () {
   const App = window.App, esc = App.esc;
   const STEPS = ['Mistakes', 'Keywords & synonyms', 'Synonym quiz'];
