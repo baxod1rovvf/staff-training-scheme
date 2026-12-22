@@ -98,7 +98,7 @@
   }
 
   // your word bank: the words you collected from articles, by article, and the ones you saved anywhere else ("Saved from
-  // your practice"). They come to the daily warm-up, and the ones from the article you read last are on the screen when
+  // your practice"). They come to the daily warm-up, and the ones from the article you read today are on the screen when
   // you speak and write on its subject.
   function artWords() {
     const arts = App.myWords ? App.myWords.all() : [], due = App.myWords ? App.myWords.due() : [];
@@ -109,7 +109,7 @@
         : '<h3><a href="#/articles/' + esc(x.id) + '">' + esc(x.title) + '</a></h3><a class="link small" href="#/articles/' + esc(x.id) + '/words">Practise →</a>') + '</div>' +
       '<ul class="mywords">' + x.words.map(w => '<li><b>' + esc(w.w) + '</b>' + (w.uz ? '<span lang="uz">' + esc(w.uz) + '</span>' : '') +
         '<button class="link small" data-unmine="' + esc(x.id) + '" data-w="' + esc(w.w) + '" aria-label="Remove “' + esc(w.w) + '”">×</button></li>').join('') + '</ul></div>').join('')
-      : '<p class="muted small">Select or double-tap a word you want to learn on any page and press <b>+ Add to my word bank</b>, or press <b>+ Save</b> next to the AI\'s better words. The words from the article you read last are on the screen in speaking (Parts 2 and 3) and Writing Task 2.</p>') + '</section>';
+      : '<p class="muted small">Select or double-tap a word you want to learn on any page and press <b>+ Add to my word bank</b>, or press <b>+ Save</b> next to the AI\'s better words. The words from the article you read today are on the screen in speaking (Parts 2 and 3) and Writing Task 2.</p>') + '</section>';
   }
   function words(box) {
     const all = App.words.all(), due = App.words.due();

@@ -34,7 +34,7 @@
       '<label class="field">Target band<select id="obBand">' + [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map(b => '<option' + (b === s.settings.targetBand ? ' selected' : '') + '>' + b + '</option>').join('') + '</select></label></div>' +
       '<div class="row"><button class="btn" id="obSave">Save</button><button class="btn ghost" id="obSkip">Skip</button></div></section>' : '';
 
-    // speaking and writing on the subject of the article you read last (today or yesterday)
+    // speaking and writing on the subject of the article you read today; before you read it, they say to read it first
     const link = App.topic && !day.rest ? App.topic.linked() : null;
     const cards = day.tasks.map(t => {
       const att = day.done[t.skill] && s.attempts[day.done[t.skill]], onTopic = link && !att && (t.skill === 'speaking' || t.skill === 'writing');
@@ -43,9 +43,11 @@
       if (!test) return '<article class="task empty">' + App.skillIcon(t.skill) + '<div class="task-body"><h3>' + App.skillName[t.skill] + '</h3><p class="muted">No ' + t.skill + ' tests in the library yet. Add one in the <a href="#/constructor">Constructor</a>.</p></div></article>';
       const open = att ? '#/attempt/' + att.id : kitTest ? '#/test/' + encodeURIComponent(kitTest.id) : App.plan.taskHref(t);
       const draft = !att && t.skill !== 'speaking' && (s.drafts[test.id] || Object.values(s.attempts).some(a => a.testId === test.id && !a.finishedAt && App.partsKey(a.parts) === App.partsKey(t.parts)));
+      const source = test.source && t.skill !== 'speaking' ? '<p class="small muted">' + esc(test.source) + '</p>' : '';
+      const early = App.topic && !link && !att && !draft && (t.skill === 'speaking' || t.skill === 'writing');
       return '<article class="task' + (att ? ' is-done' : '') + '">' + App.skillIcon(t.skill) +
         '<div class="task-body"><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(test, t.parts) + (t.redo ? ' · redo' : '') + '</p><h3>' + esc(kitCard ? kitCard.title : test.title) + '</h3>' +
-        (onTopic && (kitCard || kitTest || !link.kit) ? App.topic.taskLine(link, t) : test.source && t.skill !== 'speaking' ? '<p class="small muted">' + esc(test.source) + '</p>' : '') +
+        (onTopic && (kitCard || kitTest || !link.kit) ? App.topic.taskLine(link, t) : early ? '<div data-read-first="' + t.skill + '">' + (App.topic.readFirst(t.skill) || source) + '</div>' : source) +
         (att ? '<p class="done-line">✓ ' + esc(resultLine(att)) + '</p><p class="undo-line">' + App.undoButton(att, true) + '</p>' : '') + '</div>' +
         '<a class="btn' + (att ? ' ghost' : '') + '" href="' + open + '">' + (att ? 'See analysis' : draft ? 'Continue' : 'Start') + '</a></article>';
     }).join('');

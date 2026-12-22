@@ -200,8 +200,8 @@
   const leastUsed = (list, counts, k) => App.shuffle(list).sort((x, y) => (counts[x.id] || 0) - (counts[y.id] || 0)).slice(0, k);
   // n of a topic's questions, picked at random but asked in their own order (the first ones open the topic)
   const pick = (qs, n) => App.shuffle(qs.map((q, i) => i)).slice(0, n).sort((x, y) => x - y).map(i => qs[i]);
-  // the article whose words you collected are on the screen in Parts 2 and 3: the one you read last (today or
-  // yesterday), unless you already did a speaking test with it on an earlier day
+  // the article whose words you collected are on the screen in Parts 2 and 3: the one you read today,
+  // unless you already did a speaking test with it on an earlier day
   function wordsFrom() {
     if (!App.topic || !App.myWords) return '';
     const c = App.topic.speakingCard();
@@ -218,7 +218,7 @@
     // 4 + 4 + 3 questions: the topic with the fewest questions gives 3 (wherever it comes in the test)
     const bySize = topics.slice().sort((x, y) => y.questions.length - x.questions.length);
     topics.forEach(t => pick(t.questions, bySize.indexOf(t) < 2 ? 4 : 3).forEach(q => p1.push({ topic: t.topic, q })));
-    // Parts 2 & 3 on the subject of the article you read last, when there is one
+    // Parts 2 & 3 on the subject of the article you read today, when there is one
     const kitCard = App.topic ? App.topic.speakingCard() : null;
     const card = kitCard || leastUsed(bank.cards, used('card'), 1)[0] || null;
     return { topics: topics.map(t => t.id), p1, card, p3: card ? card.part3.slice(0, 5) : [], kit: kitCard ? kitCard.kit : '', art: wordsFrom() };
@@ -388,7 +388,7 @@
       const s = st(), title = s.l ? '“' + esc(s.l.title || 'your article') + '”' : '';
       if (s.s === 'none') {
         const id = App.articles && App.articles.list().length ? App.articles.todayId() : null;
-        return '<p class="kit-note muted">Parts 2 and 3 are on a general subject: no article was marked as read today or yesterday. ' +
+        return '<p class="kit-note muted">Parts 2 and 3 are on a general subject: ' + (id ? 'you haven\'t marked today\'s article as read yet' : 'you haven\'t read an article today') + '. ' +
           (id ? '<a href="#/articles/' + esc(id) + '">Read today\'s article</a>' : 'Read an article') + ', add the words you want to use to your word bank and press <b>I\'ve read it</b> at the end — then they are on its subject, with your words on the screen.</p>';
       }
       if (s.s === 'missing' && artsReady && !App.articles.byId(s.l.id)) return '<p class="kit-note muted">The questions on ' + title + ' have not been made yet, and the article is not on this device. Open it on the device that has your article pack (or add the pack in Settings).' + wordsLine() + '</p>';

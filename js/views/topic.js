@@ -1,7 +1,7 @@
 // After an article: your own words and its "topic kit".
 // - While you read, you pick the words you want to use yourself: select or double-tap a word and press "+ Add to my word
 //   bank" (App.myWords, kept per article in reading.mine). Speaking (Parts 2 and 3) and Writing Task 2 show the words you
-//   took from the article you read last (today or yesterday), ticked as you use them. On the word cards page you can write
+//   took from the article you read today, ticked as you use them. On the word cards page you can write
 //   your own sentence with each word and the AI says whether you used it well.
 // - After "I've read it" the AI writes Speaking Part 2 & 3 and Writing Task 1 & 2 questions on the article's subject.
 (function () {
@@ -137,10 +137,11 @@
     error: id => errors[id] || '',
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     used: usedIn,
-    // the article whose subject speaking and writing use: the one you read last, today or yesterday
+    // the article whose subject today's speaking and writing use: the one you read today (the last one, if you read
+    // more). Yesterday's never comes back: until today's is read, the task says to read it first (readFirst).
     linked() {
-      const read = readAt(), t = App.today(), y = App.addDays(t, -1);
-      const ids = Object.keys(read).filter(id => { const k = App.dateKey(new Date(read[id])); return k === t || k === y; });
+      const read = readAt(), t = App.today();
+      const ids = Object.keys(read).filter(id => App.dateKey(new Date(read[id])) === t);
       if (!ids.length) return null;
       const id = ids.sort((a, b) => read[b] - read[a])[0], kit = kits()[id] || null;
       const art = App.articles && App.articles.byId(id);
@@ -291,7 +292,12 @@
   // a line on the article card: what the article is for today
   App.topic.cardLine = (id, read) => {
     const t = todayTasks()[0], n = App.myWords.list(id).length;
-    if (!read) return t ? '<p class="small kit-hint">Read it first — today\'s ' + taskName(t) + ' will be on its subject. Add the words you want to use to your word bank as you read.</p>' : '';
+    if (!read) {
+      if (!t) return '';
+      const l = App.topic.linked();   // (another article, read today)
+      return '<p class="small kit-hint">' + (l ? 'Today\'s ' + taskName(t) + ' is on “' + esc(l.title) + '”, which you read today. Read this one too and it will be on this subject instead.'
+        : 'Read it first — today\'s ' + taskName(t) + ' will be on its subject. Add the words you want to use to your word bank as you read.') + '</p>';
+    }
     return '<p class="done-line">✓ Read' + (n ? ' · ' + n + ' word' + (n === 1 ? '' : 's') + ' in your word bank' : '') + '</p>';
   };
   // a line on a speaking or writing task card, when it is on the article's subject
@@ -305,7 +311,18 @@
     if (n && t.skill === 'speaking') return '<p class="small kit-line"><a href="#/articles/' + esc(l.id) + '/words">Your ' + n + ' word' + (n === 1 ? '' : 's') + '</a> from “' + esc(l.title) + '” on the screen in Parts 2 and 3</p>';
     return '';
   };
+  // the same card before you have read today's article: it says so, instead of showing another subject
+  App.topic.readFirst = skill => {
+    if (App.topic.linked() || !App.ai.url() || !App.articles || !App.articles.list().length) return '';
+    const art = App.articles.byId(App.articles.todayId());
+    if (!art || readAt()[art.id]) return '';
+    return '<p class="small kit-line">Read today\'s article first: <a href="#/articles/' + esc(art.id) + '">“' + esc(art.title) + '”</a> — then ' +
+      (skill === 'speaking' ? 'Parts 2 and 3 are' : 'this task is') + ' on its subject</p>';
+  };
   App.topic.wireToday = el => {
+    // (the list of articles may load after the page is drawn)
+    const first = App.$$('[data-read-first]', el);
+    if (first.length && App.articles) App.articles.ready().then(() => first.forEach(x => { const h = App.topic.readFirst(x.dataset.readFirst); if (h) x.innerHTML = h; }));
     App.$$('[data-kit-retry]', el).forEach(b => b.onclick = () => App.topic.make(b.dataset.kitRetry));
     App.onLeave(App.topic.onChange(() => { if (App.currentHash === '#/today' || App.currentHash === '' || App.currentHash === '#/') App.render(); }));
     const l = App.topic.linked();
@@ -367,10 +384,6 @@
     let go = '';
     if (t && t.skill === 'speaking') go = '<p>Today\'s speaking shows these words in Parts 2 and 3' + (k && App.topic.speakingCard() ? ' — Part 2: <b>' + esc(k.card.title) + '</b>' : '') + '.</p><a class="btn" href="#/test/speaking-exam">Start today\'s speaking</a>';
     else if (t && t.skill === 'writing' && App.topic.writingTest(t.task)) { const wt = App.topic.writingTest(t.task); go = '<p>Today\'s writing is on this subject — Task ' + wt.task + ': <b>' + esc(wt.title) + '</b>.</p><a class="btn" href="#/test/' + esc(wt.id) + '">Start today\'s writing</a>'; }
-    else if (mine) {
-      const next = (App.DAYS[App.plan.tomorrowType()] || []).find(x => x.skill === 'speaking' || (x.skill === 'writing' && x.task === 2));   // (Task 1 shows its structures instead)
-      go = next ? '<p class="muted">Tomorrow\'s ' + (next.skill === 'speaking' ? 'speaking (Part 2 & 3)' : 'writing (Task ' + next.task + ')') + ' will show them too — unless you read another article first.</p>' : '';
-    }
     const extra = k ? [k.task1 && App.topicTest('kit-' + id + '-w1'), k.task2 && App.topicTest('kit-' + id + '-w2')].filter(Boolean) : [];
     return go || extra.length ? '<section class="card kit-next"><h2>Use them</h2>' + go +
       (extra.length ? '<p class="small muted">Writing practice on this subject: ' + extra.map(w => '<a class="link" href="#/test/' + esc(w.id) + '">Task ' + w.task + ' · ' + esc(w.title) + '</a>').join(' · ') + '</p>' : '') + '</section>' : '';
