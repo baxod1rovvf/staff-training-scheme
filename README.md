@@ -74,6 +74,11 @@ shows the version; *Test* in Settings says whether it hears your recordings). An
 listen, so Pronunciation isn't marked, and a very old one gives a full speaking test the average of its answers instead of
 one mark for the whole test (the page says so).
 
+**Old speaking marks.** Until 22 December 2026 the AI read only the browser's text of a speaking test and was too strict.
+*Progress* (and the page of each such test) offers *Mark again from my recordings*: every answer is listened to, one at a
+time, then the whole test is marked, and the estimate follows. It has to be done on the device with the recordings. The old
+marks stay until the new ones are there, and a run that stopped halfway goes on with the answers that are left.
+
 **Recordings.** For the marks, each speaking answer is sent through your worker to Google Gemini as a small sound file (16 kHz
 mono, about 2.5 MB a minute). The worker passes it on and keeps nothing; on Gemini's free plan Google may use what it gets
 to improve its products. If a recording can't be sent, the answer is marked from its text, without Pronunciation. The copy

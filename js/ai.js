@@ -8,8 +8,10 @@
     listens: status => !!status && Number(status.hears) >= 2,
     // Can the worker listen to a recording? (one from before 2026-12-22b only reads the transcript). Asked once per page;
     // after a "no" again a minute later, so a new worker is noticed. → true, false, or null when it couldn't be reached
-    async hears() {
+    // (fresh: ask again now after a "no")
+    async hears(fresh) {
       if (!App.ai.url()) return null;
+      if (fresh && hearing && !hearing.yes) hearing = null;
       if (!hearing || (!hearing.yes && Date.now() - hearing.at > 60000)) {
         const h = hearing = { at: Date.now(), yes: false };
         h.ask = App.ai.status().then(r => {

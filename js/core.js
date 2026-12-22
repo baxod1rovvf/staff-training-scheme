@@ -246,7 +246,9 @@
     // (the notepad of an analysis: the notes written last, whichever device got further with the rest)
     const wrote = x => (x.review && x.review.notesAt) || 0;
     out.attempts = both(mine.attempts, theirs.attempts, (a, b) => {
-      const k = tried(b) > tried(a) ? b : a, o = k === a ? b : a;
+      // (a speaking test marked again: the marks made last)
+      const again = (b.remarkedAt || 0) - (a.remarkedAt || 0);
+      const k = (again || tried(b) - tried(a)) > 0 ? b : a, o = k === a ? b : a;
       return wrote(o) > wrote(k) ? Object.assign({}, k, { review: Object.assign({}, k.review, { notes: o.review.notes, notesAt: o.review.notesAt }) }) : k;
     });
     out.days = both(mine.days, theirs.days, (a, b) => Object.assign({}, a, { done: Object.assign({}, b.done, a.done), finishedAt: a.finishedAt || b.finishedAt }));

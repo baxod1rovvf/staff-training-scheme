@@ -60,11 +60,13 @@
     box.innerHTML =
       '<section class="bands">' + skills.map((sk, i) => '<div class="bandcard">' + App.skillIcon(sk) + '<span>' + App.skillName[sk] + '</span><b>' + App.bandText(est[i]) + '</b></div>').join('') +
       '<div class="bandcard overall"><span>Overall estimate</span><b>' + App.bandText(all) + '</b><small>target ' + target + (daysLeft != null && daysLeft >= 0 ? ' · ' + daysLeft + ' days left' : '') + '</small></div></section>' +
+      '<div id="remark"></div>' +
       '<p class="small muted">Estimates use your last 3 results in each skill. Reading and Listening are scaled from one passage/part to the 40-question band table.</p>' +
       '<section class="card"><h2>This week</h2><div class="weekstats"><div><b>' + tw.days + '</b> / 7' + diff(tw.days, lw.days) + '<span>full days</span></div><div><b>' + tw.tasks + '</b>' + diff(tw.tasks, lw.tasks) + '<span>tasks done</span></div><div><b>' + tw.words + '</b>' + diff(tw.words, lw.words) + '<span>new words</span></div><div><b>' + bank.filter(w => w.box >= 3).length + '</b><span>words learned (right 3 times in a row)</span></div></div></section>' +
       '<section class="trends">' + skills.map(sk => '<div class="card"><h3>' + App.skillName[sk] + '</h3>' + App.trendSVG(App.attemptsBySkill(sk).filter(a => bandOf(a) > 0).slice(-12).map(a => ({ label: when(a.finishedAt) + ' · ' + title(a), band: bandOf(a) })), target) + '</div>').join('') + '</section>' +
       '<div class="cols"><section class="card"><h2>Accuracy by question type</h2>' + (typeRows.length ? '<ul class="hbars">' + typeRows.map((r, i) => '<li><span>' + esc(r.k) + ' <small class="muted">(' + r.n + ')</small></span><div class="hbar"><i style="width:' + r.pct + '%" class="' + (i === 0 && typeRows.length > 1 ? 'weak' : '') + '"></i></div><b>' + r.pct + '%</b></li>').join('') + '</ul>' + (typeRows.length > 1 ? '<p class="small">Weakest: <b>' + esc(typeRows[0].k) + '</b> — practise this type next.</p>' : '') : '<p class="muted small">Finish a Reading or Listening test to see this.</p>') + '</section>' +
       '<section class="card"><h2>Why you lose marks</h2>' + (reasonRows.length ? '<ul class="hbars">' + reasonRows.map(r => '<li><span>' + esc(r) + '</span><div class="hbar"><i style="width:' + (reasons[r] / reasons[reasonRows[0]] * 100) + '%"></i></div><b>' + reasons[r] + '</b></li>').join('') + '</ul>' : '<p class="muted small">After a test, tag each mistake with a reason (“Missed the paraphrase”, “Not Given trap”…). The most common ones show up here.</p>') + '</section></div>';
+    App.remark.box(App.$('#remark', box), () => overview(box));
   }
 
   function mistakes(box) {
@@ -138,10 +140,11 @@
 
   function speaking(box) {
     const list = App.attemptsBySkill('speaking').reverse();
-    box.innerHTML = list.length ? '<p class="small muted">Listen to an old recording next to a new one — it\'s the clearest way to hear your progress. Recordings stay on the device you used.</p><ul class="history">' + list.map(a => {
+    box.innerHTML = '<div id="remark"></div>' + (list.length ? '<p class="small muted">Listen to an old recording next to a new one — it\'s the clearest way to hear your progress. Recordings stay on the device you used.</p><ul class="history">' + list.map(a => {
       const t = App.getTest(a.testId) || {}, first = (a.answers || []).find(x => x.clip);
       return '<li class="card hrow"><span class="eyebrow">' + (a.exam ? 'Full test' : 'Part ' + (t.part || '?')) + ' · ' + when(a.finishedAt) + '</span><b><a href="#/attempt/' + a.id + '">' + esc(t.title || '(deleted)') + '</a></b>' + (first ? '<audio controls data-clip="' + esc(first.clip) + '"></audio>' : '<span></span>') + '<span class="bandpill">' + (a.ai ? App.bandText(a.ai.band) : '–') + '</span></li>';
-    }).join('') + '</ul>' : '<p class="muted">Your speaking recordings will be kept here, so you can compare month 1 with month 3.</p>';
+    }).join('') + '</ul>' : '<p class="muted">Your speaking recordings will be kept here, so you can compare month 1 with month 3.</p>');
+    App.remark.box(App.$('#remark', box), () => speaking(box));
     App.$$('audio[data-clip]', box).forEach(au => App.clips.get(au.dataset.clip).then(b => { if (b) au.src = URL.createObjectURL(b); else au.remove(); }).catch(() => au.remove()));
   }
 })();
