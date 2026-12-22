@@ -44,9 +44,11 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-22a';
+const VERSION = '2026-12-22b';
+const HEARS = 2;                 // it listens to recordings (1 = the first try, whose "heard" could be a copy of the browser's text)
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
+const LISTEN_HEDGE_SECONDS = 12; // feedback on a spoken answer: you wait for it during the test
 const MARK_HEDGE_SECONDS = 30;   // marking takes a full model longer: give it more time before a second model is asked too
 const PER_MINUTE = { writing: 8, speaking: 30, analyse: 8, translate: 30, topic: 4, usage: 20, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
 const MAX_SYNC_BYTES = 4 * 1024 * 1024;
@@ -130,15 +132,26 @@ function pickModels(list) {
 // that is missing (404), busy (500/503/504) or out of today's free limit (429) hands over to the next one straight away.
 // Only a refused key stops everything.
 const NEXT_MODEL = [404, 429, 500, 502, 503, 504];
-async function askGemini(env, system, prompt, config, hedgeSeconds, marking, sound) {
-  const bodyFor = requestBody(system, prompt, config, sound);
-  const models = marking ? forMarking(await modelList(env), env) : await modelList(env);
-  const fails = [], ctrls = [];
+// A model that just failed rests: for a few minutes it is asked last, so the next request doesn't wait for it again
+// (404: retired · 429: out of its free limit · 5xx: busy · no answer for half a minute). Kept while the worker stays awake.
+const resting = new Map();
+const REST_MINUTES = { 404: 360, 429: 10 };
+const rest = (model, status) => resting.set(model, Date.now() + (REST_MINUTES[status] || 2) * 60000);
+// avoid: models that gave a useless answer to this very request
+function inOrder(models, avoid) {
+  const now = Date.now(), late = m => ((avoid || []).includes(m) ? 2 : 0) + ((resting.get(m) || 0) > now ? 1 : 0);
+  return models.slice().sort((a, b) => late(a) - late(b));
+}
+async function askGemini(env, system, prompt, config, opts) {
+  const hedgeSeconds = opts.hedge, bodyFor = requestBody(system, prompt, config, opts.sound), list = await modelList(env);
+  const models = inOrder(opts.marking ? forMarking(list, env) : list, opts.avoid);
+  const fails = [], ctrls = [], since = new Map();
   return new Promise(resolve => {
     let next = 0, running = 0, done = false, hedge = null;
     const finish = r => {
       if (done) return;
       done = true; clearTimeout(hedge); clearTimeout(all); ctrls.forEach(c => c.abort());
+      since.forEach((t, m) => { if (Date.now() - t > 30000) rest(m, 504); });
       resolve(r);
     };
     const launch = () => {
@@ -146,12 +159,13 @@ async function askGemini(env, system, prompt, config, hedgeSeconds, marking, sou
       clearTimeout(hedge);
       if (next >= models.length) { if (!running) finish(failure(fails)); return; }
       const model = models[next++], ctrl = new AbortController();
-      ctrls.push(ctrl); running++;
+      ctrls.push(ctrl); running++; since.set(model, Date.now());
       tryModel(env, model, bodyFor, ctrl.signal).then(r => {
-        running--;
         if (done) return;
-        if (r.ok) return finish(r);
+        running--; since.delete(model);
+        if (r.ok) { resting.delete(model); return finish(r); }
         fails.push(r.last);
+        if (NEXT_MODEL.includes(r.last.status)) rest(model, r.last.status);
         if (r.fatal) return finish(failure(fails));
         launch();
       });
@@ -229,22 +243,26 @@ function parseJson(text) {
 }
 async function askJson(env, system, prompt, temperature, opts) {
   opts = opts || {};
-  const r = await askGemini(env, system, prompt, { maxOutputTokens: opts.tokens || 8000, temperature: temperature == null ? 0.2 : temperature, responseMimeType: 'application/json' }, opts.hedge, opts.marking, opts.sound);
+  const r = await askGemini(env, system, prompt, { maxOutputTokens: opts.tokens || 8000, temperature: temperature == null ? 0.2 : temperature, responseMimeType: 'application/json' }, opts);
   if (!r.ok) return r;
   const json = parseJson(r.text);
-  return json && typeof json === 'object' ? { ok: true, model: r.model, json } : { ok: false, shape: true, status: 502, error: 'The AI did not answer in the right shape' };
+  return json && typeof json === 'object' ? { ok: true, model: r.model, json } : { ok: false, shape: true, model: r.model, status: 502, error: 'The AI did not answer in the right shape' };
 }
-// For marking: the answer must give a band for every criterion. A broken or half answer is asked for once more, quietly
-// (Google failing is not asked again: every model was tried already).
-async function askMarks(env, system, prompt, keys, sound) {
-  const good = o => o && o.criteria && keys.every(k => band(o.criteria[k] && o.criteria[k].band) > 0);
+// For marking: the answer must give a band for every criterion (and, with a recording, prove that it listened). A broken or
+// half answer is asked for once more, quietly, from another model (Google failing is not asked again: every model was tried
+// already).
+async function askMarks(env, system, prompt, keys, opts) {
+  opts = opts || {};
+  const good = o => o && o.criteria && keys.every(k => band(o.criteria[k] && o.criteria[k].band) > 0) && (!opts.proof || opts.proof(o));
+  const t0 = Date.now(), avoid = [];
   let r;
-  for (let i = 0; i < 2; i++) {
-    r = await askJson(env, system, prompt, 0.2, { tokens: 12000, hedge: MARK_HEDGE_SECONDS, marking: true, sound });
+  for (let i = 0; i < 2 && Date.now() - t0 < 60000; i++) {
+    r = await askJson(env, system, prompt, 0.2, { tokens: 12000, hedge: opts.hedge || MARK_HEDGE_SECONDS, marking: true, sound: opts.sound, avoid });
     if (r.ok && good(r.json)) return r;
     if (!r.ok && !r.shape) return r;
+    avoid.push(r.model);
   }
-  return { ok: false, status: 502, error: 'The AI did not give a band for every part of the mark — try again' };
+  return { ok: false, status: 502, useless: true, error: 'The AI did not give a band for every part of the mark — try again' };
 }
 const fixList = (a, n, len) => list(a, n).map(t => clip(t, len)).filter(Boolean);
 const fixMistakes = a => list(a, 10).map(m => ({ wrong: clip(m && m.wrong, 500), right: clip(m && m.right, 500), why: clip(m && m.why, 300) }))
@@ -402,20 +420,22 @@ const PART_AIM = {
   3: 'Part 3 answers should be extended (about 50–120 words): an opinion, reasons, examples, comparisons.'
 };
 // A 5 is for real limits, not for a few slips: in tests the smaller models described band 6 in the comment and then wrote 5.
-// So the AI also says whether the band 6 features are all there ("band6"); if they are, the band is at least 6, because the
-// descriptors give a band to whoever fully fits its positive features.
-const S_FAIR = 'What a mistake costs: mistakes are normal in every band below 9, so never pick a low band because you found a ' +
-  'few; look at the whole answer against the descriptors. Before its band, answer "band6" (true or false) in each criterion: ' +
-  'does the answer show the band 6 features? Fluency and Coherence: keeps going and is willing to give long turns, even if ' +
-  'repetition, self-correction or hesitation break the thread at times (5 only if the student depends on repetition, ' +
-  'self-correction or slow speech to keep going). Lexical Resource: enough words to talk about the topic at length and the ' +
-  'meaning is clear, even when some words are not the best ones (5 only if the vocabulary limits what the student can say or ' +
-  'attempts to paraphrase often fail). Grammatical Range and Accuracy: simple and complex sentences are mixed, and mistakes — ' +
-  'even frequent ones in the complex sentences — rarely stop you understanding (5 only if the complex structures are few in ' +
-  'kind and nearly always wrong; 7 if error-free sentences are frequent). With "band6": true the band is 6 or more; with false ' +
-  'it is 5 or less, and the comment names the limits that are really there — a few slips are not such a limit. Do not be kinder ' +
-  'than an examiner either: a weak answer gets its low band. ';
-const fixSpoken = (c, enough) => { const x = fixCriterion(c); if (enough && c && /^(true|yes)$/i.test(String(c.band6)) && x.band < 6) x.band = 6; return x; };
+// So the AI first answers plain facts, true or false. They are the features of band 6 in the descriptors, and the descriptors
+// give a band to whoever fully fits its features: with the facts of a criterion true, its band is at least 6.
+const FACTS = { fluency: ['keepsGoing'], lexical: ['enoughWords', 'meaningClear'], grammar: ['simpleAndComplex', 'mistakesRarelyConfuse'], pronunciation: ['easyToUnderstand'] };
+const S_FAIR = pron => 'What a mistake costs: mistakes are normal in every band below 9, so never pick a low band because you found ' +
+  'a few; look at the whole answer against the descriptors. Before the bands, answer the "facts" with true or false. ' +
+  'keepsGoing: the student keeps talking for as long as this part asks and does not depend on repetition, self-correction or ' +
+  'slow speech to do it (some repetition, hesitation or "um" is fine). enoughWords: they have enough words to talk about the ' +
+  'topic at length. meaningClear: the meaning is clear, even where a word is not the best one. simpleAndComplex: they use both ' +
+  'simple sentences and complex ones (because, when, if, who, that…). mistakesRarelyConfuse: grammar mistakes, even frequent ' +
+  'ones, rarely make the meaning hard to follow. ' + (pron ? 'easyToUnderstand: the pronunciation can generally be understood without much effort. ' : '') +
+  'These are the features of band 6. Fluency and Coherence is 6 or more if keepsGoing is true; Lexical Resource if enoughWords ' +
+  'and meaningClear are; Grammatical Range and Accuracy if simpleAndComplex and mistakesRarelyConfuse are (7 if error-free ' +
+  'sentences are frequent)' + (pron ? '; Pronunciation if easyToUnderstand is' : '') + '. Give 5 or less only for real limits — ' +
+  'in Grammar: the complex structures are few in kind and nearly always wrong — and name them in the comment; a few slips are ' +
+  'not such a limit. Do not be kinder than an examiner either: a weak answer has false facts and gets its low band. ';
+const isTrue = v => /^(true|yes)$/i.test(String(v));
 
 // sound: the recording of these answers (base64 bytes of a WAV), or null
 async function checkSpeaking(q, env, sound) {
@@ -430,25 +450,23 @@ async function checkSpeaking(q, env, sound) {
   const parts = Array.from(new Set(answers.map(a => a.part))).sort();
   const research = Number(q.prep) > 60, one = !whole && answers.length === 1;   // (a practice test of one part sends several answers)
   const listens = !!sound && !whole, notes = whole && answers.some(a => a.pron), pron = listens || notes;
+  const seconds = answers.reduce((n, a) => n + a.seconds, 0);
   const keys = ['fluency', 'lexical', 'grammar'].concat(pron ? 'pronunciation' : []);
   const system =
-    'You are a trained, fair IELTS Speaking examiner. You get ' + (listens ? 'the RECORDING and ' : '') + 'an automatic transcript of a ' +
+    'You are a trained, fair IELTS Speaking examiner. You get ' + (listens ? 'the RECORDING' : 'an automatic transcript') + ' of a ' +
     'student\'s ' + (whole ? 'whole Speaking test (Parts ' + parts.join(', ') + ')' : one ? 'answer in Speaking Part ' + answers[0].part : answers.length + ' answers in Speaking Part ' + answers[0].part) +
-    ', with how long each answer took and its speed in words per minute. Mark with the official IELTS Speaking band ' +
+    ', with how long each answer took' + (listens ? '' : ' and its speed in words per minute') + '. Mark with the official IELTS Speaking band ' +
     'descriptors below (Fluency and Coherence, Lexical Resource, Grammatical Range and Accuracy' + (pron ? ', Pronunciation' : '') + ').\n\n' +
     S_BANDS + (pron ? S_PRON : '') + '\n' + HOW_TO_MARK +
     (whole ? 'Rate the AVERAGE performance across all the parts of the test, as the descriptors say, not the best or the worst answer. '
       : one ? 'This is one answer: it gives less evidence than a whole test, so mark what it shows. '
       : 'Rate the AVERAGE performance across these answers, not the best or the worst one. ') +
     (listens
-      ? 'Listen to the whole recording first' + (one ? '' : ' (the answers come one after another, in the order of the questions)') + '. The transcript was written by the browser\'s speech recognition, which mishears ' +
-        'words and drops others: when it differs from what you hear, the recording is right. Write in "heard" what the student really ' +
+      ? 'Listen to the whole recording first' + (one ? '' : ' (the answers come one after another, in the order of the questions)') + ' and type in "heard" what the student really ' +
         'said, one text for each answer, word for word with punctuation: keep every grammar mistake, wrong word, repeated word, "um" and ' +
-        '"er" exactly as you hear it, never correct or complete it, and never add words that were not said (if the recording ends ' +
-        'early or a part is silent, use the transcript there). Mark only what you hear, never the transcript. Pronunciation: judge the ' +
-        'sounds, word stress, rhythm, chunking, intonation and how easily the student is understood; an accent alone never lowers it. ' +
-        'Its "band6": can generally be understood throughout without much effort. In its comment name 1–3 words or sounds that were ' +
-        'unclear and say how to pronounce them. '
+        '"er" exactly as you hear it, never correct or complete it, and never add words that were not said. Then mark what you heard. ' +
+        'Pronunciation: judge the sounds, word stress, rhythm, chunking, intonation and how easily the student is understood; an ' +
+        'accent alone never lowers it. In its comment name 1–3 words or sounds that were unclear and say how to pronounce them. '
       : 'You cannot hear the student. ' + (notes
         ? 'An examiner who listened wrote how the pronunciation was in the answers (given with them): mark Pronunciation only from those notes, as their average, the long turn counting most; in its comment say what to work on. '
         : 'So do NOT mark pronunciation. ') +
@@ -457,13 +475,13 @@ async function checkSpeaking(q, env, sound) {
         'no punctuation. First work out what the student must have said: where a word does not fit but a similar-sounding one does, ' +
         'the computer misheard it (for example "our dogs our jokes", "he pooped" for "he put", "on friendly" for "unfriendly"). Such a ' +
         'word never counts in any criterion and is never listed or quoted as a mistake. If you cannot tell who made the slip, it is not a mistake. ') +
-    'Use the timing for fluency only roughly (the computer drops words): fluent speech is usually about 110–170 words per ' +
+    'Use the timing for fluency only roughly' + (listens ? '' : ' (the computer drops words)') + ': fluent speech is usually about 110–170 words per ' +
     'minute, but the number never decides the band alone. Long silences, or very short answers that do not go beyond a simple ' +
     'response, lower Fluency and Coherence (a one-sentence answer cannot show long turns: 4 at most for Fluency and Coherence, ' +
     'and a few simple words cannot show a wide range of vocabulary or grammar). ' +
     'Keep the criteria apart: Fluency and Coherence is about keeping going, hesitation, linking and how well the answers are ' +
     'developed — grammar mistakes do not lower it; word choice counts in Lexical Resource; grammar mistakes count only in ' +
-    'Grammatical Range and Accuracy' + (pron ? '; how words sound counts only in Pronunciation' : '') + '. ' + S_FAIR +
+    'Grammatical Range and Accuracy' + (pron ? '; how words sound counts only in Pronunciation' : '') + '. ' + S_FAIR(pron) +
     parts.map(p => PART_AIM[p]).join(' ') + ' ' +
     (research ? 'For Part 2 the student used a 10-minute "research mode" to prepare instead of the exam\'s 1 minute: mark the talk as it is, and say in the tips how it would sound with 1 minute. ' : '') +
     'Then help the student: list the most important grammar or word-choice mistakes (at most ' + (whole ? 8 : 5) + ') that the ' +
@@ -472,27 +490,40 @@ async function checkSpeaking(q, env, sound) {
     (whole ? 'Leave "improved" empty. '
       : 'Write "improved": a band-7.5 version of the student\'s own ' + (one ? 'answer' : 'answers, one after another, each starting with its question number') +
         ', keeping their ideas and natural spoken style; make a very short answer as long as a good answer to that part should be. ') +
-    'Reply with JSON only, exactly: {' + (listens ? '"heard":["' + (one ? '' : '","') + '"],' : '') + '"criteria":{' +
-    keys.map(k => '"' + k + '":{"comment":"","band6":"true or false","band":0}').join(',') + '},"strengths":["",""],' +
+    'Reply with JSON only, exactly: {' + (listens ? '"heard":["' + (one ? '' : '","') + '"],' : '') +
+    '"facts":{' + keys.map(k => FACTS[k].map(f => '"' + f + '":"true or false"').join(',')).join(',') + '},"criteria":{' +
+    keys.map(k => '"' + k + '":{"comment":"","band":0}').join(',') + '},"strengths":["",""],' +
     '"mistakes":[{"wrong":"","right":"","why":""}],"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
   const wpm = a => a.seconds > 3 ? Math.round(words(a.transcript) / a.seconds * 60) : 0;
+  // With the recording, the browser's text is not even shown: in tests the smaller models copied it into "heard", mistakes
+  // and all, instead of listening. Only a text the student corrected by hand is given.
   const prompt = 'IELTS Speaking ' + (whole ? 'test' : 'Part ' + answers[0].part) + '\n\n' + answers.map((a, i) =>
-    (whole ? 'Part ' + a.part + ', question ' + (i + 1) : one ? 'Question' : 'Question ' + (i + 1)) + ': ' + a.question + '\nAnswer (' + a.seconds + ' seconds, ' +
-    words(a.transcript) + ' words' + (wpm(a) ? ', ' + wpm(a) + ' words per minute' : '') +
-    (a.heard ? '; checked with the recording' : a.corrected ? '; the student corrected this transcript by hand' : '') + '):\n"""\n' + a.transcript + '\n"""' +
-    (a.pron ? '\nPronunciation, from the examiner who listened: band ' + a.pron.band + ' — ' + a.pron.comment : '')).join('\n\n');
-  const r = await askMarks(env, system, prompt, keys, listens ? sound : null);
-  // Google didn't take the recording → the marks from the text are better than none
-  if (!r.ok && r.refused && listens) return checkSpeaking(q, env, null);
+    (whole ? 'Part ' + a.part + ', question ' + (i + 1) : one ? 'Question' : 'Question ' + (i + 1)) + ': ' + a.question + '\n' +
+    (listens
+      ? 'Answer: in the recording, about ' + a.seconds + ' seconds.' + (a.corrected ? ' The student checked its text by hand and says it is:\n"""\n' + a.transcript + '\n"""' : '')
+      : 'Answer (' + a.seconds + ' seconds, ' + words(a.transcript) + ' words' + (wpm(a) ? ', ' + wpm(a) + ' words per minute' : '') +
+        (a.heard ? '; checked with the recording' : a.corrected ? '; the student corrected this transcript by hand' : '') + '):\n"""\n' + a.transcript + '\n"""' +
+        (a.pron ? '\nPronunciation, from the examiner who listened: band ' + a.pron.band + ' — ' + a.pron.comment : ''))).join('\n\n') +
+    (listens ? '\n\nThe words of ' + (one ? 'this answer' : 'these answers') + ' are ONLY in the sound file at the top of this message. Play it from start to end and type every word you hear into "heard". Do not mark before you have typed them.' : '');
+  // Did it really listen? About as many words as the browser counted, and not more than anyone can say in that time.
+  const heardOf = o => (Array.isArray(o.heard) ? o.heard : [o.heard]).map(t => clip(t, 4000).trim());
+  const proof = o => { const n = words(heardOf(o).join(' ')); return n >= Math.max(2, total * 0.5) && (!seconds || n <= seconds * 4.5 + 30); };
+  const r = await askMarks(env, system, prompt, keys, listens ? { sound, proof, hedge: LISTEN_HEDGE_SECONDS } : one ? { hedge: LISTEN_HEDGE_SECONDS } : {});
+  // Google didn't take the recording, or no model listened to it → the marks from the text are better than none
+  if (!r.ok && listens && (r.refused || r.useless)) return checkSpeaking(q, env, null);
   if (!r.ok) return { error: r.error, status: r.status };
   const o = r.json, criteria = {};
-  keys.forEach(k => { criteria[k] = fixSpoken((o.criteria || {})[k], total >= 20); });
+  const facts = o.facts || {}, enough = (listens ? words(heardOf(o).join(' ')) : total) >= 20;      // (a few words show nothing)
+  keys.forEach(k => {
+    criteria[k] = fixCriterion(o.criteria[k]);
+    if (enough && criteria[k].band < 6 && FACTS[k].every(f => isTrue(facts[f]))) criteria[k].band = 6;
+  });
   const result = {
     model: r.model, whole, criteria, band: overall(keys.map(k => criteria[k].band)),
     strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better),
     tips: fixList(o.tips, 3, 300), improved: whole ? '' : clip(o.improved, 6000).trim()
   };
-  if (listens) result.heard = answers.map((a, i) => clip((Array.isArray(o.heard) ? o.heard : [o.heard])[i], 4000).trim());
+  if (listens && heardOf(o).length === answers.length) result.heard = heardOf(o);
   return { result };
 }
 
@@ -693,7 +724,7 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     if (request.method === 'GET' && new URL(request.url).pathname === '/status') {
-      const body = JSON.stringify({ ok: true, version: VERSION, hears: true, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV,
+      const body = JSON.stringify({ ok: true, version: VERSION, hears: HEARS, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV,
         models: env.GEMINI_API_KEY ? await modelList(env) : [] });
       return new Response(body, { headers: Object.assign({ 'Content-Type': 'application/json' }, allowed(origin) ? cors(origin) : {}) });
     }
@@ -719,4 +750,4 @@ export default {
 };
 
 // for the tests (node): the pure helpers
-export { overall, checkWriting, checkSpeaking, analyse, translate, topic, usage, fixChart, fixCount, pickModels };
+export { overall, checkWriting, checkSpeaking, analyse, translate, topic, usage, fixChart, fixCount, pickModels, resting };

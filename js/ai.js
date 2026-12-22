@@ -4,14 +4,16 @@
   let hearing = null;
   App.ai = {
     url() { return (App.state.settings.aiUrl || (window.IELTS_CONFIG || {}).AI_URL || '').replace(/\/+$/, ''); },
-    // Can the worker listen to a recording? (one from before December 2026 only reads the transcript). Asked once per page;
+    // (2 = it proves that it listened; the first version that listened could copy the browser's text instead)
+    listens: status => !!status && Number(status.hears) >= 2,
+    // Can the worker listen to a recording? (one from before 2026-12-22b only reads the transcript). Asked once per page;
     // after a "no" again a minute later, so a new worker is noticed. → true, false, or null when it couldn't be reached
     async hears() {
       if (!App.ai.url()) return null;
       if (!hearing || (!hearing.yes && Date.now() - hearing.at > 60000)) {
         const h = hearing = { at: Date.now(), yes: false };
         h.ask = App.ai.status().then(r => {
-          h.yes = !!(r && r.hears);
+          h.yes = App.ai.listens(r);
           if (r && r.ok) return h.yes;
           h.at = 0; return null;
         });

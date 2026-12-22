@@ -92,7 +92,7 @@
   // what the AI heard takes the place of the browser's text — not of one you corrected, nor when it looks cut off or made up
   function hear(x, text) {
     const n = App.wordCount(text || ''), was = App.wordCount(x.transcript);
-    if (x.byHand || n < 2 || n < was * 0.5 || n > was * 2.5 + 20) return;
+    if (x.byHand || n < 2 || n < was * 0.5 || n > x.seconds * 4.5 + 30) return;
     x.transcript = text; x.heard = true;
   }
 
