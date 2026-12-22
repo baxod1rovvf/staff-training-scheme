@@ -4,9 +4,16 @@
 //                 tips, improved version }. Marked with the official Writing band descriptors (May 2023, written out
 //                 below); the worker counts the words and works out the overall band itself.
 //   - "speaking": { part: 1|2|3, questions: [..], answers: [{ question, transcript, seconds, part }] } → { result }
-//                 (fluency, vocabulary, grammar with the official Speaking band descriptors; pronunciation can't be judged
-//                 from a transcript, so it is left out). One answer → feedback on that answer; { whole: true } with the
-//                 answers of a full test (Parts 1–3) → one mark for the whole test, as an examiner gives it.
+//                 The four official criteria with the official Speaking band descriptors: Fluency and Coherence, Lexical
+//                 Resource, Grammatical Range and Accuracy, Pronunciation. One answer → feedback on that answer;
+//                 { whole: true } with the answers of a full test (Parts 1–3) → one mark for the whole test, as an examiner
+//                 gives it. With the recording (see below) the AI listens to the student: it marks Pronunciation, and
+//                 result.heard says what was really said, answer by answer. Without one it only reads the browser's
+//                 transcript, and Pronunciation is left out. For a whole test the site sends what was heard before:
+//                 each answer's { heard: true, pronunciation: { band, comment } }.
+//                 The recording: Content-Type text/plain, the JSON on the first line, then a 16 kHz mono WAV as base64.
+//                 The worker passes it on without unpacking it (the free plan has 10 ms of processor time) and never
+//                 keeps it.
 //   - "analyse":  { paragraphs: [text], questions: [{ n, text, answer }] } → { result: { evidence: { n: sentence },
 //                 synonyms: [{ n, q, p, uq, up }] } } — the answer sentences and the synonym table (the Constructor's
 //                 "Fill with AI" button, and tests that came without them). Sentences not found word for word in the
@@ -33,16 +40,17 @@
 //      Bindings → Add → KV namespace, variable name IELTS_KV, namespace "ielts".
 //   5. Open https://ielts-ai.<your-name>.workers.dev/status — it should say "ai": true (and "sync": true).
 //      If your address is different, put it into js/config.js (AI_URL) or the site's Settings page.
-// Free plan: Google may use what is sent to improve its products — don't put private details in essays.
+// Free plan: Google may use what is sent (essays, recordings) to improve its products — keep private details out of them.
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-21d';
+const VERSION = '2026-12-22a';
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
 const MARK_HEDGE_SECONDS = 30;   // marking takes a full model longer: give it more time before a second model is asked too
 const PER_MINUTE = { writing: 8, speaking: 30, analyse: 8, translate: 30, topic: 4, usage: 20, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
 const MAX_SYNC_BYTES = 4 * 1024 * 1024;
+const MAX_SOUND_BYTES = 18 * 1024 * 1024;   // base64; Google takes 20 MB in one request
 const seen = new Map();
 
 function allowed(origin) { return ALLOWED_ORIGINS.includes(origin) || LOCAL_ORIGIN.test(origin); }
@@ -122,7 +130,8 @@ function pickModels(list) {
 // that is missing (404), busy (500/503/504) or out of today's free limit (429) hands over to the next one straight away.
 // Only a refused key stops everything.
 const NEXT_MODEL = [404, 429, 500, 502, 503, 504];
-async function askGemini(env, system, prompt, config, hedgeSeconds, marking) {
+async function askGemini(env, system, prompt, config, hedgeSeconds, marking, sound) {
+  const bodyFor = requestBody(system, prompt, config, sound);
   const models = marking ? forMarking(await modelList(env), env) : await modelList(env);
   const fails = [], ctrls = [];
   return new Promise(resolve => {
@@ -138,7 +147,7 @@ async function askGemini(env, system, prompt, config, hedgeSeconds, marking) {
       if (next >= models.length) { if (!running) finish(failure(fails)); return; }
       const model = models[next++], ctrl = new AbortController();
       ctrls.push(ctrl); running++;
-      tryModel(env, model, system, prompt, config, ctrl.signal).then(r => {
+      tryModel(env, model, bodyFor, ctrl.signal).then(r => {
         running--;
         if (done) return;
         if (r.ok) return finish(r);
@@ -152,8 +161,28 @@ async function askGemini(env, system, prompt, config, hedgeSeconds, marking) {
     launch();
   });
 }
+// What is sent to Google, for one thinking setting (made once and used again for the next model). A recording is put between
+// the two halves of the JSON as it came: turning megabytes into JSON for every model would cost too much processor time.
+function requestBody(system, prompt, config, sound) {
+  const made = new Map(), HOLE = '"data":"@@SOUND@@"';
+  const parts = (sound ? [{ inlineData: { mimeType: 'audio/wav', data: '@@SOUND@@' } }] : []).concat({ text: prompt });
+  return think => {
+    const key = JSON.stringify(think);
+    if (made.has(key)) return made.get(key);
+    const json = JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts }],
+      generationConfig: think ? Object.assign({ thinkingConfig: think }, config) : config });
+    let body = json;
+    if (sound) {
+      const at = json.indexOf(HOLE) + 8, enc = new TextEncoder(), a = enc.encode(json.slice(0, at)), b = enc.encode(json.slice(at + 9));
+      body = new Uint8Array(a.length + sound.length + b.length);
+      body.set(a, 0); body.set(sound, a.length); body.set(b, a.length + sound.length);
+    }
+    made.set(key, body);
+    return body;
+  };
+}
 // One model. → { ok: true, model, text, ms } or { ok: false, last: { status, why }, fatal }
-async function tryModel(env, model, system, prompt, config, signal) {
+async function tryModel(env, model, bodyFor, signal) {
   const t0 = Date.now();
   // a little thinking: enough for marking, much faster. A model that doesn't take the setting is asked again without it.
   for (const think of [thinking(model), null]) {
@@ -162,8 +191,7 @@ async function tryModel(env, model, system, prompt, config, signal) {
       res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
         method: 'POST', signal,
         headers: { 'x-goog-api-key': env.GEMINI_API_KEY, 'content-type': 'application/json' },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: think ? Object.assign({ thinkingConfig: think }, config) : config })
+        body: bodyFor(think)
       });
     } catch (e) { return { ok: false, last: { status: 504, model, why: model + ' took too long' } }; }
     if (res.ok) {
@@ -187,7 +215,7 @@ function failure(fails) {
   if (fails.length && fails.every(f => f.status === 429)) return { ok: false, status: 502, error: "today's free limit is used up — try again tomorrow" };
   const last = fails[fails.length - 1] || { status: 504, why: '' };
   const plain = last.status === 504 ? 'Google took too long' : 'Google is busy — try again in a minute';
-  return { ok: false, status: 502, error: plain + ' (' + fails.map(f => (f.model || '') + ' ' + f.status).join(', ') + ')' };
+  return { ok: false, status: 502, refused: fails.some(f => f.status === 400), error: plain + ' (' + fails.map(f => (f.model || '') + ' ' + f.status).join(', ') + ')' };
 }
 // Gemini 2.x takes a thinking budget (tokens); Gemini 3 and the "-latest" names take a level.
 function thinking(model) { return /^gemini-2\./.test(model) ? { thinkingBudget: 1024 } : { thinkingLevel: 'low' }; }
@@ -201,18 +229,18 @@ function parseJson(text) {
 }
 async function askJson(env, system, prompt, temperature, opts) {
   opts = opts || {};
-  const r = await askGemini(env, system, prompt, { maxOutputTokens: opts.tokens || 8000, temperature: temperature == null ? 0.2 : temperature, responseMimeType: 'application/json' }, opts.hedge, opts.marking);
+  const r = await askGemini(env, system, prompt, { maxOutputTokens: opts.tokens || 8000, temperature: temperature == null ? 0.2 : temperature, responseMimeType: 'application/json' }, opts.hedge, opts.marking, opts.sound);
   if (!r.ok) return r;
   const json = parseJson(r.text);
   return json && typeof json === 'object' ? { ok: true, model: r.model, json } : { ok: false, shape: true, status: 502, error: 'The AI did not answer in the right shape' };
 }
 // For marking: the answer must give a band for every criterion. A broken or half answer is asked for once more, quietly
 // (Google failing is not asked again: every model was tried already).
-async function askMarks(env, system, prompt, keys) {
+async function askMarks(env, system, prompt, keys, sound) {
   const good = o => o && o.criteria && keys.every(k => band(o.criteria[k] && o.criteria[k].band) > 0);
   let r;
   for (let i = 0; i < 2; i++) {
-    r = await askJson(env, system, prompt, 0.2, { tokens: 12000, hedge: MARK_HEDGE_SECONDS, marking: true });
+    r = await askJson(env, system, prompt, 0.2, { tokens: 12000, hedge: MARK_HEDGE_SECONDS, marking: true, sound });
     if (r.ok && good(r.json)) return r;
     if (!r.ok && !r.shape) return r;
   }
@@ -294,6 +322,15 @@ const S_BANDS = 'FLUENCY AND COHERENCE\n' +
   '5: basic sentence forms fairly well controlled for accuracy; complex structures attempted but limited in range, nearly always contain errors and may need reformulation.\n' +
   '4: basic sentence forms and some error-free short utterances; subordinate clauses rare; turns are short, structures repetitive, errors frequent.\n' +
   '3: basic sentence forms attempted but grammatical errors are numerous, except in apparently memorised utterances.\n';
+const S_PRON = 'PRONUNCIATION\n' +
+  '9: a full range of phonological features to convey precise and/or subtle meaning; flexible use of features of connected speech sustained throughout; effortlessly understood throughout. Accent has no effect on intelligibility.\n' +
+  '8: a wide range of phonological features to convey precise and/or subtle meaning; can sustain appropriate rhythm; flexible use of stress and intonation across long utterances, despite occasional lapses; easily understood throughout; accent has minimal effect on intelligibility.\n' +
+  '7: all the positive features of band 6, and some, but not all, of the positive features of band 8.\n' +
+  '6: a range of phonological features, but control is variable; chunking generally appropriate, but rhythm may be affected by a lack of stress-timing and/or a rapid speech rate; some effective use of intonation and stress, but not sustained; individual words or phonemes may be mispronounced but this causes only occasional lack of clarity; can generally be understood throughout without much effort.\n' +
+  '5: all the positive features of band 4, and some, but not all, of the positive features of band 6.\n' +
+  '4: some acceptable phonological features, but the range is limited; some acceptable chunking, but frequent lapses in overall rhythm; attempts intonation and stress, but control is limited; individual words or phonemes frequently mispronounced, causing lack of clarity; understanding requires some effort and there may be patches that cannot be understood.\n' +
+  '3: some features of band 2, and some, but not all, of the positive features of band 4.\n' +
+  '2: few acceptable phonological features (possibly because the sample is insufficient); problems with delivery impair attempts at connected speech; words and phonemes mainly mispronounced, little meaning conveyed; often unintelligible.\n';
 // how to use them (both skills)
 const HOW_TO_MARK = 'How to mark: for each criterion, go through its descriptors from band 9 down and give the HIGHEST band whose ' +
   'positive features the answer FULLY fits (an answer must fully fit the positive features of a band to get it; a feature ' +
@@ -364,56 +401,99 @@ const PART_AIM = {
   2: 'The Part 2 talk should last close to 2 minutes (about 180–280 words) and cover the points on the card.',
   3: 'Part 3 answers should be extended (about 50–120 words): an opinion, reasons, examples, comparisons.'
 };
-async function checkSpeaking(q, env) {
+// A 5 is for real limits, not for a few slips: in tests the smaller models described band 6 in the comment and then wrote 5.
+// So the AI also says whether the band 6 features are all there ("band6"); if they are, the band is at least 6, because the
+// descriptors give a band to whoever fully fits its positive features.
+const S_FAIR = 'What a mistake costs: mistakes are normal in every band below 9, so never pick a low band because you found a ' +
+  'few; look at the whole answer against the descriptors. Before its band, answer "band6" (true or false) in each criterion: ' +
+  'does the answer show the band 6 features? Fluency and Coherence: keeps going and is willing to give long turns, even if ' +
+  'repetition, self-correction or hesitation break the thread at times (5 only if the student depends on repetition, ' +
+  'self-correction or slow speech to keep going). Lexical Resource: enough words to talk about the topic at length and the ' +
+  'meaning is clear, even when some words are not the best ones (5 only if the vocabulary limits what the student can say or ' +
+  'attempts to paraphrase often fail). Grammatical Range and Accuracy: simple and complex sentences are mixed, and mistakes — ' +
+  'even frequent ones in the complex sentences — rarely stop you understanding (5 only if the complex structures are few in ' +
+  'kind and nearly always wrong; 7 if error-free sentences are frequent). With "band6": true the band is 6 or more; with false ' +
+  'it is 5 or less, and the comment names the limits that are really there — a few slips are not such a limit. Do not be kinder ' +
+  'than an examiner either: a weak answer gets its low band. ';
+const fixSpoken = (c, enough) => { const x = fixCriterion(c); if (enough && c && /^(true|yes)$/i.test(String(c.band6)) && x.band < 6) x.band = 6; return x; };
+
+// sound: the recording of these answers (base64 bytes of a WAV), or null
+async function checkSpeaking(q, env, sound) {
   const whole = q.whole === true;
   const part0 = [1, 2, 3].includes(Number(q.part)) ? Number(q.part) : 1;
   const answers = list(q.answers, 24).map(a => ({ question: clip(a && a.question, 400), transcript: clip(a && a.transcript, 4000).trim(),
-    seconds: Math.max(0, Math.min(900, Number(a && a.seconds) || 0)), part: [1, 2, 3].includes(Number(a && a.part)) ? Number(a.part) : part0 }))
+    seconds: Math.max(0, Math.min(900, Number(a && a.seconds) || 0)), part: [1, 2, 3].includes(Number(a && a.part)) ? Number(a.part) : part0,
+    heard: !!(a && a.heard), corrected: !!(a && a.corrected), pron: whole && a && a.pronunciation && band(a.pronunciation.band) ? fixCriterion(a.pronunciation) : null }))
     .filter(a => a.transcript);
   const total = words(answers.map(a => a.transcript).join(' '));
   if (!answers.length || total < (whole ? 15 : 2)) return { error: whole ? 'There is not enough speech to mark the test (at least 15 words)' : 'No speech was written down for this answer', status: 400 };
   const parts = Array.from(new Set(answers.map(a => a.part))).sort();
   const research = Number(q.prep) > 60, one = !whole && answers.length === 1;   // (a practice test of one part sends several answers)
+  const listens = !!sound && !whole, notes = whole && answers.some(a => a.pron), pron = listens || notes;
+  const keys = ['fluency', 'lexical', 'grammar'].concat(pron ? 'pronunciation' : []);
   const system =
-    'You are a trained, fair IELTS Speaking examiner. You get an automatic transcript (browser speech recognition) of a ' +
+    'You are a trained, fair IELTS Speaking examiner. You get ' + (listens ? 'the RECORDING and ' : '') + 'an automatic transcript of a ' +
     'student\'s ' + (whole ? 'whole Speaking test (Parts ' + parts.join(', ') + ')' : one ? 'answer in Speaking Part ' + answers[0].part : answers.length + ' answers in Speaking Part ' + answers[0].part) +
     ', with how long each answer took and its speed in words per minute. Mark with the official IELTS Speaking band ' +
-    'descriptors below (Fluency and Coherence, Lexical Resource, Grammatical Range and Accuracy).\n\n' + S_BANDS + '\n' + HOW_TO_MARK +
+    'descriptors below (Fluency and Coherence, Lexical Resource, Grammatical Range and Accuracy' + (pron ? ', Pronunciation' : '') + ').\n\n' +
+    S_BANDS + (pron ? S_PRON : '') + '\n' + HOW_TO_MARK +
     (whole ? 'Rate the AVERAGE performance across all the parts of the test, as the descriptors say, not the best or the worst answer. '
       : one ? 'This is one answer: it gives less evidence than a whole test, so mark what it shows. '
       : 'Rate the AVERAGE performance across these answers, not the best or the worst one. ') +
-    'You cannot hear the student, so do NOT mark pronunciation, and do not count missing punctuation or recognition slips (odd ' +
-    'single words that look misheard) as mistakes; speech recognition often drops "um" and "er". Use the timing for fluency: ' +
-    'fluent speech is usually about 110–170 words per minute; much slower speech, long silences or very short answers that ' +
-    'do not go beyond a simple response lower Fluency and Coherence (a one-sentence answer cannot show long turns: 4 at most ' +
-    'for Fluency and Coherence, and a few simple words cannot show a wide range of vocabulary or grammar). ' +
+    (listens
+      ? 'Listen to the whole recording first' + (one ? '' : ' (the answers come one after another, in the order of the questions)') + '. The transcript was written by the browser\'s speech recognition, which mishears ' +
+        'words and drops others: when it differs from what you hear, the recording is right. Write in "heard" what the student really ' +
+        'said, one text for each answer, word for word with punctuation: keep every grammar mistake, wrong word, repeated word, "um" and ' +
+        '"er" exactly as you hear it, never correct or complete it, and never add words that were not said (if the recording ends ' +
+        'early or a part is silent, use the transcript there). Mark only what you hear, never the transcript. Pronunciation: judge the ' +
+        'sounds, word stress, rhythm, chunking, intonation and how easily the student is understood; an accent alone never lowers it. ' +
+        'Its "band6": can generally be understood throughout without much effort. In its comment name 1–3 words or sounds that were ' +
+        'unclear and say how to pronounce them. '
+      : 'You cannot hear the student. ' + (notes
+        ? 'An examiner who listened wrote how the pronunciation was in the answers (given with them): mark Pronunciation only from those notes, as their average, the long turn counting most; in its comment say what to work on. '
+        : 'So do NOT mark pronunciation. ') +
+        'The transcripts were written by the browser\'s speech recognition' + (answers.some(a => a.heard) ? ' (except those marked as checked with the recording)' : '') +
+        ', not by the student. It mishears words (names, short words and word endings above all), drops "um" and "er" and writes ' +
+        'no punctuation. First work out what the student must have said: where a word does not fit but a similar-sounding one does, ' +
+        'the computer misheard it (for example "our dogs our jokes", "he pooped" for "he put", "on friendly" for "unfriendly"). Such a ' +
+        'word never counts in any criterion and is never listed or quoted as a mistake. If you cannot tell who made the slip, it is not a mistake. ') +
+    'Use the timing for fluency only roughly (the computer drops words): fluent speech is usually about 110–170 words per ' +
+    'minute, but the number never decides the band alone. Long silences, or very short answers that do not go beyond a simple ' +
+    'response, lower Fluency and Coherence (a one-sentence answer cannot show long turns: 4 at most for Fluency and Coherence, ' +
+    'and a few simple words cannot show a wide range of vocabulary or grammar). ' +
     'Keep the criteria apart: Fluency and Coherence is about keeping going, hesitation, linking and how well the answers are ' +
     'developed — grammar mistakes do not lower it; word choice counts in Lexical Resource; grammar mistakes count only in ' +
-    'Grammatical Range and Accuracy. ' +
+    'Grammatical Range and Accuracy' + (pron ? '; how words sound counts only in Pronunciation' : '') + '. ' + S_FAIR +
     parts.map(p => PART_AIM[p]).join(' ') + ' ' +
     (research ? 'For Part 2 the student used a 10-minute "research mode" to prepare instead of the exam\'s 1 minute: mark the talk as it is, and say in the tips how it would sound with 1 minute. ' : '') +
-    'Then help the student: list the most important grammar or word-choice mistakes (at most ' + (whole ? 8 : 5) + ') as the ' +
-    'student said them, corrected, with a short reason; suggest up to ' + (whole ? 8 : 5) + ' better words or idiomatic phrases; ' +
+    'Then help the student: list the most important grammar or word-choice mistakes (at most ' + (whole ? 8 : 5) + ') that the ' +
+    'student really made, as they said them, corrected, with a short reason; suggest up to ' + (whole ? 8 : 5) + ' better words or idiomatic phrases; ' +
     'give 2–3 strengths and exactly 3 tips' + (whole ? ' for the next test' : '') + ', each a concrete action. ' +
     (whole ? 'Leave "improved" empty. '
       : 'Write "improved": a band-7.5 version of the student\'s own ' + (one ? 'answer' : 'answers, one after another, each starting with its question number') +
         ', keeping their ideas and natural spoken style; make a very short answer as long as a good answer to that part should be. ') +
-    'Reply with JSON only, exactly: {"criteria":{"fluency":{"comment":"","band":0},"lexical":{"comment":"","band":0},' +
-    '"grammar":{"comment":"","band":0}},"strengths":["",""],"mistakes":[{"wrong":"","right":"","why":""}],' +
-    '"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
+    'Reply with JSON only, exactly: {' + (listens ? '"heard":["' + (one ? '' : '","') + '"],' : '') + '"criteria":{' +
+    keys.map(k => '"' + k + '":{"comment":"","band6":"true or false","band":0}').join(',') + '},"strengths":["",""],' +
+    '"mistakes":[{"wrong":"","right":"","why":""}],"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
   const wpm = a => a.seconds > 3 ? Math.round(words(a.transcript) / a.seconds * 60) : 0;
   const prompt = 'IELTS Speaking ' + (whole ? 'test' : 'Part ' + answers[0].part) + '\n\n' + answers.map((a, i) =>
     (whole ? 'Part ' + a.part + ', question ' + (i + 1) : one ? 'Question' : 'Question ' + (i + 1)) + ': ' + a.question + '\nAnswer (' + a.seconds + ' seconds, ' +
-    words(a.transcript) + ' words' + (wpm(a) ? ', ' + wpm(a) + ' words per minute' : '') + '):\n"""\n' + a.transcript + '\n"""').join('\n\n');
-  const r = await askMarks(env, system, prompt, ['fluency', 'lexical', 'grammar']);
+    words(a.transcript) + ' words' + (wpm(a) ? ', ' + wpm(a) + ' words per minute' : '') +
+    (a.heard ? '; checked with the recording' : a.corrected ? '; the student corrected this transcript by hand' : '') + '):\n"""\n' + a.transcript + '\n"""' +
+    (a.pron ? '\nPronunciation, from the examiner who listened: band ' + a.pron.band + ' — ' + a.pron.comment : '')).join('\n\n');
+  const r = await askMarks(env, system, prompt, keys, listens ? sound : null);
+  // Google didn't take the recording → the marks from the text are better than none
+  if (!r.ok && r.refused && listens) return checkSpeaking(q, env, null);
   if (!r.ok) return { error: r.error, status: r.status };
-  const o = r.json, c = o.criteria || {};
-  const criteria = { fluency: fixCriterion(c.fluency), lexical: fixCriterion(c.lexical), grammar: fixCriterion(c.grammar) };
-  return { result: {
-    model: r.model, whole, criteria, band: overall([criteria.fluency.band, criteria.lexical.band, criteria.grammar.band]),
+  const o = r.json, criteria = {};
+  keys.forEach(k => { criteria[k] = fixSpoken((o.criteria || {})[k], total >= 20); });
+  const result = {
+    model: r.model, whole, criteria, band: overall(keys.map(k => criteria[k].band)),
     strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better),
     tips: fixList(o.tips, 3, 300), improved: whole ? '' : clip(o.improved, 6000).trim()
-  } };
+  };
+  if (listens) result.heard = answers.map((a, i) => clip((Array.isArray(o.heard) ? o.heard : [o.heard])[i], 4000).trim());
+  return { result };
 }
 
 // ---------- Constructor: find where each answer is and the synonyms ----------
@@ -588,11 +668,24 @@ async function diag(env, origin) {
   const models = await modelList(env);
   const rows = await Promise.all(models.map(async model => {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45000);
-    const r = await tryModel(env, model, 'Reply with JSON only.', 'Return {"ok":true}', { maxOutputTokens: 200, responseMimeType: 'application/json' }, ctrl.signal);
+    const r = await tryModel(env, model, requestBody('Reply with JSON only.', 'Return {"ok":true}', { maxOutputTokens: 200, responseMimeType: 'application/json' }), ctrl.signal);
     clearTimeout(timer);
     return r.ok ? { model, ok: true, ms: r.ms } : { model, ok: false, status: r.last.status, why: String(r.last.why || '').slice(0, 140) };
   }));
   return reply({ version: VERSION, models: rows }, 200, origin);
+}
+
+// The request: JSON, or (speaking) the JSON on the first line and the recording after it, as base64. The recording stays
+// bytes. A quote or a backslash can't be in base64; without them it can't end the string it is put into (see requestBody).
+async function readRequest(request) {
+  if (!/^text\/plain/i.test(request.headers.get('Content-Type') || '')) return { q: await request.json(), sound: null };
+  if (Number(request.headers.get('Content-Length')) > MAX_SOUND_BYTES + 200000) return { error: 'The recording is too long', status: 413 };
+  const all = new Uint8Array(await request.arrayBuffer()), end = all.indexOf(10);
+  const q = JSON.parse(new TextDecoder().decode(end < 0 ? all : all.subarray(0, end)));
+  const sound = end < 0 ? null : all.subarray(end + 1);
+  if (sound && sound.length > MAX_SOUND_BYTES) return { error: 'The recording is too long', status: 413 };
+  if (sound && (sound.indexOf(34) >= 0 || sound.indexOf(92) >= 0)) return { error: 'The recording is broken', status: 400 };
+  return { q, sound: sound && sound.length ? sound : null };
 }
 
 const JOBS = ['writing', 'speaking', 'analyse', 'translate', 'topic', 'usage', 'save', 'load', 'diag'];
@@ -600,15 +693,17 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     if (request.method === 'GET' && new URL(request.url).pathname === '/status') {
-      const body = JSON.stringify({ ok: true, version: VERSION, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV,
+      const body = JSON.stringify({ ok: true, version: VERSION, hears: true, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV,
         models: env.GEMINI_API_KEY ? await modelList(env) : [] });
       return new Response(body, { headers: Object.assign({ 'Content-Type': 'application/json' }, allowed(origin) ? cors(origin) : {}) });
     }
     if (!allowed(origin)) return new Response('Not allowed', { status: 403 });
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(origin) });
     if (request.method !== 'POST') return reply({ error: 'POST only' }, 405, origin);
-    let q;
-    try { q = await request.json(); } catch (e) { return reply({ error: 'Bad JSON' }, 400, origin); }
+    let got;
+    try { got = await readRequest(request); } catch (e) { return reply({ error: 'Bad JSON' }, 400, origin); }
+    if (got.error) return reply({ error: got.error }, got.status, origin);
+    const q = got.q;
     const job = JOBS.includes(q && q.job) ? q.job : '';
     if (!job) return reply({ error: 'Unknown job' }, 400, origin);
     if (tooMany(request.headers.get('CF-Connecting-IP') || 'x', job)) return reply({ error: 'Too many requests — wait a minute' }, 429, origin);
@@ -616,7 +711,7 @@ export default {
     if (job === 'load') return load(q, env, origin);
     if (!env.GEMINI_API_KEY) return reply({ error: 'The AI key is not saved in the worker yet (GEMINI_API_KEY)' }, 503, origin);
     if (job === 'diag') return diag(env, origin);
-    const r = job === 'writing' ? await checkWriting(q, env) : job === 'speaking' ? await checkSpeaking(q, env)
+    const r = job === 'writing' ? await checkWriting(q, env) : job === 'speaking' ? await checkSpeaking(q, env, got.sound)
       : job === 'translate' ? await translate(q, env) : job === 'topic' ? await topic(q, env) : job === 'usage' ? await usage(q, env)
       : await analyse(q, env);
     return r.error ? reply({ error: r.error }, r.status || 500, origin) : reply({ result: r.result }, 200, origin);

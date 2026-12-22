@@ -286,6 +286,8 @@ ul.mine { list-style: none; padding: 0; }
 .crit-head { display: flex; justify-content: space-between; font-weight: 700; font-size: .9rem; }
 .crit-head b { color: var(--accent); }
 .crit p { margin: 4px 0 0; font-size: .88rem; color: var(--muted); }
+.crit.off { border-style: dashed; }
+.crit.off .crit-head b { color: var(--muted); }
 ul.good li::marker { content: '✓  '; color: var(--good); }
 .fixes { list-style: none; padding: 0; }
 .fixes li { padding: 10px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px; }

@@ -31,7 +31,8 @@
       s.aiUrl = $('aiUrl').value.trim().replace(/\/+$/, ''); App.save();
       $('aiState').textContent = 'Checking…';
       const r = await App.ai.status();
-      $('aiState').innerHTML = r.ok ? (r.ai ? '<span class="good">✓ Connected — AI is ready</span>' : '<span class="warnc">Connected, but the GEMINI_API_KEY secret is missing</span>') + (r.sync ? ' · sync ready' : ' · sync not set up (no IELTS_KV)') : '<span class="warnc">✗ ' + esc(r.error || 'Not reachable') + '</span>';
+      $('aiState').innerHTML = r.ok ? (r.ai ? '<span class="good">✓ Connected — AI is ready</span>' : '<span class="warnc">Connected, but the GEMINI_API_KEY secret is missing</span>') + (r.sync ? ' · sync ready' : ' · sync not set up (no IELTS_KV)') +
+        (r.hears ? ' · hears your recordings' : ' · <span class="warnc">an older version: it can\'t hear your recordings, so Pronunciation isn\'t marked — redeploy it</span>') : '<span class="warnc">✗ ' + esc(r.error || 'Not reachable') + '</span>';
     };
 
     const after = p => p.then(() => App.render()).catch(e => { App.toast(e.message); App.render(); });

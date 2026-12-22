@@ -1,21 +1,38 @@
 // Talks to the Cloudflare worker: AI checks of Writing and Speaking, the Constructor's AI help, and sync between devices.
 (function () {
   const App = window.App;
+  let hearing = null;
   App.ai = {
     url() { return (App.state.settings.aiUrl || (window.IELTS_CONFIG || {}).AI_URL || '').replace(/\/+$/, ''); },
-    async call(body, seconds) {
+    // Can the worker listen to a recording? (one from before December 2026 only reads the transcript). Asked once per page;
+    // after a "no" again a minute later, so a new worker is noticed. → true, false, or null when it couldn't be reached
+    async hears() {
+      if (!App.ai.url()) return null;
+      if (!hearing || (!hearing.yes && Date.now() - hearing.at > 60000)) {
+        const h = hearing = { at: Date.now(), yes: false };
+        h.ask = App.ai.status().then(r => {
+          h.yes = !!(r && r.hears);
+          if (r && r.ok) return h.yes;
+          h.at = 0; return null;
+        });
+      }
+      return hearing.ask;
+    },
+    // sound: a recording to listen to (base64 of a WAV). It goes after the JSON, on its own line, so the worker can pass it
+    // on without unpacking it.
+    async call(body, seconds, sound) {
       const url = App.ai.url();
       if (!url) throw new Error('The AI checker is not set up — add its address in Settings');
       const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), (seconds || 120) * 1000);
       let res;
       try {
-        res = await fetch(url + '/', { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        res = await fetch(url + '/', { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': sound ? 'text/plain' : 'application/json' }, body: JSON.stringify(body) + (sound ? '\n' + sound : '') });
       } catch (e) {
         throw new Error(e.name === 'AbortError' ? 'The AI took too long — try again in a minute' : 'Could not reach the AI checker (check the internet, or the address in Settings)');
       } finally { clearTimeout(timer); }
       let data = null;
       try { data = await res.json(); } catch (e) { data = null; }
-      if (!res.ok || !data) throw new Error((data && data.error) || ('The AI checker answered ' + res.status));
+      if (!res.ok || !data) throw Object.assign(new Error((data && data.error) || ('The AI checker answered ' + res.status)), { answered: res.status === 502 || res.status === 429 });
       return data;
     },
     async status() {

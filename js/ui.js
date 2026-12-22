@@ -202,13 +202,25 @@
   };
 
   // ---------- AI feedback (writing and speaking) ----------
-  const CRIT = { task: 'Task achievement / response', coherence: 'Coherence & cohesion', lexical: 'Lexical resource', grammar: 'Grammatical range & accuracy', fluency: 'Fluency & coherence' };
+  const CRIT = { task: 'Task achievement / response', coherence: 'Coherence & cohesion', lexical: 'Lexical resource', grammar: 'Grammatical range & accuracy' };
+  // Speaking: always the four official criteria, in the official order, each with its band and the reason. Pronunciation can
+  // only be marked from the recording; without it the card says why there is no band.
+  const SPOKEN = { fluency: 'Fluency and Coherence', lexical: 'Lexical Resource', grammar: 'Grammatical Range and Accuracy', pronunciation: 'Pronunciation' };
+  const DEAF = {
+    old: 'Not marked: your AI checker is an older version and can\'t listen to recordings. Redeploy it (paste the new worker file in Cloudflare and press Deploy).',
+    text: 'Not marked: the AI had only the text here, not your recording.'
+  };
+  App.spokenCrits = r => '<div class="crits">' + Object.keys(SPOKEN).map((k, i) => {
+    const c = (r.criteria || {})[k];
+    if (!c && k !== 'pronunciation') return '';
+    return '<div class="crit' + (c ? '' : ' off') + '"><div class="crit-head"><span>' + (i + 1) + '. ' + SPOKEN[k] + '</span><b>' + App.bandText(c ? c.band : 0) + '</b></div><p>' + esc(c ? c.comment : DEAF[r.deaf] || DEAF.text) + '</p></div>';
+  }).join('') + '</div>';
   App.feedbackHTML = r => {
-    const crit = Object.keys(r.criteria || {}).map(k => '<div class="crit"><div class="crit-head"><span>' + esc(CRIT[k] || k) + '</span><b>' + App.bandText(r.criteria[k].band) + '</b></div><p>' + esc(r.criteria[k].comment) + '</p></div>').join('');
+    const crits = r.criteria && r.criteria.fluency ? App.spokenCrits(r) : '<div class="crits">' + Object.keys(r.criteria || {}).map(k => '<div class="crit"><div class="crit-head"><span>' + esc(CRIT[k] || k) + '</span><b>' + App.bandText(r.criteria[k].band) + '</b></div><p>' + esc(r.criteria[k].comment) + '</p></div>').join('') + '</div>';
     const li = a => a.map(t => '<li>' + esc(t) + '</li>').join('');
     return '<div class="fb">' +
       '<div class="fb-band"><span class="big">' + App.bandText(r.band) + '</span><span>estimated band' + (r.words ? '<br><small>' + r.words + ' words' + (r.minWords && r.words < r.minWords ? ' — under ' + r.minWords + '!' : '') + '</small>' : '') + '</span></div>' +
-      '<div class="crits">' + crit + '</div>' +
+      crits +
       (r.strengths && r.strengths.length ? '<h3>What you did well</h3><ul class="good">' + li(r.strengths) + '</ul>' : '') +
       (r.mistakes && r.mistakes.length ? '<h3>Mistakes to fix</h3><ul class="fixes">' + r.mistakes.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
       (r.better && r.better.length ? '<h3>Better words</h3><ul class="better">' + r.better.map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b> <small>' + esc(b.why) + '</small></span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '') +

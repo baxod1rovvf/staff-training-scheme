@@ -1,6 +1,7 @@
 // Speaking: questions (Part 1/3) or a cue card with 1 minute to prepare (Part 2). Each answer is recorded (kept on this
-// device) and written down by the browser's speech recognition, then: playback, words per minute, filler words,
-// and the AI examiner's feedback on fluency, vocabulary and grammar.
+// device) and written down by the browser's speech recognition, then: playback, words per minute, filler words, and the AI
+// examiner's feedback on the four official criteria. The recording is sent with the answer, so the AI hears the
+// pronunciation and what was really said: the browser's text is often wrong, and is replaced by it.
 (function () {
   const App = window.App, esc = App.esc;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -49,6 +50,52 @@
     };
   }
 
+  // ---------- the recording, for the AI ----------
+  const RATE = 16000, MAX_SECONDS = 400;      // 16 kHz mono is what the AI listens to; Google takes 20 MB at a time
+  // the clips, one after another with a second of silence between them, as a WAV in base64 ('' = there is no sound to send)
+  async function soundOf(ids) {
+    const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext, tracks = [];
+    if (!Ctx || !ids.length) return '';
+    for (const id of ids) {
+      const blob = id && await App.clips.get(id);
+      if (!blob) return '';
+      const a = await new Ctx(1, 1, RATE).decodeAudioData(await blob.arrayBuffer()), mono = new Float32Array(a.length);
+      for (let c = 0; c < a.numberOfChannels; c++) { const d = a.getChannelData(c); for (let i = 0; i < d.length; i++) mono[i] += d[i] / a.numberOfChannels; }
+      if (tracks.length) tracks.push(new Float32Array(RATE));
+      tracks.push(mono);
+    }
+    const n = Math.min(tracks.reduce((s, t) => s + t.length, 0), RATE * MAX_SECONDS), v = new DataView(new ArrayBuffer(44 + n * 2));
+    let at = 44, loud = 0;
+    for (const t of tracks) for (let i = 0; i < t.length && at < v.byteLength; i++, at += 2) {
+      const x = Math.max(-1, Math.min(1, t[i])); if (Math.abs(x) > loud) loud = Math.abs(x);
+      v.setInt16(at, x * 32767, true);
+    }
+    if (loud < 0.005) return '';              // a silent recording (the microphone was off)
+    const put = (o, s) => { for (let i = 0; i < 4; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    put(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); put(8, 'WAVE'); put(12, 'fmt '); v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true);
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); put(36, 'data'); v.setUint32(40, n * 2, true);
+    const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsDataURL(new Blob([v.buffer], { type: 'audio/wav' })); });
+    return url.slice(url.indexOf(',') + 1);
+  }
+  // Asks for the marks of these answers, with their recording if the worker can listen. When the recording can't be sent
+  // (a slow line, for example) the text is marked alone. → the result; result.deaf says why Pronunciation is missing.
+  async function askExaminer(body, answers) {
+    const hears = await App.ai.hears(), sound = hears ? await soundOf(answers.map(x => x.clip)).catch(() => '') : '';
+    const ask = s => App.ai.call(body, s ? 180 : 120, s).then(r => r.result);
+    const r = sound ? await ask(sound).catch(e => { if (e.answered) throw e; return ask(''); }) : await ask('');
+    if (!r || !r.criteria) throw new Error('The AI checker sent no marks — try again');
+    if (!r.criteria.pronunciation) r.deaf = hears === false ? 'old' : 'text';
+    return r;
+  }
+  const toSend = x => ({ part: x.part, question: x.question, transcript: x.transcript, seconds: x.seconds, corrected: x.byHand || undefined });
+  // what the AI heard takes the place of the browser's text — not of one you corrected, nor when it looks cut off or made up
+  function hear(x, text) {
+    const n = App.wordCount(text || ''), was = App.wordCount(x.transcript);
+    if (x.byHand || n < 2 || n < was * 0.5 || n > was * 2.5 + 20) return;
+    x.transcript = text; x.heard = true;
+  }
+
   App.speakingTest = function (el, test) {
     const old = Object.values(App.state.attempts).find(x => x.testId === test.id && !x.finishedAt);
     if (old) delete App.state.attempts[old.id];          // a half-done speaking try starts again
@@ -71,7 +118,7 @@
       (part === 2 ? '<p class="lead">You\'ll get a topic card. You have <b>1 minute</b> to make notes, then talk for <b>up to 2 minutes</b>. Try to keep going until the time is nearly up.</p>' +
           '<p class="small muted"><b>Research mode</b> (for practice) gives you <b>10 minutes</b> to get ready any way you like: look up words, plan each point, write phrases.</p>'
         : '<p class="lead">' + questions.length + ' questions. Answer each in ' + (part === 1 ? '2–4 sentences, with a reason or an example' : 'some depth: give reasons, examples and compare') + '. Up to ' + maxS + ' seconds each.</p>') +
-      (canRecord ? '<p class="muted small">Your voice is recorded so you can listen back; it stays on this device. ' + (SR ? 'The browser also writes down what you say, for the AI check.' : 'This browser can\'t write down speech (Chrome can) — you can type a short transcript afterwards for the AI check.') + '</p>'
+      (canRecord ? '<p class="muted small">Your voice is recorded: you can listen back, and with the AI check on it is sent to Google\'s AI so it can hear your Pronunciation. ' + (SR ? 'The browser also writes down what you say.' : 'This browser can\'t write down speech (Chrome can) — you can type a short transcript afterwards for the AI check.') + '</p>'
         : '<p class="muted small">This browser can\'t record. You can still practise: speak aloud, then type what you said.</p>') +
       '<div class="row wrap"><button class="btn big" id="go">' + (canRecord ? 'Allow the microphone and start' : 'Start') + '</button>' +
       (part === 2 ? '<button class="btn big ghost" id="goResearch">Research mode · 10 minutes</button>' : '') + '</div>');
@@ -147,9 +194,9 @@
       const totalWords = a.answers.reduce((n, x) => n + App.wordCount(x.transcript), 0);
       let aiBox;
       if (a.ai) aiBox = App.feedbackHTML(a.ai);
-      else if (state === 'busy') aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is reading your answers…</div>';
+      else if (state === 'busy') aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is listening to your answers…</div>';
       else aiBox = '<div class="card"><h3>AI feedback</h3><p class="muted">' + (a.aiError ? esc(a.aiError) : !App.ai.url() ? 'The AI checker is not set up yet — see Settings.' : totalWords < 15 ? 'Not enough words were written down. Fix or type the transcripts below, then check.' : 'Not checked yet.') + '</p>' +
-        (App.ai.url() ? '<button class="btn" id="check">Check with AI</button>' : '') + '<p class="small muted">The AI reads the transcript, so it judges fluency, vocabulary and grammar — not pronunciation. Listen to yourself for that.</p></div>';
+        (App.ai.url() ? '<button class="btn" id="check">Check with AI</button>' : '') + '<p class="small muted">The AI listens to your recording and marks the four official criteria: Fluency and Coherence, Lexical Resource, Grammatical Range and Accuracy, Pronunciation.</p></div>';
       el.innerHTML = '<div class="page wide sresult"><header class="page-head"><div><p class="eyebrow">Speaking Part ' + test.part + ' · analysis' + (a.research ? ' · research mode (10 minutes to prepare)' : '') + '</p><h1>' + esc(test.title) + '</h1><p class="muted">' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div></header>' +
         '<div class="cols"><div>' + aiBox + '</div><div>' +
         a.answers.map((x, i) => {
@@ -157,21 +204,24 @@
           return '<section class="card answer-card"><p class="eyebrow">' + (test.part === 2 && i === 0 ? 'Your talk' : 'Question ' + (i + 1)) + '</p><h3>' + esc(x.question) + '</h3>' +
             (x.clip ? '<audio controls data-clip="' + esc(x.clip) + '"></audio>' : '') +
             '<p class="stats"><span>' + App.fmtTime(x.seconds) + '</span><span>' + st.words + ' words</span><span>' + st.wpm + ' words/min</span><span' + (st.fillers > 3 ? ' class="warnc"' : '') + '>' + st.fillers + ' fillers</span></p>' +
-            '<label class="field small">Transcript (fix anything the browser misheard)<textarea rows="3" data-t="' + i + '">' + esc(x.transcript) + '</textarea></label></section>';
+            '<label class="field small">' + label(x) + '<textarea rows="3" data-t="' + i + '">' + esc(x.transcript) + '</textarea></label></section>';
         }).join('') +
         (test.sample ? '<details class="card"><summary><h3>Sample answer</h3></summary><div class="essay">' + esc(test.sample).replace(/\n/g, '<br>') + '</div></details>' : '') +
         (test.phrases && test.phrases.length ? '<section class="card"><h3>Useful phrases</h3><ul class="phrases">' + test.phrases.map(p => '<li><span>' + esc(p) + '</span>' + App.saveBtn(p) + '</li>').join('') + '</ul></section>' : '') +
         '</div></div><div class="row center"><a class="btn" href="#/today">Back to Today</a><a class="btn ghost" href="#/test/' + test.id + '">Record again</a></div></div>';
       App.$$('audio[data-clip]', el).forEach(au => App.clips.get(au.dataset.clip).then(b => { if (b) { au.src = URL.createObjectURL(b); App.onLeave(() => URL.revokeObjectURL(au.src)); } else au.replaceWith(Object.assign(document.createElement('p'), { className: 'small muted', textContent: 'The recording is on the device you used.' })); }).catch(() => {}));
-      App.$$('[data-t]', el).forEach(t => t.onchange = () => { a.answers[t.dataset.t].transcript = t.value; App.save(); });
+      App.$$('[data-t]', el).forEach(t => t.onchange = () => { const x = a.answers[t.dataset.t]; x.transcript = t.value; x.byHand = true; x.heard = false; App.save(); });
       const b = App.$('#check', el);
       if (b) b.onclick = check;
     };
     const check = async () => {
       render('busy');
+      const xs = a.answers.filter(x => App.wordCount(x.transcript));
       try {
-        const r = await App.ai.call({ job: 'speaking', part: test.part, prep: a.research ? 600 : undefined, questions: test.questions, answers: a.answers.map(x => ({ part: test.part, question: x.question, transcript: x.transcript, seconds: x.seconds })) });
-        a.ai = r.result; a.aiError = '';
+        const r = await askExaminer({ job: 'speaking', part: test.part, prep: a.research ? 600 : undefined, questions: test.questions, answers: xs.map(x => Object.assign(toSend(x), { part: test.part })) }, xs);
+        xs.forEach((x, i) => hear(x, (r.heard || [])[i]));
+        delete r.heard;
+        a.ai = r; a.aiError = '';
       } catch (e) { a.aiError = e.message; }
       App.save();
       if (location.hash === '#/attempt/' + a.id) render();
@@ -245,7 +295,7 @@
 
   // the checks running in this page: a "checking" mark with none running here was cut off (the page was closed or
   // reloaded while it ran), so the summary starts it again
-  const flying = new Set();
+  const flying = new Map();     // key → the promise of that check
   // the try as it is in the state now (a copy from your other window may have replaced the object meanwhile)
   const liveOf = a => (App.state.attempts && App.state.attempts[a.id]) || a;
   // one answer → the AI check (in the background); the result is kept on the answer
@@ -254,17 +304,18 @@
     if (words < MIN_WORDS) { ans.fb = null; ans.fbError = words ? 'short' : 'empty'; App.save(); return Promise.resolve(); }
     if (!App.ai.url()) { ans.fbError = 'off'; App.save(); return Promise.resolve(); }
     const i = a.answers.indexOf(ans), key = 'a:' + a.id + ':' + i;
-    ans.fbError = ''; ans.checking = true; flying.add(key);
-    return App.ai.call({ job: 'speaking', part: ans.part, prep: ans.part === 2 && ans.prep > 60 ? ans.prep : undefined, questions: [ans.question],
-      answers: [{ part: ans.part, question: ans.question, transcript: ans.transcript, seconds: ans.seconds }] })
+    ans.fbError = ''; ans.checking = true;
+    const run = askExaminer({ job: 'speaking', part: ans.part, prep: ans.part === 2 && ans.prep > 60 ? ans.prep : undefined, questions: [ans.question], answers: [toSend(ans)] }, [ans])
       // (an older worker refuses answers under 15 words)
-      .then(r => ({ fb: r.result }), e => ({ err: /not enough speech/i.test(e.message) ? 'short' : e.message }))
+      .then(fb => ({ fb }), e => ({ err: /not enough speech/i.test(e.message) ? 'short' : e.message }))
       .then(o => {
         flying.delete(key);
         const A = liveOf(a), x = (A.answers && A.answers[i]) || ans;
-        if (o.fb) { x.fb = o.fb; x.fbError = ''; } else x.fbError = o.err;
+        if (o.fb) { hear(x, (o.fb.heard || [])[0]); delete o.fb.heard; x.fb = o.fb; x.fbError = ''; } else x.fbError = o.err;
         x.checking = false; summarise(A); App.save(); App.emit('speaking-fb');
       });
+    flying.set(key, run);
+    return run;
   }
   // the whole test → one mark, as the examiner gives it: on the average performance across the parts
   function checkWhole(a) {
@@ -272,11 +323,13 @@
     if (!App.ai.url()) return Promise.resolve();
     if (xs.reduce((n, x) => n + App.wordCount(x.transcript), 0) < 15) { a.whole = null; a.wholeError = 'short'; App.save(); return Promise.resolve(); }
     const key = 'w:' + a.id;
-    a.wholeChecking = true; a.wholeError = ''; a.wholeStale = false; a.wholeN = xs.length; flying.add(key);
-    App.save(true);
-    App.emit('speaking-fb');
-    return App.ai.call({ job: 'speaking', whole: true, part: 1, prep: a.research ? a.prep : undefined, questions: xs.map(x => x.question),
-      answers: xs.map(x => ({ part: x.part, question: x.question, transcript: x.transcript, seconds: x.seconds })) }, 150)
+    a.wholeChecking = true; a.wholeError = ''; a.wholeStale = false; a.wholeN = xs.length;
+    // first the answers still being listened to: the whole test is marked from what was heard in them
+    const run = Promise.all(a.answers.map((x, i) => flying.get('a:' + a.id + ':' + i))).then(() => {
+      const A = liveOf(a), ys = A.answers.filter(x => App.wordCount(x.transcript));
+      return App.ai.call({ job: 'speaking', whole: true, part: 1, prep: A.research ? A.prep : undefined, questions: ys.map(x => x.question),
+        answers: ys.map(x => Object.assign(toSend(x), { heard: x.heard || undefined, pronunciation: (x.fb && x.fb.criteria && x.fb.criteria.pronunciation) || undefined })) }, 150);
+    })
       .then(r => ({ r: r.result }), e => ({ err: e.message || 'The AI check failed' }))
       .then(o => {
         flying.delete(key);
@@ -287,6 +340,10 @@
         else { A.whole = null; A.wholeError = 'old'; }
         A.wholeChecking = false; summarise(A); App.save(); App.emit('speaking-fb');
       });
+    flying.set(key, run);
+    App.save(true);
+    App.emit('speaking-fb');
+    return run;
   }
   // listeners for feedback arriving (the screen that shows it redraws)
   const fbListeners = new Set();
@@ -297,32 +354,33 @@
   // the answers checked so far (each criterion, then IELTS rounding)
   const round = x => { const w = Math.floor(x), r = x - w; return r >= 0.75 ? w + 1 : r >= 0.25 ? w + 0.5 : w; };
   function summarise(a) {
-    const W = a.whole;
+    const W = a.whole, last = a.answers.filter(x => x.fb && x.fb.deaf).pop(), deaf = last ? last.fb.deaf : '';
     if (W && W.criteria && W.band > 0) {
       a.ai = { band: W.band, criteria: W.criteria, strengths: W.strengths || [], mistakes: W.mistakes || [], better: W.better || [], tips: W.tips || [],
-        checked: a.wholeN || a.answers.length, whole: true };
+        checked: a.wholeN || a.answers.length, whole: true, deaf };
       return;
     }
     const fbs = a.answers.filter(x => x.fb && x.fb.criteria && x.fb.band > 0);
     if (!fbs.length) { a.ai = null; return; }
     const weight = x => x.part === 2 ? 3 : 1;      // the long turn counts more
     const crit = {};
-    ['fluency', 'lexical', 'grammar'].forEach(k => {
+    ['fluency', 'lexical', 'grammar', 'pronunciation'].forEach(k => {
       const rows = fbs.filter(x => x.fb.criteria[k]);
+      if (!rows.length) return;
       const sum = rows.reduce((n, x) => n + x.fb.criteria[k].band * weight(x), 0), w = rows.reduce((n, x) => n + weight(x), 0);
       const best = rows.slice().sort((x, y) => weight(y) - weight(x))[0];
       crit[k] = { band: w ? round(sum / w) : 0, comment: best ? best.fb.criteria[k].comment : '' };
     });
     const take = (key, n) => { const out = []; fbs.forEach(x => (x.fb[key] || []).forEach(v => { if (out.length < n && !out.some(o => JSON.stringify(o) === JSON.stringify(v))) out.push(v); })); return out; };
     a.ai = {
-      band: round((crit.fluency.band + crit.lexical.band + crit.grammar.band) / 3), criteria: crit,
+      band: round(Object.values(crit).reduce((n, c) => n + c.band, 0) / Object.keys(crit).length), criteria: crit, deaf,
       strengths: take('strengths', 4), mistakes: take('mistakes', 8), better: take('better', 8),
       tips: (a.answers.find(x => x.part === 2 && x.fb) || fbs[fbs.length - 1]).fb.tips || [], checked: fbs.length
     };
   }
 
   // a short version of the AI feedback for one answer
-  const CRIT_SHORT = { fluency: 'Fluency', lexical: 'Vocabulary', grammar: 'Grammar' };
+  const label = x => x.heard ? 'What the AI heard in your recording (fix it if it is wrong)' : x.byHand ? 'Transcript (corrected by you)' : 'Transcript (fix anything the browser misheard)';
   function answerFeedback(x) {
     if (x.checking) return '<div class="fbmini loading"><span class="spinner"></span> The AI examiner is listening to this answer… you can go on, it will be here when you finish.</div>';
     if (x.fbError === 'short' || x.fbError === 'empty') {
@@ -335,8 +393,7 @@
     if (x.fbError) return '<div class="fbmini warn">The AI check failed: ' + esc(x.fbError) + '</div>';
     if (!x.fb) return '';
     const r = x.fb;
-    return '<div class="fbmini"><div class="fbmini-head"><span class="bandpill">' + App.bandText(r.band) + '</span>' +
-      Object.keys(r.criteria || {}).map(k => '<span class="small">' + (CRIT_SHORT[k] || k) + ' <b>' + App.bandText(r.criteria[k].band) + '</b></span>').join('') + '</div>' +
+    return '<div class="fbmini"><div class="fbmini-head"><span class="bandpill">' + App.bandText(r.band) + '</span><span class="small muted">this answer</span></div>' + App.spokenCrits(r) +
       (r.mistakes && r.mistakes.length ? '<ul class="fixes">' + r.mistakes.slice(0, 4).map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
       (r.better && r.better.length ? '<ul class="better">' + r.better.slice(0, 4).map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b></span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '') +
       (r.tips && r.tips.length ? '<p class="small"><b>Tip:</b> ' + esc(r.tips[0]) + '</p>' : '') +
@@ -409,7 +466,7 @@
         '<li><b>Part 2</b> — a topic card. Press <b>Prep</b>: you get a notepad and <b>1 minute</b> (or choose <b>Research mode</b>: 10 minutes to get ready any way you like). Then you have <b>10 seconds</b> to start, or the recording starts by itself. Talk for up to <b>2 minutes</b>.</li>' +
         '<li><b>Part 3</b> — ' + plan.p3.length + ' discussion questions on the same subject. Give longer answers with reasons and examples.</li></ol>' +
         '<div id="kitNote" aria-live="polite">' + kitNote() + '</div>' +
-        '<p class="muted small">After every answer the AI examiner gives you feedback, and at the end it marks the whole test together, as the examiner does (it reads what the browser wrote down, so it marks fluency, vocabulary and grammar — not pronunciation). Your voice is recorded so you can listen back; it stays on this device.' +
+        '<p class="muted small">After every answer the AI examiner gives you feedback, and at the end it marks the whole test together, as the examiner does, on the four official criteria: Fluency and Coherence, Lexical Resource, Grammatical Range and Accuracy, and Pronunciation. To hear you, each recording is sent to Google\'s AI through your own checker, which doesn\'t keep it; the copy you can play again stays on this device.' +
         (SR ? '' : ' <b>This browser can\'t write down speech</b> — use Chrome, or type a rough transcript after each answer.') + '</p>' +
         (canSpeak ? '<label class="check"><input type="checkbox" id="voice"' + (App.state.settings.examinerVoice === false ? '' : ' checked') + '> The examiner reads each question aloud</label>' : '') +
         '<button class="btn big" id="go">' + (canRecord ? 'Allow the microphone and start' : 'Start') + '</button>');
@@ -491,15 +548,18 @@
 
     // ---- feedback after an answer ----
     function feedback(part, go, goLabel) {
-      const idx = a.answers.length - 1, x = a.answers[idx], st = App.speechStats(x.transcript, x.seconds);
+      const idx = a.answers.length - 1, x = a.answers[idx];
+      const said = () => {       // drawn again when the AI has listened: its text takes the place of the browser's
+        const st = App.speechStats(x.transcript, x.seconds);
+        return '<p class="stats"><span>' + App.fmtTime(x.seconds) + '</span><span>' + st.words + ' words</span><span>' + st.wpm + ' words/min</span><span' + (st.fillers > 3 ? ' class="warnc"' : '') + '>' + st.fillers + ' fillers</span></p>' +
+          (x.transcript ? '<p class="transcript">“' + esc(x.transcript) + '”</p><p class="small muted">' + (x.heard ? 'What the AI heard in your recording.' : x.checking ? 'What the browser wrote down (it often mishears words).' : '') + '</p>' : '');
+      };
       const draw = () => {
         const box = alive && App.$('#fbBox[data-i="' + idx + '"]', el);
-        if (box) box.innerHTML = answerFeedback(x);
+        if (box) { box.innerHTML = answerFeedback(x); App.$('#fbSaid', el).innerHTML = said(); }
       };
       frame(part, '<p class="eyebrow">Part ' + part + ' · feedback</p><h2 class="question small">' + esc(x.question) + '</h2>' +
-        '<p class="stats"><span>' + App.fmtTime(x.seconds) + '</span><span>' + st.words + ' words</span><span>' + st.wpm + ' words/min</span><span' + (st.fillers > 3 ? ' class="warnc"' : '') + '>' + st.fillers + ' fillers</span></p>' +
-        (x.transcript ? '<p class="transcript">“' + esc(x.transcript) + '”</p>' : '') +
-        '<div id="fbBox" data-i="' + idx + '"></div><div class="row"><button class="btn" id="go">' + esc(goLabel) + '</button></div>');
+        '<div id="fbSaid"></div><div id="fbBox" data-i="' + idx + '"></div><div class="row"><button class="btn" id="go">' + esc(goLabel) + '</button></div>');
       setTimer(0);
       draw();
       onFeedback(draw);
@@ -578,8 +638,8 @@
         : a.wholeError ? '<p class="small whole-note warnc">The mark for the whole test failed: ' + esc(a.wholeError) + (canAsk ? ' <button class="link small" id="markWhole">Try again</button>' : '') + '</p>'
         : ai && ai.whole && a.wholeStale ? '<p class="small whole-note">You changed a transcript after the test was marked.' + (canAsk ? ' <button class="link small" id="markWhole">Mark the whole test again</button>' : '') + '</p>'
         : !(ai && ai.whole) && canAsk && a.answers.length ? '<p class="small whole-note">' + (ai ? 'This band is the average of your answers. ' : '') + '<button class="btn small" id="markWhole">Mark the whole test together</button></p>' : '';
-      const head = ai ? '<div class="fb"><div class="fb-band"><span class="big">' + App.bandText(ai.band) + '</span><span>estimated speaking band<br><small>' + (ai.whole ? 'the whole test marked together, as the examiner does (' + ai.checked + ' answers)' : 'the average of ' + ai.checked + ' checked answer' + (ai.checked === 1 ? '' : 's')) + ' · pronunciation not marked</small></span></div>' + wholeLine +
-        '<div class="crits">' + Object.keys(ai.criteria).map(k => '<div class="crit"><div class="crit-head"><span>' + ({ fluency: 'Fluency & coherence', lexical: 'Lexical resource', grammar: 'Grammatical range & accuracy' }[k]) + '</span><b>' + App.bandText(ai.criteria[k].band) + '</b></div><p>' + esc(ai.criteria[k].comment) + '</p></div>').join('') + '</div>' +
+      const head = ai ? '<div class="fb"><div class="fb-band"><span class="big">' + App.bandText(ai.band) + '</span><span>estimated speaking band<br><small>' + (ai.whole ? 'the whole test marked together, as the examiner does (' + ai.checked + ' answers)' : 'the average of ' + ai.checked + ' checked answer' + (ai.checked === 1 ? '' : 's')) + '</small></span></div>' + wholeLine +
+        App.spokenCrits(ai) +
         (ai.mistakes.length ? '<h3>Mistakes to fix</h3><ul class="fixes">' + ai.mistakes.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
         (ai.better.length ? '<h3>Better words</h3><ul class="better">' + ai.better.map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b> <small>' + esc(b.why) + '</small></span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '') +
         (ai.tips.length ? '<h3>Next time</h3><ol class="tips">' + ai.tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>' : '') + '</div>'
@@ -590,7 +650,7 @@
           (x.clip ? '<audio controls data-clip="' + esc(x.clip) + '"></audio>' : '') +
           '<p class="stats"><span>' + App.fmtTime(x.seconds) + '</span><span>' + st.words + ' words</span><span>' + st.wpm + ' words/min</span><span' + (st.fillers > 3 ? ' class="warnc"' : '') + '>' + st.fillers + ' fillers</span></p>' +
           '<details' + (x.fb || x.checking ? '' : ' open') + '><summary class="small">Transcript and feedback</summary>' +
-          '<label class="field small">Transcript (fix anything the browser misheard)<textarea rows="3" data-t="' + i + '">' + esc(x.transcript) + '</textarea></label>' +
+          '<label class="field small">' + label(x) + '<textarea rows="3" data-t="' + i + '">' + esc(x.transcript) + '</textarea></label>' +
           answerFeedback(x) + (!x.checking && (x.fbError || x.edited) && App.ai.url() ? '<button class="btn small ghost" data-recheck="' + i + '">Check this answer again</button>' : '') + '</details></section>';
       };
       el.innerHTML = '<div class="page wide sresult"><header class="page-head"><div><p class="eyebrow">Speaking · full test · analysis</p><h1>' + esc(a.plan.card ? a.plan.card.title : test.title) + '</h1><p class="muted">' + new Date(a.finishedAt).toLocaleDateString('en-GB') + ' · ' + a.answers.length + ' answers' + (pending ? ' · ' + pending + ' still being checked' : '') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div></header>' +
@@ -602,7 +662,7 @@
         }).join('') +
         '</div></div><div class="row center"><a class="btn" href="#/today">Back to Today</a><a class="btn ghost" href="#/test/' + test.id + '">A new speaking test</a></div></div>';
       App.$$('audio[data-clip]', el).forEach(au => App.clips.get(au.dataset.clip).then(b => { if (b) { au.src = URL.createObjectURL(b); App.onLeave(() => URL.revokeObjectURL(au.src)); } else au.replaceWith(Object.assign(document.createElement('p'), { className: 'small muted', textContent: 'The recording is on the device you used.' })); }).catch(() => {}));
-      App.$$('[data-t]', el).forEach(t => t.onchange = () => { const x = a.answers[t.dataset.t]; x.transcript = t.value; x.edited = true; if (a.whole) a.wholeStale = true; App.save(); render(); });
+      App.$$('[data-t]', el).forEach(t => t.onchange = () => { const x = a.answers[t.dataset.t]; x.transcript = t.value; x.edited = x.byHand = true; x.heard = false; if (a.whole) a.wholeStale = true; App.save(); render(); });
       App.$$('[data-recheck]', el).forEach(b => b.onclick = () => { const x = a.answers[b.dataset.recheck]; x.edited = false; checkAnswer(a, x); render(); });
       const mw = App.$('#markWhole', el);
       if (mw) mw.onclick = () => { checkWhole(a); render(); };
@@ -617,6 +677,11 @@
     a.answers.forEach((x, i) => { if (x.checking && !flying.has('a:' + a.id + ':' + i)) { x.checking = false; checkAnswer(a, x); } });
     if (a.wholeChecking && !flying.has('w:' + a.id)) { a.wholeChecking = false; checkWhole(a); }
     render();
-    onFeedback(() => { if (location.hash.indexOf('#/attempt/' + a.id) === 0) render(); });
+    onFeedback(() => {
+      if (location.hash.indexOf('#/attempt/' + a.id) !== 0) return;
+      const typing = document.activeElement;       // you are correcting a transcript: wait until you leave the box
+      if (typing && typing.matches && typing.matches('[data-t]') && el.contains(typing)) typing.addEventListener('blur', () => setTimeout(() => { if (el.contains(typing)) render(); }, 0), { once: true });
+      else render();
+    });
   };
 })();
