@@ -37,7 +37,7 @@ are kept: a test's with that try (the analysis shows them; a new try starts clea
 **Uzbek translations**: select (or double-tap on a phone) any English word or short phrase on any page and a small box
 shows it in Uzbek, with its part of speech and a simple English meaning; **+ Add to my word bank** saves it (in an article,
 with that article's words; anywhere else, with *Saved from your practice*). **+ Save** next to the AI's better words and a
-test's useful phrases saves them there too, and their Uzbek is looked up. The synonym tables, your word bank and the quiz answers show the Uzbek under each word. Translations come from the
+test's useful phrases saves them there too, and their Uzbek is looked up. Your word bank and the quiz answers show the Uzbek under each word. Translations come from the
 worker's `translate` job and are kept on the device (Settings → *Uzbek translations* turns both off or on).
 
 Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `main` branch
@@ -49,7 +49,7 @@ Plain HTML/CSS/JavaScript, no build step. Published by GitHub Pages from the `ma
 |---|---|
 | **Today** | the day's two tasks, a 2-minute **word warm-up** from your word bank (the words you collect from articles, and the ones you save anywhere else), streak, exam countdown, this week at a glance |
 | **Word warm-up** | up to 10 of your words that are due, one question at a time, in turn: the word's sentence from the article with a gap (*which word fits?*), *what does it mean?* (the Uzbek, or the English when the Uzbek lines are off or there is none) and *which word means …?*; after each answer the word with its Uzbek, English meaning and sentence. A word comes the day after you add it, then after 1, 2, 4, 7, 15 and 30 days (a wrong answer brings it back tomorrow) |
-| **Reading / Listening** | exam-style screen with a timer (Listening: the recording, or the computer reads the transcript) → **analysis in 3 steps**: your mistakes with the answer sentence highlighted in the passage/transcript (tag *why* you missed each one; retype missed gap answers) → **keywords & synonyms** in one step: under each question you got wrong you write pairs — a key word in the question ≈ the words in the passage that say the same (the test screen again: the questions as you answered them, with your highlights, beside the passage — in Listening the transcript, with the recording above it and "▶ Listen to this bit" under each note — and "Show the sentence" lights up where the answer is); you can't go on until each of those questions has a pair. *Check with the answer key* under a question shows the key's pairs for it, and the synonyms in the questions you got right are listed below (short pairs of 1–3 words, with Uzbek under each) → **synonym quiz**. The key's pairs and your own short pairs are saved to **your synonyms** (Progress → Words) and come back in the *synonym review* there after 1, 2, 4, 7, 15 and 30 days |
+| **Reading / Listening** | exam-style screen with a timer (Listening: the recording, or the computer reads the transcript) → **analysis in 3 steps**: your mistakes with the answer sentence highlighted in the passage/transcript (tag *why* you missed each one; retype missed gap answers) → **keywords & synonyms**: the same screen with every question, the ones you got right too, and **one notepad** you can move (drag its top bar) and resize (pull any edge or corner; the place and size are kept on each device). You find the key words and their synonyms yourself — the answer key's are not shown — and write one pair on a line: `keyword = synonym` (a question number in front is fine, and `easy = simple, effortless` is two pairs) → **synonym quiz** made from your pairs (up to 3 words on each side). Your pairs are saved to **your synonyms** (Progress → Words) and come back in the *synonym review* there after 1, 2, 4, 7, 15 and 30 days |
 | **Writing** | timer, word counter, chart drawn for Task 1, with the **12 Task 1 structures** beside it (tap one for examples; each is ticked when you use it, and the result says which you used) → **AI check** (band for each of the 4 criteria, mistakes with corrections, better words, 3 tips, your essay one band higher) + self-check list + model answer + useful phrases |
 | **Speaking** | Part 1/3 questions or a Part 2 cue card with 1 minute to prepare (or Research mode: 10 minutes) → each answer recorded (kept on the device) and written down by the browser → playback, words per minute, filler words → **AI feedback** on fluency, vocabulary and grammar + sample answer |
 | **Articles** (helper) | one magazine article a day on Today, picked at random from those you have not read; shown as its own pages (the original look) with an invisible text layer, so you can select or double-tap any word for its Uzbek meaning; an *Easy read* view with plain paragraphs for phones; the words you looked up are listed at the end; *I've read it* marks it. A **podcast** tick sits next to it |
@@ -114,7 +114,8 @@ Reading/Listening format (see `tests/reading-sample-bees.js`):
   each question has `n`, `text`, `answer` (`|` between other accepted answers, `(…)` = optional words) and
   **`evidence`** — the exact words in the passage that give the answer (highlighted after the test)
 - `synonyms`: `{ n, q: 'word in the question', p: 'word in the passage', uq, up }` — each side 1–3 words, copied
-  exactly; `uq` / `up` are the Uzbek. Longer pairs (whole clauses) are not shown or learned
+  exactly; `uq` / `up` are the Uzbek. They stay with the test but are not shown: in the analysis you find the synonyms
+  yourself
 
 Writing: `task`, `prompt`, `chart` (bar/line data) or `image`, `model`, `phrases`.
 Speaking: `part`, `questions` (Part 2: `cueCard: { topic, points }`), `sample`, `phrases`.
@@ -128,6 +129,7 @@ Speaking: `part`, `questions` (Part 2: `cueCard: { topic, points }`), `sample`, 
 | `js/ai.js` | calls to the worker; sync |
 | `js/uzbek.js` | Uzbek translations: the select-a-word box and the Uzbek lines under words |
 | `js/ui.js` | passage highlighting, question inputs, charts, AI feedback, voice storage |
+| `js/notepad.js` | the notepad you can move and resize (keywords & synonyms step) |
 | `js/views/*.js` | one file per page |
 | `css/style.css` | look and feel |
 | `worker/ielts-ai.js` | the Cloudflare Worker |

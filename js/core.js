@@ -243,7 +243,12 @@
   App.mergeStates = (mine, theirs) => {
     mine = normal(JSON.parse(JSON.stringify(mine))); theirs = normal(JSON.parse(JSON.stringify(theirs)));
     const out = Object.assign({}, theirs, mine);
-    out.attempts = both(mine.attempts, theirs.attempts, (a, b) => tried(b) > tried(a) ? b : a);
+    // (the notepad of an analysis: the notes written last, whichever device got further with the rest)
+    const wrote = x => (x.review && x.review.notesAt) || 0;
+    out.attempts = both(mine.attempts, theirs.attempts, (a, b) => {
+      const k = tried(b) > tried(a) ? b : a, o = k === a ? b : a;
+      return wrote(o) > wrote(k) ? Object.assign({}, k, { review: Object.assign({}, k.review, { notes: o.review.notes, notesAt: o.review.notesAt }) }) : k;
+    });
     out.days = both(mine.days, theirs.days, (a, b) => Object.assign({}, a, { done: Object.assign({}, b.done, a.done), finishedAt: a.finishedAt || b.finishedAt }));
     out.words = both(mine.words, theirs.words, (a, b) => (b.seen || 0) > (a.seen || 0) ? b : a);
     out.analysis = both(mine.analysis, theirs.analysis, (a, b) => (b.at || 0) > (a.at || 0) ? b : a);

@@ -165,7 +165,9 @@
     return pairs.map((x, i) => {
       const forward = i % 2 === 0;
       const right = forward ? x.p : x.q;
-      const pool = (forward ? allP : allQ).filter(w => App.norm(w) !== App.norm(right) && App.norm(w) !== App.norm(forward ? x.q : x.p));
+      // (another synonym you have for the same word would be a right answer too, so it is never among the wrong ones)
+      const asked = App.norm(forward ? x.q : x.p), also = new Set(pairs.concat(App.words.all()).filter(w => App.norm(forward ? w.q : w.p) === asked).map(w => App.norm(forward ? w.p : w.q)));
+      const pool = (forward ? allP : allQ).filter(w => !also.has(App.norm(w)) && App.norm(w) !== App.norm(right) && App.norm(w) !== asked);
       let wrong = App.shuffle(pool).slice(0, 3);
       if (wrong.length < 3) wrong = wrong.concat(App.shuffle(SPARE.filter(w => !wrong.includes(w) && w !== right)).slice(0, 3 - wrong.length));
       return {

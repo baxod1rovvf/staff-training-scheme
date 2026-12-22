@@ -49,7 +49,7 @@
 
   function home(el) {
     const mine = Object.values(App.state.customTests).sort((a, b) => b.created - a.created);
-    el.innerHTML = '<div class="page wide"><header class="page-head"><div><h1>Constructor</h1><p class="muted">Build a test from any source. Reading and Listening tests get the full analysis: highlighted answers, keywords &amp; synonyms and the quiz.</p></div></header>' +
+    el.innerHTML = '<div class="page wide"><header class="page-head"><div><h1>Constructor</h1><p class="muted">Build a test from any source. Reading and Listening tests get the full analysis: highlighted answers, your keywords &amp; synonyms notepad and the quiz.</p></div></header>' +
       '<section class="newgrid">' + ['reading', 'listening', 'writing', 'speaking'].map(sk => '<a class="card newcard" href="#/constructor/new/' + sk + '">' + App.skillIcon(sk) + '<b>New ' + App.skillName[sk] + ' test</b></a>').join('') + '</section>' +
       '<section><div class="row between"><h2>My tests <small class="muted">' + mine.length + '</small></h2><div class="row">' + (mine.length ? '<button class="btn ghost small" id="expAll">Export all</button>' : '') + '<label class="btn ghost small">Import file<input type="file" id="imp" accept=".json" hidden></label></div></div>' +
       (mine.length ? '<ul class="tests">' + mine.map(t => '<li class="card trow"><div><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(t) + '</p><b>' + esc(t.title || '(no title)') + '</b></div><div class="row"><a class="link small" href="#/test/' + encodeURIComponent(t.id) + '">Try</a><a class="btn small" href="#/constructor/' + encodeURIComponent(t.id) + '">Edit</a></div></li>').join('') + '</ul>'
@@ -102,7 +102,7 @@
         d.groups.map((g, gi) => groupForm(g, gi)).join('') +
         '<div class="row wrap"><span class="small muted">Add a group:</span>' + TYPES.map(t => '<button class="chipbtn" data-addgroup="' + t + '">' + esc(App.groupTypes[t]) + '</button>').join('') + '</div></section>' +
         '<section class="card"><div class="row between"><h2>Synonym table</h2><button class="btn ghost small" id="ai">✨ Fill answer sentences &amp; synonyms with AI</button></div>' +
-        '<p class="small muted">Pairs of a word in a question and the word in the passage that means the same. They make the synonym table and the quiz.</p>' +
+        '<p class="small muted">Pairs of a word in a question and the word in the passage that means the same. They are kept with the test; in the analysis you find the synonyms yourself, in the notepad.</p>' +
         '<table class="syn edit"><thead><tr><th>Q</th><th>In the question</th><th>In the passage</th><th></th></tr></thead><tbody>' +
         d.synonyms.map((s, si) => '<tr><td><input class="tiny" data-bind="synonyms.' + si + '.n" data-num value="' + esc(s.n) + '" aria-label="Question number"></td><td><input data-bind="synonyms.' + si + '.q" value="' + esc(s.q) + '" aria-label="Question word"></td><td><input data-bind="synonyms.' + si + '.p" value="' + esc(s.p) + '" aria-label="Passage word"></td><td><button class="link small" data-delsyn="' + si + '">✕</button></td></tr>').join('') +
         '</tbody></table><button class="btn ghost small" id="addsyn">+ Add a pair</button></section>';
