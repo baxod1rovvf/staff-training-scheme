@@ -44,7 +44,7 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-22b';
+const VERSION = '2026-12-22c';
 const HEARS = 2;                 // it listens to recordings (1 = the first try, whose "heard" could be a copy of the browser's text)
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
@@ -109,6 +109,15 @@ function forMarking(models, env) {
   const full = rest.filter(m => !lite(m)), lites = rest.filter(lite);
   return [env.GEMINI_MODEL].concat(full.slice(0, 2), lites.slice(0, 1), full.slice(2), lites.slice(1)).filter(Boolean);
 }
+// Recordings go to the small (Lite) models first: they hear well and answer in seconds, while a large model that has used up
+// its small free limit makes you wait when it gets a sound file. A test has about 16 answers, so this also keeps the large
+// models' limit for the marks of whole tests and essays. The older Lite is first: in tests it wrote down the student's
+// grammar mistakes most faithfully (the newer one sometimes corrected them).
+function forListening(models, env) {
+  const v = m => { const x = m.match(/^gemini-(\d+(?:\.\d+)?)-/); return x ? parseFloat(x[1]) : 99; };   // ("-latest" names last)
+  const rest = models.filter(m => m !== env.GEMINI_MODEL), lite = m => /-lite/.test(m);
+  return [env.GEMINI_MODEL].concat(rest.filter(lite).sort((a, b) => v(a) - v(b)), rest.filter(m => !lite(m))).filter(Boolean);
+}
 // From Google's list: text models named like gemini-3.8-flash / gemini-3.8-flash-lite (previews last). The order mixes
 // them so a busy newest model doesn't hold everything up: newest Flash, newest Flash-Lite (fast, rarely busy), the next
 // Flash, the oldest Flash (a different, settled model), then the rest. At most 7.
@@ -129,9 +138,9 @@ function pickModels(list) {
 
 // Asks Gemini. The first model in the list is asked at once; if it hasn't answered after HEDGE_SECONDS, the next one is
 // asked too (and so on), and the first good answer wins — so one slow or stuck model can't use up all the time. A model
-// that is missing (404), busy (500/503/504) or out of today's free limit (429) hands over to the next one straight away.
-// Only a refused key stops everything.
-const NEXT_MODEL = [404, 429, 500, 502, 503, 504];
+// that is missing (404), busy (any 5xx: with sound files also 520) or out of today's free limit (429) hands over to the next
+// one straight away. Only a refused key or request stops everything.
+const nextModel = status => status === 404 || status === 429 || status >= 500;
 // A model that just failed rests: for a few minutes it is asked last, so the next request doesn't wait for it again
 // (404: retired · 429: out of its free limit · 5xx: busy · no answer for half a minute). Kept while the worker stays awake.
 const resting = new Map();
@@ -144,7 +153,7 @@ function inOrder(models, avoid) {
 }
 async function askGemini(env, system, prompt, config, opts) {
   const hedgeSeconds = opts.hedge, bodyFor = requestBody(system, prompt, config, opts.sound), list = await modelList(env);
-  const models = inOrder(opts.marking ? forMarking(list, env) : list, opts.avoid);
+  const models = inOrder(opts.sound ? forListening(list, env) : opts.marking ? forMarking(list, env) : list, opts.avoid);
   const fails = [], ctrls = [], since = new Map();
   return new Promise(resolve => {
     let next = 0, running = 0, done = false, hedge = null;
@@ -165,7 +174,7 @@ async function askGemini(env, system, prompt, config, opts) {
         running--; since.delete(model);
         if (r.ok) { resting.delete(model); return finish(r); }
         fails.push(r.last);
-        if (NEXT_MODEL.includes(r.last.status)) rest(model, r.last.status);
+        if (nextModel(r.last.status)) rest(model, r.last.status);
         if (r.fatal) return finish(failure(fails));
         launch();
       });
@@ -219,7 +228,7 @@ async function tryModel(env, model, bodyFor, signal) {
     let why = '';
     try { why = ((await res.json()).error || {}).message || ''; } catch (e) { why = ''; }
     if (think && res.status === 400 && /think/i.test(why)) continue;   // the setting was refused → same model, without it
-    return { ok: false, last: { status: res.status, model, why }, fatal: !NEXT_MODEL.includes(res.status) };
+    return { ok: false, last: { status: res.status, model, why }, fatal: !nextModel(res.status) };
   }
   return { ok: false, last: { status: 400, model, why: 'refused' }, fatal: false };
 }
@@ -506,7 +515,7 @@ async function checkSpeaking(q, env, sound) {
         (a.pron ? '\nPronunciation, from the examiner who listened: band ' + a.pron.band + ' — ' + a.pron.comment : ''))).join('\n\n') +
     (listens ? '\n\nThe words of ' + (one ? 'this answer' : 'these answers') + ' are ONLY in the sound file at the top of this message. Play it from start to end and type every word you hear into "heard". Do not mark before you have typed them.' : '');
   // Did it really listen? About as many words as the browser counted, and not more than anyone can say in that time.
-  const heardOf = o => (Array.isArray(o.heard) ? o.heard : [o.heard]).map(t => clip(t, 4000).trim());
+  const heardOf = o => { const h = (Array.isArray(o.heard) ? o.heard : [o.heard]).map(t => clip(t, 4000).trim()); return one ? [clip(h.join(' ').trim(), 4000)] : h; };
   const proof = o => { const n = words(heardOf(o).join(' ')); return n >= Math.max(2, total * 0.5) && (!seconds || n <= seconds * 4.5 + 30); };
   const r = await askMarks(env, system, prompt, keys, listens ? { sound, proof, hedge: LISTEN_HEDGE_SECONDS } : one ? { hedge: LISTEN_HEDGE_SECONDS } : {});
   // Google didn't take the recording, or no model listened to it → the marks from the text are better than none
@@ -516,7 +525,10 @@ async function checkSpeaking(q, env, sound) {
   const facts = o.facts || {}, enough = (listens ? words(heardOf(o).join(' ')) : total) >= 20;      // (a few words show nothing)
   keys.forEach(k => {
     criteria[k] = fixCriterion(o.criteria[k]);
-    if (enough && criteria[k].band < 6 && FACTS[k].every(f => isTrue(facts[f]))) criteria[k].band = 6;
+    if (enough && criteria[k].band < 6 && FACTS[k].every(f => isTrue(facts[f]))) {
+      criteria[k].band = 6;      // (and the comment no longer says that it fits a lower band)
+      criteria[k].comment = criteria[k].comment.replace(/[^.!?]*\bband\s*[1-5]\b[^.!?]*[.!?]+/gi, '').replace(/\s+/g, ' ').trim();
+    }
   });
   const result = {
     model: r.model, whole, criteria, band: overall(keys.map(k => criteria[k].band)),
