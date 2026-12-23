@@ -238,6 +238,7 @@
   // every test, day, synonym, article read and its words. (A thing removed on one device while the other changed
   // can come back — better than losing work.) Settings are this device's.
   const both = (a, b, pick) => { const out = Object.assign({}, b, a); Object.keys(a).forEach(k => { if (k in b) out[k] = pick(a[k], b[k]); }); return out; };
+  const newer = (a, b) => ((b && b.at) || 0) > ((a && a.at) || 0) ? b : a;
   const tried = x => (x.finishedAt ? 100 : 0) + (x.review ? (x.review.done ? 10 : 0) + (x.review.maxStep || 0) : 0) + (x.ai ? 5 : 0) +
     (Array.isArray(x.answers) ? x.answers.filter(y => y && y.fb).length : 0);
   App.mergeStates = (mine, theirs) => {
@@ -267,6 +268,9 @@
         }),
         days: Object.assign({}, rb.days, ra.days),
         podcasts: Object.assign({}, rb.podcasts, ra.podcasts),
+        // the TED talks: everything watched on either device; of the notes and your own videos the newer change wins
+        talks: (t => ({ days: Object.assign({}, t[1].days, t[0].days), seen: both(t[0].seen || {}, t[1].seen || {}, Math.max),
+          notes: both(t[0].notes || {}, t[1].notes || {}, newer), own: both(t[0].own || {}, t[1].own || {}, newer) }))([ra.talks || {}, rb.talks || {}]),
         words: both(ra.words || {}, rb.words || {}, (x, y) => { const s = new Set(x.map(w => App.norm(w.text))); return x.concat(y.filter(w => !s.has(App.norm(w.text)))); }),
         // the words you collected from each article: word by word, the newer change wins (a removed word too)
         mine: both(ra.mine || {}, rb.mine || {}, (x, y) => both(x || {}, y || {}, (p, q) => ((q && q.at) || 0) > ((p && p.at) || 0) ? q : p))
@@ -281,8 +285,11 @@
   // other one saves, this one takes its copy at once, so it never shows an old day (yesterday's article on today's
   // writing) or writes its old copy over the new one. The page is drawn again when you come back to this window.
   let behind = false;
+  // the article you are reading keeps its place, and a video must not start again from the beginning
+  const playing = () => !!App.$('.pod-player iframe');
+  App.stays = () => /^#\/articles\/./.test(App.currentHash) || playing();
   const catchUp = () => {
-    if (!behind || App.currentHash == null || App.guardText() || /^#\/articles\/./.test(App.currentHash)) return;   // not started yet; a test, or the article you are reading, stays as it is
+    if (!behind || App.currentHash == null || App.guardText() || App.stays()) return;   // not started yet; a test, or a page that stays as it is
     behind = false;
     App.render();
   };
@@ -349,7 +356,7 @@
     const el = App.$('#view');
     document.body.dataset.view = name;
     document.body.classList.remove('focus');
-    App.$$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.view === (App.views[name] ? name : 'today')));
+    App.$$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.view === (name === 'podcasts' ? 'articles' : App.views[name] ? name : 'today')));
     el.innerHTML = '';
     try { view(el, parts.slice(1)); } catch (e) {
       console.error(e);
@@ -376,7 +383,7 @@
     let left = files.length;
     const done = () => {
       if (App.words && App.words.prune) App.words.prune();
-      if (App.sync) App.sync.pull().then(changed => { if (changed) App.words.prune(); if (changed && !App.guardText()) App.render(); }).catch(() => {});
+      if (App.sync) App.sync.pull().then(changed => { if (changed) App.words.prune(); if (changed && !App.guardText() && !playing()) App.render(); }).catch(() => {});
       window.addEventListener('hashchange', App.render);
       App.render();
     };

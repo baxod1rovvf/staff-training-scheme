@@ -118,7 +118,7 @@
   const pullNow = () => {
     if (document.visibilityState !== 'visible' || !App.sync.on() || App.guardText() || Date.now() - lastPull < 20000) return;
     lastPull = Date.now();
-    App.sync.pull().then(changed => { if (changed && !App.guardText()) App.render(); }).catch(() => {});
+    App.sync.pull().then(changed => { if (changed && !App.guardText() && !App.stays()) App.render(); }).catch(() => {});
   };
   document.addEventListener('visibilitychange', pullNow);
   window.addEventListener('focus', pullNow);

@@ -108,7 +108,7 @@
       (due.length ? '<a class="btn small" href="#/words">Review ' + Math.min(10, due.length) + ' due</a>' : arts.length ? '<span class="small muted">Nothing due today</span>' : '') + '</div>' +
       (arts.length ? '<p class="small muted">They come to the daily word warm-up: the day after you add one, then after 1, 2, 4, 7, 15 and 30 days.</p>' : '') + (arts.length ? arts.map(x =>
       '<div class="art-bank-item"><div class="row between">' + (x.own ? '<h3>' + esc(x.title) + '</h3>'
-        : '<h3><a href="#/articles/' + esc(x.id) + '">' + esc(x.title) + '</a></h3><a class="link small" href="#/articles/' + esc(x.id) + '/words">Practise →</a>') + '</div>' +
+        : '<h3><a href="' + esc(x.href) + '">' + esc(x.title) + '</a></h3>' + (x.talk ? '<span class="small muted">podcast</span>' : '<a class="link small" href="#/articles/' + esc(x.id) + '/words">Practise →</a>')) + '</div>' +
       '<ul class="mywords">' + x.words.map(w => '<li><b>' + esc(w.w) + '</b>' + (w.uz ? '<span lang="uz">' + esc(w.uz) + '</span>' : '') +
         '<button class="link small" data-unmine="' + esc(x.id) + '" data-w="' + esc(w.w) + '" aria-label="Remove “' + esc(w.w) + '”">×</button></li>').join('') + '</ul></div>').join('')
       : '<p class="muted small">Select or double-tap a word you want to learn on any page and press <b>+ Add to my word bank</b>, or press <b>+ Save</b> next to the AI\'s better words. The words from the article you read today are on the screen in speaking (Parts 2 and 3) and Writing Task 2.</p>') + '</section>';

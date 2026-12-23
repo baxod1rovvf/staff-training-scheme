@@ -549,8 +549,9 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .uz-pop { animation: none; } }
 
 
-/* ---------- helpers on Today: article of the day, podcast ---------- */
+/* ---------- helpers on Today: article of the day, podcast (a TED talk) ---------- */
 .helpers { margin: 18px 0; }
+.helper-links { gap: 16px; white-space: nowrap; }
 .helper-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 12px; }
 @media (max-width: 760px) { .helper-grid { grid-template-columns: 1fr; } }
 .helper { margin: 0; }
@@ -576,6 +577,40 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .tag.done { color: var(--good); background: var(--good-soft); }
 @media (max-width: 480px) { .art-grid { grid-template-columns: 1fr 1fr; gap: 16px 12px; } }
 @media (prefers-reduced-motion: reduce) { .art-thumb { transition: none; } .art-card:hover .art-thumb { transform: none; } }
+
+/* ---------- podcasts: TED talks from YouTube ---------- */
+.pod-pic { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: var(--line); }
+.pod-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pod-min { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 4px; background: rgba(20, 18, 16, .82); color: #fff; font: 700 .74rem/1.5 var(--ui); }
+.pod-today { display: flex; gap: 12px; align-items: flex-start; color: var(--ink); text-decoration: none; }
+.pod-today .pod-pic { flex: 0 0 112px; }
+.pod-text { display: flex; flex-direction: column; min-width: 0; }
+.pod-title { font: 600 1.02rem/1.3 var(--serif); }
+.pod-acts { margin-top: 12px; gap: 8px 14px; }
+.pod-add { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; align-items: end; max-width: 640px; }
+.pod-add .field { margin: 0; }
+.pod-add #podState { grid-column: 1 / -1; margin: 0; }
+.pod-add #podState:not(:empty) { margin-top: 8px; }
+.pod-grid { list-style: none; padding: 0; margin: 20px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px 16px; }
+.pod-card { display: flex; flex-direction: column; gap: 8px; color: var(--ink); text-decoration: none; }
+.pod-card:hover .art-title { text-decoration: underline; text-underline-offset: 3px; }
+.pod-card.was-read .pod-pic { opacity: .62; }
+.pod-head h1 { margin: 0; }
+.pod-head p { margin: 4px 0 14px; }
+.pod-cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+.pod-player { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: var(--r); overflow: hidden; background: #14110f; color: #f3efe8; text-align: center; }
+.pod-player iframe { display: block; width: 100%; height: 100%; border: 0; }
+.pod-player p { margin: 0; padding: 0 24px; }
+.pod-under { justify-content: space-between; margin: 12px 0 8px; }
+.pod-word { margin-bottom: 10px; }
+.pod-word .btn { flex: none; }
+@media (max-width: 980px) { .pod-cols { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+@media (max-width: 760px) {
+  .pod-grid { grid-template-columns: 1fr 1fr; gap: 18px 12px; }
+  /* the video stays in view while you write a word or a note under it */
+  .pod-main { display: contents; }
+  .pod-player { position: sticky; top: 0; z-index: 10; margin: 0 -20px; border-radius: 0; }
+}
 
 /* ---------- the reader ---------- */
 .reader { max-width: 980px; }

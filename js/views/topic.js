@@ -122,11 +122,11 @@
         x.at = now;
       });
     },
-    // every article you took words from, newest first: [{ id, title, words }]
+    // every article (and talk: "yt:" + the video's id) you took words from, newest first: [{ id, title, href, talk, words }]
     all() {
       return Object.keys(store()).map(id => {
-        const ws = App.myWords.list(id), art = App.articles && App.articles.byId(id), k = kits()[id];
-        return { id, own: id === OWN, title: id === OWN ? 'Saved from your practice' : (art && art.title) || (k && k.title) || 'An article', words: ws, at: ws.reduce((n, x) => Math.max(n, x.added || x.at || 0), 0) };
+        const ws = App.myWords.list(id), art = App.articles && App.articles.byId(id), k = kits()[id], talk = id.startsWith('yt:');
+        return { id, own: id === OWN, talk, href: talk ? '#/podcasts/' + id.slice(3) : '#/articles/' + id, title: id === OWN ? 'Saved from your practice' : talk ? App.podcasts.title(id.slice(3)) : (art && art.title) || (k && k.title) || 'An article', words: ws, at: ws.reduce((n, x) => Math.max(n, x.added || x.at || 0), 0) };
       }).filter(x => x.words.length).sort((a, b) => b.at - a.at);
     }
   };

@@ -1,6 +1,6 @@
 // Helper reading: one magazine article a day, shown as its own pages (the original look) with an invisible text layer on
 // top, so any word can be selected or double-tapped for its Uzbek translation. An "Easy read" view gives the same text
-// as plain paragraphs for small screens. Also the podcast tick on Today.
+// as plain paragraphs for small screens. The Podcast card next to it on Today is in js/views/podcasts.js.
 // The articles come either with the site (articles/index.json) or from an article pack (.zip) added on this device in
 // Settings; a pack is kept in this browser's storage only.
 (function () {
@@ -145,7 +145,7 @@
   // ---------- Today: the helper cards ----------
   App.articles.todayHTML = () => '<section class="helpers" id="helpers">' + helpersInner() + '</section>';
   function helpersInner() {
-    const r = reading(), t = App.today(), pod = r.podcasts[t];
+    const r = reading();
     let art;
     if (!loaded) art = '<div class="card helper loading"><span class="spinner"></span></div>';
     else if (!list.length) art = '<div class="card helper"><p class="eyebrow">Article of the day</p><h3>Add your article pack</h3><p class="small muted">Read one magazine article a day and tap any word for its Uzbek meaning.</p><a class="btn ghost small" href="#/settings">Add it in Settings</a></div>';
@@ -155,21 +155,14 @@
         '<div><p class="eyebrow">Article of the day · ' + (a.topic ? esc(a.topic) + ' · ' : '') + minutes(a) + ' min</p><h3>' + esc(a.title) + '</h3>' +
         (App.topic ? App.topic.cardLine(a.id, done) : done ? '<p class="done-line">✓ Read</p>' : '') + (done ? '' : '<p class="small muted">Select or double-tap any word to see it in Uzbek.</p>') + '</div></a>' : '';
     }
-    const podcast = '<div class="card helper pod' + (pod ? ' is-done' : '') + '"><p class="eyebrow">Podcast</p>' +
-      (pod ? '<h3>✓ Listened today</h3><input id="podTitle" class="small-input" placeholder="What was it? (optional)" value="' + esc(pod.title || '') + '" aria-label="Podcast title"><button class="link small muted" id="podUndo">Not today after all</button>'
-        : '<h3>One episode in English</h3><p class="small muted">Pick one you enjoy and take notes in your notebook.</p><button class="btn ghost small" id="podDone">I listened today</button>') + '</div>';
-    return '<div class="row between"><h2>Helpers <small class="muted">optional</small></h2><a class="link" href="#/articles">All articles →</a></div><div class="helper-grid">' + art + podcast + '</div>';
+    return '<div class="row between"><h2>Helpers <small class="muted">optional</small></h2><span class="row helper-links"><a class="link" href="#/articles">Articles →</a><a class="link" href="#/podcasts">Podcasts →</a></span></div><div class="helper-grid">' + art + App.podcasts.cardHTML() + '</div>';
   }
   App.articles.wireToday = el => {
     const box = App.$('#helpers', el);
     if (!box) return;
     const wire = () => {
       App.$$('img[data-cover]', box).forEach(img => file(img.dataset.cover + '/cover.webp', 'image/webp').then(u => { if (u) img.src = u; }));
-      const r = reading(), t = App.today();
-      const d = App.$('#podDone', box), u = App.$('#podUndo', box), ti = App.$('#podTitle', box);
-      if (d) d.onclick = () => { r.podcasts[t] = { at: Date.now(), title: '' }; App.save(); redraw(); };
-      if (u) u.onclick = () => { delete r.podcasts[t]; App.save(); redraw(); };
-      if (ti) ti.onchange = () => { r.podcasts[t].title = ti.value.trim(); App.save(); };
+      App.podcasts.wireCard(box, redraw);
     };
     const redraw = () => { box.innerHTML = helpersInner(); wire(); };
     wire();
@@ -191,13 +184,13 @@
     const r = reading(), todayId = App.articles.todayId();
     const month = App.today().slice(0, 7), pods = Object.keys(r.podcasts).filter(k => k.startsWith(month)).length;
     if (!list.length) {
-      el.innerHTML = '<div class="page narrow"><h1>Articles</h1><section class="card"><h2>No articles yet</h2>' +
+      el.innerHTML = '<div class="page narrow">' + App.podcasts.tabs('articles') + '<h1>Articles</h1><section class="card"><h2>No articles yet</h2>' +
         '<p>Add your article pack and one article will be waiting for you every day. Select any word in it to see the Uzbek.</p>' + packControls() + '</section></div>';
       wirePack(el);
       return;
     }
     const sorted = list.slice().sort((a, b) => (a.id === todayId ? -1 : b.id === todayId ? 1 : 0) || ((r.read[a.id] ? 1 : 0) - (r.read[b.id] ? 1 : 0)) || a.n - b.n);
-    el.innerHTML = '<div class="page wide articles"><header class="page-head"><div><h1>Articles</h1><p class="muted">' + App.articles.readCount() + ' of ' + list.length + ' read' +
+    el.innerHTML = '<div class="page wide articles">' + App.podcasts.tabs('articles') + '<header class="page-head"><div><h1>Articles</h1><p class="muted">' + App.articles.readCount() + ' of ' + list.length + ' read' +
       (pods ? ' · ' + pods + ' podcast' + (pods === 1 ? '' : 's') + ' this month' : '') + '. One a day is plenty — read for pleasure, look up only the words you need.</p></div></header>' +
       '<ul class="art-grid">' + sorted.map(a => '<li><a class="art-card' + (r.read[a.id] ? ' was-read' : '') + '" href="#/articles/' + a.id + '">' +
         '<span class="art-thumb" style="aspect-ratio:1/' + (a.ratio || 1.4) + '"><img loading="lazy" data-cover="' + a.id + '" alt=""></span>' +
