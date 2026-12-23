@@ -473,6 +473,7 @@ details.libsec[open] > summary h2::before { transform: rotate(90deg); }
 .remark { margin: 14px 0; }
 .remark p { margin: 0 0 8px; }
 .remark p:last-child { margin: 0; }
+.remark-row + .remark-row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .whole-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 0 14px; }
 .whole-note .spinner { width: 14px; height: 14px; border-width: 2px; }
 .redten { text-align: center; background: var(--bad); color: #fff; border-radius: var(--r); padding: 18px 16px 14px; margin-bottom: 16px; animation: pulse-red 1s ease-in-out infinite; }

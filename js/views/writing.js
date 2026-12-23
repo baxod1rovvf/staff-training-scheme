@@ -68,6 +68,44 @@
     };
   };
 
+  // ---------- the AI check ----------
+  // One check of an essay at a time, also when you leave its page and come back. The new marks take the place of the old ones
+  // only when they are there. → '' or what went wrong
+  const running = new Map();
+  function askAI(a, test) {
+    if (running.has(a.id)) return running.get(a.id);
+    const run = App.ai.call({ job: 'writing', task: test.task, prompt: test.prompt, chart: test.chartData || App.chartText(test.chart), text: a.text })
+      .then(r => { if (!r.result || !r.result.criteria) throw new Error('The AI checker sent no marks — try again'); return { r: r.result }; })
+      .catch(e => ({ err: e.message || 'The AI check failed' }))
+      .then(o => {
+        running.delete(a.id);
+        const A = App.state.attempts[a.id];
+        if (!A || !A.finishedAt) return '';                   // removed, or opened again, meanwhile
+        if (o.r) { A.ai = o.r; A.aiError = ''; } else if (!A.ai) A.aiError = o.err;
+        App.save();
+        return o.err || '';
+      });
+    running.set(a.id, run);
+    return run;
+  }
+  // marking an essay again (js/remark.js). The fairer marking (grammar mistakes count in Grammar, not in every criterion) was
+  // ready on 21 December 2026 and surely in the worker on the 22nd.
+  const FAIR = { ready: Date.UTC(2026, 11, 21, 13, 34), since: Date.UTC(2026, 11, 22, 16, 10) };
+  const RULE = 'It let grammar mistakes pull down all four marks, even when the ideas were good.';
+  App.remark.kinds.writing = {
+    noun: 'essay', unit: 'essay', from: '', always: true,
+    doing: 'reading your essay again',
+    outdated: 'Your AI checker is an older version, with the old way of marking.',
+    old: a => a.finishedAt < FAIR.since,
+    why: list => (list.some(a => a.finishedAt < FAIR.ready) ? 'marked by the old checker. ' : 'perhaps marked by the old checker. ') + RULE,
+    line: a => (a.finishedAt < FAIR.ready ? 'These marks are from the old checker. ' : 'These marks may be from the old checker. ') + RULE,
+    async run(a) {
+      const was = a.ai.band, why = await askAI(a, await App.loadTest(a.testId)), A = App.state.attempts[a.id];
+      if (!why && A && A.ai) { A.oldBand = was; A.remarkedAt = Date.now(); App.save(); }
+      return why;
+    }
+  };
+
   App.writingResult = function (el, test, a) {
     const min = test.task === 1 ? 150 : 250;
     // your words from the article: the copy kept with the try (an older try: the words the AI picked then)
@@ -77,11 +115,11 @@
       return k && Array.isArray(k.words) ? k.words : [];
     };
     a.selfCheck = a.selfCheck || {};
-    const render = (state) => {
+    const render = () => {
       const ai = a.ai, aiOn = !!App.ai.url();
       let aiBox;
-      if (ai) aiBox = App.feedbackHTML(ai);
-      else if (state === 'busy') aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is reading your answer… (usually under a minute)</div>';
+      if (ai) aiBox = App.remark.line(a) + App.feedbackHTML(ai);
+      else if (running.has(a.id)) aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is reading your answer… (usually under a minute)</div>';
       else aiBox = '<div class="card"><h3>AI check</h3><p class="muted">' + (a.aiError ? esc(a.aiError) : aiOn ? 'Not checked yet.' : 'The AI checker is not set up yet — see Settings.') + '</p>' + (aiOn ? '<button class="btn" id="check">Check with AI</button>' : '<a class="btn ghost" href="#/settings">Settings</a>') + '</div>';
       el.innerHTML = '<div class="page wide wresult">' +
         '<header class="page-head"><div><p class="eyebrow">Writing Task ' + test.task + ' · analysis</p><h1>' + esc(test.title) + '</h1>' +
@@ -96,17 +134,14 @@
       App.$$('[data-c]', el).forEach(c => c.onchange = () => { a.selfCheck[c.dataset.c] = c.checked; App.save(); });
       const b = App.$('#check', el);
       if (b) b.onclick = check;
+      App.remark.wire(el);
       App.$('#again', el).onclick = () => { if (confirm('Start a new try at this task? This analysis stays in your progress.')) App.go('#/test/' + test.id); };
     };
-    const check = async () => {
-      render('busy');
-      try {
-        const r = await App.ai.call({ job: 'writing', task: test.task, prompt: test.prompt, chart: test.chartData || App.chartText(test.chart), text: a.text });
-        a.ai = r.result; a.aiError = '';
-      } catch (e) { a.aiError = e.message; }
-      App.save();
-      if (location.hash === '#/attempt/' + a.id) render();
-    };
+    const here = () => location.hash === '#/attempt/' + a.id && el.contains(App.$('.wresult', el));
+    const check = () => { const run = askAI(a, test); render(); run.then(() => { if (here()) render(); }); };
     if (!a.ai && !a.aiError && App.ai.url()) check(); else render();
+    // drawn again only when something about this essay changed (another one may be marked meanwhile)
+    let shown = App.remark.line(a);
+    App.remark.onChange(() => { const now = App.remark.line(a); if (now !== shown && here()) { shown = now; render(); } });
   };
 })();

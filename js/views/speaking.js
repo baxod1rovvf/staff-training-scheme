@@ -341,12 +341,12 @@
   App.emit = name => { if (name === 'speaking-fb') fbListeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); };
   const onFeedback = fn => { fbListeners.add(fn); App.onLeave(() => fbListeners.delete(fn)); };
   // draws the page of a try again when something arrives — not while you are correcting a transcript: when you leave the box
-  const redrawOn = (el, a, render) => onFeedback(() => {
+  const redrawOn = (el, a, render) => { const draw = () => {
     if (location.hash.indexOf('#/attempt/' + a.id) !== 0) return;
     const typing = document.activeElement;
     if (typing && typing.matches && typing.matches('[data-t]') && el.contains(typing)) typing.addEventListener('blur', () => setTimeout(() => { if (el.contains(typing)) render(); }, 0), { once: true });
     else render();
-  });
+  }; onFeedback(draw); App.remark.onChange(draw); };
 
   // the band: the mark for the whole test when there is one; until then (or with an older worker) the average of
   // the answers checked so far (each criterion, then IELTS rounding)
@@ -394,134 +394,77 @@
     return run;
   }
 
-  // =====================================================================================================
-  // Marking old tests again. Until 22 December 2026 the AI read only the browser's text, which is often misheard, and was
-  // too strict; those bands still count in your estimate. "Mark again" listens to the recordings (they are on the device
-  // you used). The old marks stay until the new ones are there. A test that was stopped halfway (Google busy, the page
-  // closed) goes on with the answers that are left.
-  // =====================================================================================================
+  // ---------- marking an old test again (js/remark.js) ----------
+  // Until 22 December 2026 the AI read only the browser's text. Now it listens to the recordings, which are on the device you
+  // used. A test that was stopped halfway (Google busy, the page closed) goes on with the answers that are left.
   const FAIR_SINCE = Date.UTC(2026, 11, 22, 18, 45);
-  let queue = null, last = null;      // the marking that runs now · how the last one ended
-  const said = x => App.wordCount(x.transcript) >= MIN_WORDS;
-  // (a newer test without Pronunciation: its recording could not be sent then)
-  const isOld = a => a.skill === 'speaking' && !!a.finishedAt && !!a.ai && a.ai.band > 0 && !a.remarkedAt && (a.finishedAt < FAIR_SINCE || !(a.ai.criteria || {}).pronunciation);
   const strict = a => a.finishedAt < FAIR_SINCE;      // from the old checker, not just marked without the recording
-  const answersLeft = a => a.remarking ? a.answers.filter(x => x.again).length : 0;
-  const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
-
-  // → '' when the test has its new marks, else what went wrong
-  async function markAgain(id) {
-    const get = () => App.state.attempts[id];
-    let a = get();
-    if (!a.remarking) {
-      a.remarking = true;
-      if (a.oldBand == null) a.oldBand = a.ai.band;
-      a.answers.forEach(x => { if (x.edited) x.byHand = true; if (said(x)) x.again = true; else delete x.again; });
-    }
-    if (!a.exam) {
-      queue.total = 0;
-      const run = markPart(a, App.getTest(a.testId) || { part: 1 });
-      App.emit('speaking-fb');
-      await run;
-      a = get();
-      if (!a) return '';
-      if (a.aiError) { const e = a.aiError; a.aiError = ''; return e; }
-    } else {
-      const todo = a.answers.map((x, i) => i).filter(i => a.answers[i].again);
-      queue.total = todo.length; queue.done = 0;
-      let misses = 0, why = '';
-      // one at a time: the free limit is per minute
-      for (const i of todo) {
-        a = get();
-        if (!a || !a.answers[i]) return '';
-        const run = checkAnswer(a, a.answers[i]);
-        App.emit('speaking-fb');
+  const TEXT_ONLY = 'only the browser\'s text, which is often wrong';
+  const SPEAKING = App.remark.kinds.speaking = {
+    noun: 'speaking test', unit: 'test', doing: 'listening to your recordings again', from: ' from my recordings',
+    outdated: 'Your AI checker is an older version and can\'t listen to recordings.',
+    notReady: 'The recordings are on another device. Open the site on the device where you did the speaking test and press the button there.',
+    // (a newer test without Pronunciation: its recording could not be sent then)
+    old: a => strict(a) || !(a.ai.criteria || {}).pronunciation,
+    left: a => a.remarking ? a.answers.filter(x => x.again).length : 0,
+    why: list => list.some(strict) ? 'marked by the old checker. It read ' + TEXT_ONLY + ', and was too strict.' : 'marked without listening to the recordings: the AI had ' + TEXT_ONLY + '.',
+    line: a => strict(a) ? 'These marks are from the old checker: it read ' + TEXT_ONLY + ', and was too strict.' : 'The AI didn\'t listen to your recordings of this test: it marked ' + TEXT_ONLY + '.',
+    async ready(ids) {
+      const here = [];
+      for (const id of ids) {
+        let n = 0;
+        for (const x of (App.state.attempts[id] || {}).answers || []) if (x.clip && await App.clips.get(x.clip).catch(() => null)) n++;
+        if (n) here.push(id);
+      }
+      const away = ids.length - here.length;
+      return !away || confirm((here.length ? 'The recordings of ' + away + ' test' + (away === 1 ? '' : 's') + ' are' : 'The recordings are') + ' not on this device, so the AI can\'t listen to them. It is better to open the site on the device where you did the speaking test and press the button there.\n\nMark from the written text only? (Pronunciation will not be marked.)') ? ids : here;
+    },
+    async run(first, q, tell) {
+      const id = first.id, get = () => App.state.attempts[id];
+      let a = first;
+      if (!a.remarking) {
+        a.remarking = true;
+        if (a.oldBand == null) a.oldBand = a.ai.band;
+        a.answers.forEach(x => { if (x.edited) x.byHand = true; if (App.wordCount(x.transcript) >= MIN_WORDS) x.again = true; else delete x.again; });
+      }
+      if (!a.exam) {
+        const test = await App.loadTest(a.testId), run = markPart(a, test);
+        tell();
         await run;
         a = get();
-        const x = a && a.answers[i];
-        if (!x) return '';
-        if (x.fbError === 'short' || x.fbError === 'empty') delete x.again;
-        if (x.again) { why = x.fbError; if (++misses === 2) break; } else misses = 0;
-        queue.done++;
+        if (!a) return '';
+        if (a.aiError) { const e = a.aiError; a.aiError = ''; return e; }
+      } else {
+        const todo = a.answers.map((x, i) => i).filter(i => a.answers[i].again);
+        let misses = 0, why = '';
+        // one at a time: the free limit is per minute
+        for (const i of todo) {
+          a = get();
+          if (!a || !a.answers[i]) return '';
+          const run = checkAnswer(a, a.answers[i]);
+          q.step = 'answer ' + (todo.indexOf(i) + 1) + ' of ' + todo.length;
+          tell();
+          await run;
+          a = get();
+          const x = a && a.answers[i];
+          if (!x) return '';
+          if (x.fbError === 'short' || x.fbError === 'empty') delete x.again;
+          if (x.again) { why = x.fbError; if (++misses === 2) break; } else misses = 0;
+        }
+        if (SPEAKING.left(a)) { App.save(); return why || 'The AI check failed'; }
+        a.whole = null; summarise(a);         // from here on the band is made of the new marks
+        const run = checkWhole(a);
+        q.step = 'now the whole test together';
+        tell();
+        await run;
+        a = get();
+        if (!a) return '';
       }
-      if (answersLeft(a)) { App.save(); return why || 'The AI check failed'; }
-      a.whole = null; summarise(a);         // from here on the band is made of the new marks
-      queue.whole = true;
-      await checkWhole(a);
-      a = get();
-      if (!a) return '';
-    }
-    a.answers.forEach(x => delete x.again);
-    delete a.remarking;
-    a.remarkedAt = Date.now();
-    App.save();
-    return '';
-  }
-
-  App.remark = {
-    strict: a => isOld(a) && strict(a),
-    now: id => queue && (!id || queue.ids.includes(id)) ? queue : null,
-    // the tests in your estimate (the last 3 with a band) that still have the old marks
-    inEstimate: () => App.attemptsBySkill('speaking').filter(a => a.ai && a.ai.band > 0).slice(-3).filter(isOld),
-    async start(ids) {
-      if (queue) return;
-      last = null; queue = { ids, at: 0, done: 0, total: 0, whole: false };
-      const before = App.estimate('speaking'), end = o => { last = Object.assign({ ids, before, after: App.estimate('speaking'), n: 0, why: '' }, o); queue = null; App.emit('speaking-fb'); };
-      App.emit('speaking-fb');
-      try {
-        const hears = await App.ai.hears(true);
-        if (!hears) return end({ why: hears === null ? 'The AI checker could not be reached. Check the internet and try again.' : 'Your AI checker is an older version and can\'t listen to recordings. Redeploy it (paste the new worker file in Cloudflare and press Deploy), then try again.' });
-        const here = [], away = [];
-        for (const id of ids) {
-          let n = 0;
-          for (const x of (App.state.attempts[id] || {}).answers || []) if (x.clip && await App.clips.get(x.clip).catch(() => null)) n++;
-          (n ? here : away).push(id);
-        }
-        let go = ids;
-        if (away.length && !confirm((away.length === ids.length ? 'The recordings are' : 'The recordings of ' + count(away.length, 'test') + ' are') + ' not on this device, so the AI can\'t listen to them. It is better to open the site on the device where you did the speaking test and press the button there.\n\nMark from the written text only? (Pronunciation will not be marked.)')) go = here;
-        if (!go.length) return end({ why: 'The recordings are on another device. Open the site on the device where you did the speaking test and press the button there.' });
-        queue.ids = go;
-        let n = 0;
-        for (const id of go) {
-          queue.at = go.indexOf(id); queue.whole = false;
-          if (!App.state.attempts[id]) continue;
-          const why = await markAgain(id);
-          if (why) return end({ n, why: why });
-          n++;
-        }
-        end({ n });
-      } catch (e) { console.error(e); end({ why: e.message || 'Something went wrong' }); }
-    },
-    status() {
-      const q = queue;
-      return '<span class="spinner"></span> <span>The AI examiner is listening to your recordings again' + (q.ids.length > 1 ? ' · test ' + (q.at + 1) + ' of ' + q.ids.length : '') +
-        (q.whole ? ' · now the whole test together' : q.total ? ' · answer ' + Math.min(q.done + 1, q.total) + ' of ' + q.total : '') + '… You can use the site meanwhile, but keep it open.</span>';
-    },
-    // on the page of a test
-    line(a) {
-      if (App.remark.now(a.id)) return '<p class="small whole-note">' + (queue.ids[queue.at] === a.id ? App.remark.status() : '<span class="spinner"></span> Waiting to be marked again…') + '</p>';
-      const why = last && last.why && last.ids.includes(a.id) ? '<p class="small whole-note warnc">' + esc(last.why) + '</p>' : '', left = answersLeft(a);
-      if (isOld(a) && App.ai.url()) return why + '<p class="small whole-note">' + (left ? count(left, 'answer') + ' still ' + (left === 1 ? 'has' : 'have') + ' the old marks.' : strict(a) ? 'These marks are from the old checker: it read only the browser\'s text, which is often wrong, and was too strict.' : 'The AI didn\'t listen to your recordings of this test: it marked only the browser\'s text, which is often wrong.') +
-        ' <button class="btn small" data-remark="' + esc(a.id) + '"' + (queue ? ' disabled' : '') + '>' + (left ? 'Finish marking' : 'Mark it again from my recordings') + '</button></p>';
-      return a.remarkedAt && a.oldBand ? '<p class="small whole-note muted">Marked again on ' + new Date(a.remarkedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + '. Before it was ' + App.bandText(a.oldBand) + '.</p>' : '';
-    },
-    wire(el) { App.$$('[data-remark]', el).forEach(b => b.onclick = () => App.remark.start(b.dataset.remark.split(','))); },
-    // on the Progress page; done() draws the page again when the bands have changed
-    box(el, done) {
-      let ran = !!queue;
-      const draw = () => {
-        if (!el.isConnected) return;
-        if (ran && !queue) { ran = false; return done(); }
-        ran = !!queue;
-        const old = App.remark.inEstimate(), left = old.reduce((n, a) => n + answersLeft(a), 0);
-        const how = last && (last.why ? '<p class="warnc">' + esc(last.why) + '</p>' : last.n ? '<p><b>Done.</b> ' + count(last.n, 'speaking test') + ' marked again. Your Speaking estimate: ' + App.bandText(last.before) + ' → <b>' + App.bandText(last.after) + '</b></p>' : '');
-        const offer = old.length && App.ai.url() ? '<p>' + (left ? count(left, 'answer') + ' still ' + (left === 1 ? 'has' : 'have') + ' the old marks.' : '<b>' + (old.length === 1 ? 'A speaking test' : old.length + ' speaking tests') + '</b> in this estimate ' + (old.length === 1 ? 'was' : 'were') + (old.some(strict) ? ' marked by the old checker. It read only the browser\'s text, which is often wrong, and was too strict.' : ' marked without listening to the recordings: only from the browser\'s text, which is often wrong.')) + '</p>' +
-          '<button class="btn small" data-remark="' + esc(old.map(a => a.id).join(',')) + '">' + (left ? 'Finish marking' : 'Mark ' + (old.length === 1 ? 'it' : 'them') + ' again from my recordings') + '</button>' : '';
-        el.innerHTML = queue ? '<div class="card calm remark"><p class="small whole-note">' + App.remark.status() + '</p></div>' : how || offer ? '<div class="card calm remark">' + (how || '') + offer + '</div>' : '';
-        App.remark.wire(el);
-      };
-      draw();
-      onFeedback(draw);
+      a.answers.forEach(x => delete x.again);
+      delete a.remarking;
+      a.remarkedAt = Date.now();
+      App.save();
+      return '';
     }
   };
 
@@ -784,7 +727,7 @@
         : a.wholeError ? '<p class="small whole-note warnc">The mark for the whole test failed: ' + esc(a.wholeError) + (canAsk ? ' <button class="link small" id="markWhole">Try again</button>' : '') + '</p>'
         : ai && ai.whole && a.wholeStale ? '<p class="small whole-note">You changed a transcript after the test was marked.' + (canAsk ? ' <button class="link small" id="markWhole">Mark the whole test again</button>' : '') + '</p>'
         : !(ai && ai.whole) && canAsk && a.answers.length ? '<p class="small whole-note">' + (ai ? 'This band is the average of your answers. ' : '') + '<button class="btn small" id="markWhole">Mark the whole test together</button></p>' : '';
-      const head = ai ? '<div class="fb"><div class="fb-band"><span class="big">' + App.bandText(ai.band) + '</span><span>estimated speaking band<br><small>' + (ai.whole ? 'the whole test marked together, as the examiner does (' + ai.checked + ' answers)' : 'the average of ' + ai.checked + ' checked answer' + (ai.checked === 1 ? '' : 's')) + '</small></span></div>' + (App.remark.now(a.id) || (App.remark.strict(a) && !a.wholeChecking && !a.wholeError) ? '' : wholeLine) + App.remark.line(a) +
+      const head = ai ? '<div class="fb"><div class="fb-band"><span class="big">' + App.bandText(ai.band) + '</span><span>estimated speaking band<br><small>' + (ai.whole ? 'the whole test marked together, as the examiner does (' + ai.checked + ' answers)' : 'the average of ' + ai.checked + ' checked answer' + (ai.checked === 1 ? '' : 's')) + '</small></span></div>' + (App.remark.now(a.id) || (App.remark.isOld(a) && strict(a) && !a.wholeChecking && !a.wholeError) ? '' : wholeLine) + App.remark.line(a) +
         App.spokenCrits(ai) +
         (ai.mistakes.length ? '<h3>Mistakes to fix</h3><ul class="fixes">' + ai.mistakes.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
         (ai.better.length ? '<h3>Better words</h3><ul class="better">' + ai.better.map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b> <small>' + esc(b.why) + '</small></span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '') +

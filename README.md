@@ -74,10 +74,12 @@ shows the version; *Test* in Settings says whether it hears your recordings). An
 listen, so Pronunciation isn't marked, and a very old one gives a full speaking test the average of its answers instead of
 one mark for the whole test (the page says so).
 
-**Old speaking marks.** Until 22 December 2026 the AI read only the browser's text of a speaking test and was too strict.
-*Progress* (and the page of each such test) offers *Mark again from my recordings*: every answer is listened to, one at a
-time, then the whole test is marked, and the estimate follows. It has to be done on the device with the recordings. The old
-marks stay until the new ones are there, and a run that stopped halfway goes on with the answers that are left.
+**Old marks.** The AI's first marks were too strict: until 21 December 2026 grammar mistakes in an essay pulled down all four
+criteria, and until 22 December it read only the browser's text of a speaking test. *Progress* offers *Mark again* for the old
+ones that count in an estimate (the last 3 of each skill), and each has the button on its own page; any other essay can be
+marked again from its page too. An essay is read again with its question. In a speaking test every answer is listened to, one
+at a time, then the whole test is marked; this has to be done on the device with the recordings. The old marks stay until the
+new ones are there, and a marking that stopped halfway goes on with what is left. The code is in `js/remark.js`.
 
 **Recordings.** For the marks, each speaking answer is sent through your worker to Google Gemini as a small sound file (16 kHz
 mono, about 2.5 MB a minute). The worker passes it on and keeps nothing; on Gemini's free plan Google may use what it gets

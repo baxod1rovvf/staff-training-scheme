@@ -246,7 +246,7 @@
     // (the notepad of an analysis: the notes written last, whichever device got further with the rest)
     const wrote = x => (x.review && x.review.notesAt) || 0;
     out.attempts = both(mine.attempts, theirs.attempts, (a, b) => {
-      // (a speaking test marked again: the marks made last)
+      // (a speaking test or an essay marked again: the marks made last)
       const again = (b.remarkedAt || 0) - (a.remarkedAt || 0);
       const k = (again || tried(b) - tried(a)) > 0 ? b : a, o = k === a ? b : a;
       return wrote(o) > wrote(k) ? Object.assign({}, k, { review: Object.assign({}, k.review, { notes: o.review.notes, notesAt: o.review.notesAt }) }) : k;
@@ -323,7 +323,7 @@
     Object.values(App.state.attempts).forEach(x => {      // only one open try per test
       if (x.id !== a.id && x.testId === a.testId && !x.finishedAt && App.partsKey(x.parts) === key) delete App.state.attempts[x.id];
     });
-    ['finishedAt', 'score', 'total', 'results', 'band', 'overTime', 'review', 'ai', 'aiError', 'words', 'selfCheck'].forEach(k => delete a[k]);
+    ['finishedAt', 'score', 'total', 'results', 'band', 'overTime', 'review', 'ai', 'aiError', 'words', 'selfCheck', 'remarkedAt', 'oldBand'].forEach(k => delete a[k]);
     App.save();
     return '#/test/' + encodeURIComponent(a.testId) + (key ? '/' + key : '');
   };

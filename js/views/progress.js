@@ -66,7 +66,7 @@
       '<section class="trends">' + skills.map(sk => '<div class="card"><h3>' + App.skillName[sk] + '</h3>' + App.trendSVG(App.attemptsBySkill(sk).filter(a => bandOf(a) > 0).slice(-12).map(a => ({ label: when(a.finishedAt) + ' · ' + title(a), band: bandOf(a) })), target) + '</div>').join('') + '</section>' +
       '<div class="cols"><section class="card"><h2>Accuracy by question type</h2>' + (typeRows.length ? '<ul class="hbars">' + typeRows.map((r, i) => '<li><span>' + esc(r.k) + ' <small class="muted">(' + r.n + ')</small></span><div class="hbar"><i style="width:' + r.pct + '%" class="' + (i === 0 && typeRows.length > 1 ? 'weak' : '') + '"></i></div><b>' + r.pct + '%</b></li>').join('') + '</ul>' + (typeRows.length > 1 ? '<p class="small">Weakest: <b>' + esc(typeRows[0].k) + '</b> — practise this type next.</p>' : '') : '<p class="muted small">Finish a Reading or Listening test to see this.</p>') + '</section>' +
       '<section class="card"><h2>Why you lose marks</h2>' + (reasonRows.length ? '<ul class="hbars">' + reasonRows.map(r => '<li><span>' + esc(r) + '</span><div class="hbar"><i style="width:' + (reasons[r] / reasons[reasonRows[0]] * 100) + '%"></i></div><b>' + reasons[r] + '</b></li>').join('') + '</ul>' : '<p class="muted small">After a test, tag each mistake with a reason (“Missed the paraphrase”, “Not Given trap”…). The most common ones show up here.</p>') + '</section></div>';
-    App.remark.box(App.$('#remark', box), () => overview(box));
+    App.remark.box(App.$('#remark', box), ['writing', 'speaking'], () => overview(box));
   }
 
   function mistakes(box) {
@@ -134,8 +134,9 @@
 
   function writing(box) {
     const list = App.attemptsBySkill('writing').reverse();
-    box.innerHTML = list.length ? '<ul class="history">' + list.map(a => { const t = App.getTest(a.testId) || {}; return '<li><a class="card hrow" href="#/attempt/' + a.id + '"><span class="eyebrow">Task ' + (t.task || '?') + ' · ' + when(a.finishedAt) + '</span><b>' + esc(t.title || '(deleted)') + '</b><span>' + a.words + ' words</span><span class="bandpill">' + (a.ai ? App.bandText(a.ai.band) : '–') + '</span></a></li>'; }).join('') + '</ul>'
-      : '<p class="muted">Your essays and their AI checks will be listed here.</p>';
+    box.innerHTML = '<div id="remark"></div>' + (list.length ? '<ul class="history">' + list.map(a => { const t = App.getTest(a.testId) || {}; return '<li><a class="card hrow" href="#/attempt/' + a.id + '"><span class="eyebrow">Task ' + (t.task || '?') + ' · ' + when(a.finishedAt) + '</span><b>' + esc(t.title || '(deleted)') + '</b><span>' + a.words + ' words</span><span class="bandpill">' + (a.ai ? App.bandText(a.ai.band) : '–') + '</span></a></li>'; }).join('') + '</ul>'
+      : '<p class="muted">Your essays and their AI checks will be listed here.</p>');
+    App.remark.box(App.$('#remark', box), ['writing'], () => writing(box));
   }
 
   function speaking(box) {
@@ -144,7 +145,7 @@
       const t = App.getTest(a.testId) || {}, first = (a.answers || []).find(x => x.clip);
       return '<li class="card hrow"><span class="eyebrow">' + (a.exam ? 'Full test' : 'Part ' + (t.part || '?')) + ' · ' + when(a.finishedAt) + '</span><b><a href="#/attempt/' + a.id + '">' + esc(t.title || '(deleted)') + '</a></b>' + (first ? '<audio controls data-clip="' + esc(first.clip) + '"></audio>' : '<span></span>') + '<span class="bandpill">' + (a.ai ? App.bandText(a.ai.band) : '–') + '</span></li>';
     }).join('') + '</ul>' : '<p class="muted">Your speaking recordings will be kept here, so you can compare month 1 with month 3.</p>');
-    App.remark.box(App.$('#remark', box), () => speaking(box));
+    App.remark.box(App.$('#remark', box), ['speaking'], () => speaking(box));
     App.$$('audio[data-clip]', box).forEach(au => App.clips.get(au.dataset.clip).then(b => { if (b) au.src = URL.createObjectURL(b); else au.remove(); }).catch(() => au.remove()));
   }
 })();
