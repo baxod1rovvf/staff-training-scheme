@@ -1,6 +1,31 @@
-// Shared pieces: the passage with highlighted answers, question inputs, charts, AI feedback and voice-recording storage.
+// Shared pieces: the pool that fills as you work, the passage with highlighted answers, question inputs, charts, AI feedback
+// and voice-recording storage.
 (function () {
   const App = window.App, esc = App.esc;
+
+  // ---------- the pool (css .pool): water where the work is done, dry tiles where it is not ----------
+  // n tiles. state(k) says how tile k looks: 'on' answered, 'ok' right, 'no' wrong, 'cur' the one you are on. labels: their
+  // numbers (none = plain tiles). Rows are always full: 10 tiles on a phone and 20 on a computer when there are more than 14.
+  App.tiles = (n, state, labels) => {
+    const full = n > 20 ? Math.ceil(n / 20) * 20 : n > 14 ? Math.ceil(n / 10) * 10 : n;
+    return '<span class="pool tiles' + (labels ? ' numbered' : '') + '" aria-hidden="true" style="--cols:' + Math.min(full, 20) + ';--cols-s:' + (n > 14 ? 10 : n) + '">' +
+      Array.from({ length: full }, (_, k) => '<i class="' + (k < n ? state(k) || '' : 'gone') + '">' + (labels && k < n ? labels[k] : '') + '</i>').join('') + '</span>';
+  };
+  // the band scale: water up to the band, and (with scale) the numbers 1 to 9 and a line at your target
+  App.level = (band, scale) => App.lanes([band], scale);
+  // several bands = several lanes of one pool, with a rope between them
+  App.lanes = (bands, scale) => {
+    const at = v => (Math.max(0, Math.min(9, v || 0)) / 9 * 100).toFixed(1) + '%', target = scale && App.state.settings.targetBand;
+    return '<span class="level' + (scale ? ' has-scale' : '') + '" aria-hidden="true"' + (target ? ' style="--target:' + at(target) + '"' : '') + '>' + (target ? '<span class="level-target">target ' + App.bandText(target) + '</span>' : '') + '<span class="pool">' + bands.map(b => '<i style="--to:' + at(b) + '"></i>').join('') + '</span>' +
+      (scale ? '<span class="level-scale">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(v => '<i>' + v + '</i>').join('') + '</span>' : '') + '</span>';
+  };
+  // the bar on top of an exam: Exit, the title with its facts, the timer, a button. h1: the title is the page's heading
+  App.examBar = (test, facts, end, h1) => '<header class="exam-bar"><a class="btn ghost small" href="#/today">Exit</a><div class="exam-title"><' + (h1 ? 'h1' : 'b') + '>' + esc(test.title) + '</' + (h1 ? 'h1' : 'b') + '><span class="small">' + facts + '</span></div><span class="timer" id="timer"></span>' + (end || '') + '</header>';
+  // the band you got, as the big number of a result
+  App.bandHead = (band, text, small) => '<div class="fb-band"><p class="fb-figure"><span class="big">' + App.bandText(band) + '</span> <span>' + text + (small ? '<small>' + small + '</small>' : '') + '</span></p>' + App.level(band, true) + '</div>';
+
+  // one question of a table, on its own: its row and column ("row · column: cell") read "row, column: cell"
+  App.qLabel = q => esc(String(q.text).replace(/: · /g, ': ').replace(/ · ([A-Z])(?=[a-z])/g, (all, c) => ', ' + c.toLowerCase()).replace(/ · /g, ', ').replace(/_{3,}/g, '_____'));
 
   // ---------- passage / transcript with the answer sentences highlighted ----------
   // marks: { n: 'wrong' | 'right' | 'plain' } — which question numbers to highlight and how.
@@ -78,7 +103,7 @@
   // one gap: a text box, or a drop-down of letters when the group has a box of options
   const gapField = (g, q, v) => letterKeys(g)
     ? '<select class="gapsel" data-n="' + q.n + '" aria-label="Answer ' + q.n + '"><option value="">' + q.n + '</option>' +
-      g.options.map(o => '<option value="' + esc(o.k) + '"' + (v === o.k ? ' selected' : '') + '>' + esc(o.k) + (o.t ? ' — ' + esc(o.t.slice(0, 40)) : '') + '</option>').join('') + '</select>'
+      g.options.map(o => '<option value="' + esc(o.k) + '"' + (v === o.k ? ' selected' : '') + '>' + esc(o.k) + (o.t ? ': ' + esc(o.t.slice(0, 40)) : '') + '</option>').join('') + '</select>'
     : '<input class="gap" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-n="' + q.n + '" value="' + esc(v) + '" placeholder="' + q.n + '" aria-label="Answer ' + q.n + '">';
   const optList = g => g.options && g.options.some(o => o.t && o.t !== 'Paragraph ' + o.k)
     ? '<ul class="optlist">' + g.options.map(o => '<li><b>' + esc(o.k) + '</b> ' + esc(o.t) + '</li>').join('') + '</ul>' : '';
@@ -90,7 +115,7 @@
       field = '<div class="qtext">' + (parts.length > 1 ? esc(parts[0]) + gapField(g, q, v) + esc(parts.slice(1).join('___')) : esc(q.text) + ' ' + gapField(g, q, v)) + '</div>';
     } else if (g.type === 'match') {
       field = '<div class="qtext">' + esc(q.text) + '</div><select data-n="' + q.n + '" aria-label="Answer ' + q.n + '"><option value="">Choose…</option>' +
-        g.options.map(o => '<option value="' + esc(o.k) + '"' + (v === o.k ? ' selected' : '') + '>' + esc(o.k) + (o.t && o.t !== 'Paragraph ' + o.k ? ' — ' + esc(o.t.slice(0, 60)) : '') + '</option>').join('') + '</select>';
+        g.options.map(o => '<option value="' + esc(o.k) + '"' + (v === o.k ? ' selected' : '') + '>' + esc(o.k) + (o.t && o.t !== 'Paragraph ' + o.k ? ': ' + esc(o.t.slice(0, 60)) : '') + '</option>').join('') + '</select>';
     } else {
       const ch = App.choicesOf(g, q);
       field = '<div class="qtext">' + esc(q.text) + '</div><div class="choices' + (g.type === 'mcq' ? ' stack' : '') + '" role="radiogroup">' + ch.map(o =>
@@ -102,9 +127,10 @@
 
   App.renderGroups = (test, answers) => {
     answers = answers || {};
+    const h = test.skill === 'listening' ? 'h2' : 'h3';   // (in Reading they come after the passage's own heading)
     return (test.groups || []).map(g => {
       const ns = g.questions.map(q => q.n), val = q => answers[q.n] == null ? '' : answers[q.n];
-      const range = ns.length > 1 ? 'Questions ' + ns[0] + '–' + ns[ns.length - 1] : 'Question ' + ns[0];
+      const range = ns.length > 1 ? 'Questions ' + ns[0] + (ns.length > 2 ? ' to ' : ' and ') + ns[ns.length - 1] : 'Question ' + ns[0];
       const img = App.safeSrc(g.image) ? '<img class="gimg" src="' + esc(g.image) + '" alt="The picture for ' + range.toLowerCase() + '" loading="lazy">' : '';
       let body = '';
       if (g.type === 'multi') {
@@ -130,7 +156,7 @@
       } else {
         body = (g.type === 'match' || g.type === 'gap' ? optList(g) : '') + '<ol class="qs">' + g.questions.map(q => questionItem(g, q, val(q))).join('') + '</ol>';
       }
-      return '<section class="group" data-type="' + esc(g.type) + '"><h3>' + range + (g.title ? ' · ' + esc(g.title) : '') + '</h3>' +
+      return '<section class="group" data-type="' + esc(g.type) + '"><' + h + ' class="group-head">' + range + (g.title ? ': ' + esc(g.title) : '') + '</' + h + '>' +
         '<p class="kind">' + esc(App.typeLabel(g)) + '</p><p class="instr">' + esc(g.instructions || '') + '</p>' + img + body + '</section>';
     }).join('');
   };
@@ -158,32 +184,40 @@
   }, true);
 
   // ---------- charts (simple SVG) ----------
-  const COLORS = ['#1f5c4f', '#c4892b', '#5d74a6', '#b4462b'];
+  // (drawn smaller for a phone, so the words stay readable; the colours are css .s1 to .s4: one blue in four strengths)
+  const phone = () => window.innerWidth <= 640;
+  // a label cut into lines that fit: about 7 px a letter
+  const inLines = (t, px) => { const out = []; String(t).split(' ').forEach(w => { const last = out[out.length - 1]; if (last && (last + ' ' + w).length * 7 <= px) out[out.length - 1] = last + ' ' + w; else out.push(w); }); return out; };
   App.chartSVG = c => {
     if (!c || !c.categories) return '';
-    const W = 640, H = 340, L = 44, R = 12, T = 34, B = 64, iw = W - L - R, ih = H - T - B;
+    const W = phone() ? 400 : 640, L = 40, R = 8, T = 38, iw = W - L - R, n = c.categories.length, slot = iw / n;
+    const cats = c.categories.map(x => inLines(x, slot - 6)), low = Math.max(...cats.map(x => x.length)) * 16;
+    const names = []; let lx = 0, row = 0;
+    c.series.forEach(s => { const w = 32 + s.name.length * 7.6; if (lx && lx + w > iw) { lx = 0; row++; } names.push([L + lx, row * 22]); lx += w; });
+    const ih = 230, B = 12 + low + 26 + (row + 1) * 22, H = T + ih + B;
     const all = c.series.flatMap(s => s.values), max = Math.max(10, Math.ceil(Math.max(...all) / 10) * 10);
     const y = v => T + ih - v / max * ih;
     let g = '';
-    for (let v = 0; v <= max; v += max / 5) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" class="grid"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end" class="ax">' + Math.round(v) + '</text>';
-    const n = c.categories.length, slot = iw / n;
+    for (let v = 0; v <= max; v += max / 5) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" class="grid"/><text x="' + (L - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end" class="ax">' + Math.round(v) + '</text>';
     if (c.type === 'line') {
       c.series.forEach((s, si) => {
         const pts = s.values.map((v, i) => [L + slot * (i + 0.5), y(v)]);
-        g += '<polyline fill="none" stroke="' + COLORS[si % 4] + '" stroke-width="2.5" points="' + pts.map(p => p.join(',')).join(' ') + '"/>';
-        g += pts.map(p => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="3.5" fill="' + COLORS[si % 4] + '"/>').join('');
+        g += '<polyline class="s' + (si % 4 + 1) + '" points="' + pts.map(p => p.join(',')).join(' ') + '"/>';
+        g += pts.map(p => '<circle class="s' + (si % 4 + 1) + '" cx="' + p[0] + '" cy="' + p[1] + '" r="4"/>').join('');
       });
     } else {
       const bw = Math.min(28, (slot - 16) / c.series.length);
       c.series.forEach((s, si) => s.values.forEach((v, i) => {
         const x = L + slot * i + (slot - bw * c.series.length) / 2 + si * bw;
-        g += '<rect x="' + x + '" y="' + y(v) + '" width="' + (bw - 2) + '" height="' + (T + ih - y(v)) + '" fill="' + COLORS[si % 4] + '" rx="2"><title>' + esc(s.name + ': ' + v + (c.unit || '')) + '</title></rect>';
+        g += '<rect x="' + x + '" y="' + y(v) + '" width="' + (bw - 2) + '" height="' + (T + ih - y(v)) + '" class="s' + (si % 4 + 1) + '" rx="2"><title>' + esc(s.name + ': ' + v + (c.unit || '')) + '</title></rect>';
         g += '<text x="' + (x + bw / 2 - 1) + '" y="' + (y(v) - 4) + '" text-anchor="middle" class="val">' + v + '</text>';
       }));
     }
-    c.categories.forEach((cat, i) => { g += '<text x="' + (L + slot * (i + 0.5)) + '" y="' + (T + ih + 18) + '" text-anchor="middle" class="ax">' + esc(cat) + '</text>'; });
-    const legend = c.series.map((s, si) => '<rect x="' + (L + si * 90) + '" y="' + (H - 22) + '" width="12" height="12" rx="2" fill="' + COLORS[si % 4] + '"/><text x="' + (L + si * 90 + 18) + '" y="' + (H - 12) + '" class="ax">' + esc(s.name) + '</text>').join('');
-    return '<figure class="chart"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(c.title || 'Chart') + '"><text x="' + L + '" y="18" class="ctitle">' + esc(c.title || '') + '</text>' + g + legend + '</svg></figure>';
+    cats.forEach((ls, i) => { const x = L + slot * (i + 0.5); g += '<text y="' + (T + ih + 4) + '" text-anchor="middle" class="ax">' + ls.map(t => '<tspan x="' + x + '" dy="16">' + esc(t) + '</tspan>').join('') + '</text>'; });
+    const top = T + ih + 12 + low + 26;
+    const legend = c.series.map((s, si) => '<rect x="' + names[si][0] + '" y="' + (top + names[si][1] - 11) + '" width="14" height="14" rx="3" class="s' + (si % 4 + 1) + '"/><text x="' + (names[si][0] + 21) + '" y="' + (top + names[si][1]) + '" class="ax">' + esc(s.name) + '</text>').join('');
+    const title = inLines(c.title || '', iw * 0.88);
+    return '<figure class="chart ' + (c.type === 'line' ? 'is-line' : 'is-bar') + '"><svg viewBox="0 ' + -18 * (title.length - 1) + ' ' + W + ' ' + (H + 18 * (title.length - 1)) + '" role="img" aria-label="' + esc(c.title || 'Chart') + '"><text y="' + (-18 * title.length + 18) + '" class="ctitle">' + title.map(t => '<tspan x="0" dy="18">' + esc(t) + '</tspan>').join('') + '</text>' + g + legend + '</svg></figure>';
   };
   // the chart's numbers as text, for the AI and for screen readers
   App.chartText = c => !c || !c.categories ? '' : (c.title ? c.title + '\n' : '') + c.series.map(s => s.name + ': ' + c.categories.map((cat, i) => cat + ' ' + s.values[i] + (c.unit || '')).join(', ')).join('\n');
@@ -191,13 +225,13 @@
   // band trend: points [{ label, band }]
   App.trendSVG = (points, target) => {
     if (!points.length) return '<p class="muted small">No results yet.</p>';
-    const W = 560, H = 180, L = 30, R = 10, T = 12, B = 26, iw = W - L - R, ih = H - T - B, lo = 3, hi = 9;
+    const W = phone() ? 340 : 540, H = 190, L = 22, R = 10, T = 12, B = 12, iw = W - L - R, ih = H - T - B, lo = 3, hi = 9;
     const y = v => T + ih - (v - lo) / (hi - lo) * ih, x = i => points.length === 1 ? L + iw / 2 : L + i / (points.length - 1) * iw;
     let g = '';
-    for (let v = lo; v <= hi; v++) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" class="grid"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end" class="ax">' + v + '</text>';
-    if (target) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(target) + '" y2="' + y(target) + '" class="target"/><text x="' + (W - R) + '" y="' + (y(target) - 4) + '" text-anchor="end" class="ax">target ' + target + '</text>';
-    g += '<polyline fill="none" stroke="#1f5c4f" stroke-width="2.5" points="' + points.map((p, i) => x(i) + ',' + y(Math.max(lo, p.band))).join(' ') + '"/>';
-    g += points.map((p, i) => '<circle cx="' + x(i) + '" cy="' + y(Math.max(lo, p.band)) + '" r="4" fill="#1f5c4f"><title>' + esc(p.label + ': band ' + p.band) + '</title></circle>').join('');
+    for (let v = lo; v <= hi; v++) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" class="grid"/><text x="' + (L - 10) + '" y="' + (y(v) + 4.5) + '" text-anchor="end" class="ax">' + v + '</text>';
+    if (target) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(target) + '" y2="' + y(target) + '" class="target"/><text x="' + (L + 2) + '" y="' + (y(target) - 6) + '" class="ax">target ' + target + '</text>';
+    g += '<polyline points="' + points.map((p, i) => x(i) + ',' + y(Math.max(lo, p.band))).join(' ') + '"/>';
+    g += points.map((p, i) => '<circle cx="' + x(i) + '" cy="' + y(Math.max(lo, p.band)) + '" r="4"><title>' + esc(p.label + ': band ' + p.band) + '</title></circle>').join('');
     return '<svg class="trend" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Band over time">' + g + '</svg>';
   };
 
@@ -207,27 +241,31 @@
   // only be marked from the recording; without it the card says why there is no band.
   const SPOKEN = { fluency: 'Fluency and Coherence', lexical: 'Lexical Resource', grammar: 'Grammatical Range and Accuracy', pronunciation: 'Pronunciation' };
   const DEAF = {
-    old: 'Not marked: your AI checker is an older version and can\'t listen to recordings. Redeploy it (paste the new worker file in Cloudflare and press Deploy).',
+    old: 'Not marked: your AI checker is an older version and can’t listen to recordings. Redeploy it (paste the new worker file in Cloudflare and press Deploy).',
     text: 'Not marked: the AI had only the text here, not your recording.'
   };
   App.spokenCrits = r => '<div class="crits">' + Object.keys(SPOKEN).map((k, i) => {
     const c = (r.criteria || {})[k];
     if (!c && k !== 'pronunciation') return '';
-    return '<div class="crit' + (c ? '' : ' off') + '"><div class="crit-head"><span>' + (i + 1) + '. ' + SPOKEN[k] + '</span><b>' + App.bandText(c ? c.band : 0) + '</b></div><p>' + esc(c ? c.comment : DEAF[r.deaf] || DEAF.text) + '</p></div>';
+    return '<div class="crit' + (c ? '' : ' off') + '"><div class="crit-head"><span>' + (i + 1) + '. ' + SPOKEN[k] + '</span><b>' + App.bandText(c ? c.band : 0) + '</b></div>' + (c ? App.level(c.band) : '') + '<p>' + esc(c ? c.comment : DEAF[r.deaf] || DEAF.text) + '</p></div>';
   }).join('') + '</div>';
-  App.feedbackHTML = r => {
-    const crits = r.criteria && r.criteria.fluency ? App.spokenCrits(r) : '<div class="crits">' + Object.keys(r.criteria || {}).map(k => '<div class="crit"><div class="crit-head"><span>' + esc(CRIT[k] || k) + '</span><b>' + App.bandText(r.criteria[k].band) + '</b></div><p>' + esc(r.criteria[k].comment) + '</p></div>').join('') + '</div>';
+  // (note: a line about the marks themselves, such as "mark it again": it stands right under the band)
+  App.feedbackHTML = (r, note) => {
+    const crits = r.criteria && r.criteria.fluency ? App.spokenCrits(r) : '<div class="crits">' + Object.keys(r.criteria || {}).map(k => '<div class="crit"><div class="crit-head"><span>' + esc(CRIT[k] || k) + '</span><b>' + App.bandText(r.criteria[k].band) + '</b></div>' + App.level(r.criteria[k].band) + '<p>' + esc(r.criteria[k].comment) + '</p></div>').join('') + '</div>';
     const li = a => a.map(t => '<li>' + esc(t) + '</li>').join('');
-    return '<div class="fb">' +
-      '<div class="fb-band"><span class="big">' + App.bandText(r.band) + '</span><span>estimated band' + (r.words ? '<br><small>' + r.words + ' words' + (r.minWords && r.words < r.minWords ? ' — under ' + r.minWords + '!' : '') + '</small>' : '') + '</span></div>' +
+    return '<section class="fb">' +
+      App.bandHead(r.band, 'estimated band', r.words ? r.words + ' words' + (r.minWords && r.words < r.minWords ? ', under ' + r.minWords + '!' : '') : '') + (note || '') +
       crits +
-      (r.strengths && r.strengths.length ? '<h3>What you did well</h3><ul class="good">' + li(r.strengths) + '</ul>' : '') +
-      (r.mistakes && r.mistakes.length ? '<h3>Mistakes to fix</h3><ul class="fixes">' + r.mistakes.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '') +
-      (r.better && r.better.length ? '<h3>Better words</h3><ul class="better">' + r.better.map(b => '<li><span><s>' + esc(b.word) + '</s> → <b>' + esc(b.instead) + '</b> <small>' + esc(b.why) + '</small></span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '') +
-      (r.tips && r.tips.length ? '<h3>Next time</h3><ol class="tips">' + li(r.tips) + '</ol>' : '') +
+      (r.strengths && r.strengths.length ? '<h2>What you did well</h2><ul class="good">' + li(r.strengths) + '</ul>' : '') +
+      App.fixesHTML(r.mistakes) + App.betterHTML(r.better) +
+      (r.tips && r.tips.length ? '<h2>Next time</h2><ol class="tips">' + li(r.tips) + '</ol>' : '') +
       (r.improved ? '<details class="improved"><summary>Your answer, one band higher</summary><div class="essay">' + esc(r.improved).replace(/\n/g, '<br>') + '</div></details>' : '') +
-      '</div>';
+      '</section>';
   };
+  // the mistakes (what you wrote, what is right, why) and the better words, in every kind of feedback
+  // (bare: a short list under one answer)
+  App.fixesHTML = (list, bare) => list && list.length ? (bare ? '' : '<h2>Mistakes to fix</h2>') + '<ul class="fixes">' + list.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '';
+  App.betterHTML = (list, bare) => list && list.length ? (bare ? '' : '<h2>Better words</h2>') + '<ul class="better">' + list.map(b => '<li><span><s>' + esc(b.word) + '</s> <b>' + esc(b.instead) + '</b>' + (bare ? '' : ' <small>' + esc(b.why) + '</small>') + '</span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '';
 
   // "+ Save" under the AI's better words and a test's useful phrases: into your word bank (Progress → Words)
   App.saveBtn = text => '<button type="button" class="link save-word" data-word="' + esc(text) + '" title="Save to my word bank"' +
@@ -241,7 +279,7 @@
   });
 
   // ---------- step bar (review flow) ----------
-  App.stepper = (steps, cur) => '<ol class="stepper">' + steps.map((s, i) => '<li class="' + (i < cur ? 'done' : i === cur ? 'cur' : '') + '"><span>' + (i < cur ? '✓' : i + 1) + '</span>' + esc(s) + '</li>').join('') + '</ol>';
+  App.stepper = (steps, cur) => '<ol class="stepper">' + steps.map((s, i) => '<li class="' + (i < cur ? 'done' : i === cur ? 'cur' : '') + '"><span>' + (i < cur ? App.tick : i + 1) + '</span>' + esc(s) + '</li>').join('') + '</ol>';
 
   // ---------- voice recordings (kept on this device, in IndexedDB) ----------
   let dbp = null;
@@ -269,7 +307,7 @@
     if (!a || !a.finishedAt) return;
     if (!confirm(App.undoText(a))) return;
     const next = App.undoAttempt(a);
-    App.toast(a.skill === 'speaking' ? 'Marked as not done' : 'Marked as not done — carry on where you stopped');
+    App.toast(a.skill === 'speaking' ? 'Marked as not done' : 'Marked as not done. Carry on where you stopped');
     App.go(next);
   });
 

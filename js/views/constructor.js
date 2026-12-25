@@ -41,7 +41,7 @@
     if (params[0] === 'new') d = blank(params[1] || 'reading');
     else {
       const t = App.state.customTests[params[0]];
-      if (!t) { el.innerHTML = '<div class="page"><h1>Not found</h1><p class="muted">Only your own tests can be edited here.</p><a class="btn" href="#/constructor">Back</a></div>'; return; }
+      if (!t) return App.notice(el, 'Not found', 'Only your own tests can be edited here.', '<a class="btn" href="#/constructor">Back</a>');
       d = JSON.parse(JSON.stringify(t));
     }
     editor(el, d, params[0] === 'new');
@@ -49,10 +49,10 @@
 
   function home(el) {
     const mine = Object.values(App.state.customTests).sort((a, b) => b.created - a.created);
-    el.innerHTML = '<div class="page wide"><header class="page-head"><div><h1>Constructor</h1><p class="muted">Build a test from any source. Reading and Listening tests get the full analysis: highlighted answers, your keywords &amp; synonyms notepad and the quiz.</p></div></header>' +
-      '<section class="newgrid">' + ['reading', 'listening', 'writing', 'speaking'].map(sk => '<a class="card newcard" href="#/constructor/new/' + sk + '">' + App.skillIcon(sk) + '<b>New ' + App.skillName[sk] + ' test</b></a>').join('') + '</section>' +
+    el.innerHTML = '<div class="page wide"><header class="page-head"><h1>Constructor</h1><p>Build a test from any source. Reading and Listening tests get the full analysis: highlighted answers, your keywords &amp; synonyms notepad and the quiz.</p></header>' +
+      '<section class="newgrid">' + ['reading', 'listening', 'writing', 'speaking'].map(sk => '<a class="newcard" href="#/constructor/new/' + sk + '">' + App.skillIcon(sk) + '<b>New ' + App.skillName[sk] + ' test</b></a>').join('') + '</section>' +
       '<section><div class="row between"><h2>My tests <small class="muted">' + mine.length + '</small></h2><div class="row">' + (mine.length ? '<button class="btn ghost small" id="expAll">Export all</button>' : '') + '<label class="btn ghost small">Import file<input type="file" id="imp" accept=".json" hidden></label></div></div>' +
-      (mine.length ? '<ul class="tests">' + mine.map(t => '<li class="card trow"><div><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(t) + '</p><b>' + esc(t.title || '(no title)') + '</b></div><div class="row"><a class="link small" href="#/test/' + encodeURIComponent(t.id) + '">Try</a><a class="btn small" href="#/constructor/' + encodeURIComponent(t.id) + '">Edit</a></div></li>').join('') + '</ul>'
+      (mine.length ? '<ul class="tests">' + mine.map(t => '<li class="trow"><div><h3>' + esc(t.title || '(no title)') + '</h3><p class="facts small">' + App.testFacts(t) + '</p></div><div class="row"><a class="link small" href="#/test/' + encodeURIComponent(t.id) + '">Try</a><a class="btn ghost small" href="#/constructor/' + encodeURIComponent(t.id) + '">Edit</a></div></li>').join('') + '</ul>'
         : '<p class="muted small">No tests yet.</p>') + '</section></div>';
     const ex = App.$('#expAll', el);
     if (ex) ex.onclick = () => App.download('ielts-my-tests-' + App.today() + '.json', JSON.stringify(mine, null, 1));
@@ -95,39 +95,39 @@
       const labelled = d.skill === 'reading' && d.paragraphs.some(p => p.label);
       return '<section class="card"><h2>' + (d.skill === 'reading' ? 'Passage' : 'Recording') + '</h2>' +
         (d.skill === 'listening' ? '<div class="row wrap">' + field('Part', 'part', d.part, { sel: [1, 2, 3, 4], num: true }) + field('Audio file or link (empty = computer voice)', 'audio', d.audio, { ph: 'tests/audio/part1.mp3 or https://…', cls: 'grow' }) + '</div>' : '') +
-        '<label class="field">' + (d.skill === 'reading' ? 'Paste the passage — leave an empty line between paragraphs' : 'Transcript — one line per turn, like “Receptionist: Good morning…”') +
+        '<label class="field">' + (d.skill === 'reading' ? 'Paste the passage. Leave an empty line between paragraphs' : 'Transcript, one line per turn, like “Receptionist: Good morning…”') +
         '<textarea id="passage" rows="10">' + esc(passageText) + '</textarea></label>' +
         (d.skill === 'reading' ? '<label class="check"><input type="checkbox" id="labels"' + (labelled ? ' checked' : '') + '> Label the paragraphs A, B, C…</label>' : '') + '</section>' +
         '<section class="card"><div class="row between"><h2>Questions</h2>' + field('Starts at Q', 'startN', d.startN, { num: true, re: true, type: 'number', cls: 'tiny' }) + '</div>' +
         d.groups.map((g, gi) => groupForm(g, gi)).join('') +
         '<div class="row wrap"><span class="small muted">Add a group:</span>' + TYPES.map(t => '<button class="chipbtn" data-addgroup="' + t + '">' + esc(App.groupTypes[t]) + '</button>').join('') + '</div></section>' +
-        '<section class="card"><div class="row between"><h2>Synonym table</h2><button class="btn ghost small" id="ai">✨ Fill answer sentences &amp; synonyms with AI</button></div>' +
+        '<section class="card"><div class="row between"><h2>Synonym table</h2><button class="btn ghost small" id="ai">Fill answer sentences &amp; synonyms with AI</button></div>' +
         '<p class="small muted">Pairs of a word in a question and the word in the passage that means the same. They are kept with the test; in the analysis you find the synonyms yourself, in the notepad.</p>' +
-        '<table class="syn edit"><thead><tr><th>Q</th><th>In the question</th><th>In the passage</th><th></th></tr></thead><tbody>' +
-        d.synonyms.map((s, si) => '<tr><td><input class="tiny" data-bind="synonyms.' + si + '.n" data-num value="' + esc(s.n) + '" aria-label="Question number"></td><td><input data-bind="synonyms.' + si + '.q" value="' + esc(s.q) + '" aria-label="Question word"></td><td><input data-bind="synonyms.' + si + '.p" value="' + esc(s.p) + '" aria-label="Passage word"></td><td><button class="link small" data-delsyn="' + si + '">✕</button></td></tr>').join('') +
+        '<table class="syn edit"><thead><tr><th>Q</th><th>In the question</th><th>In the passage</th><th><span class="visually-hidden">Remove</span></th></tr></thead><tbody>' +
+        d.synonyms.map((s, si) => '<tr><td><input class="tiny" data-bind="synonyms.' + si + '.n" data-num value="' + esc(s.n) + '" aria-label="Question number"></td><td><input data-bind="synonyms.' + si + '.q" value="' + esc(s.q) + '" aria-label="Question word"></td><td><input data-bind="synonyms.' + si + '.p" value="' + esc(s.p) + '" aria-label="Passage word"></td><td><button class="link small danger" data-delsyn="' + si + '" aria-label="Remove this pair">×</button></td></tr>').join('') +
         '</tbody></table><button class="btn ghost small" id="addsyn">+ Add a pair</button></section>';
     }
     function groupForm(g, gi) {
       const answerField = (q, qi) => {
         const path = 'groups.' + gi + '.questions.' + qi + '.answer';
-        if (g.type === 'tfng') return field('Answer', path, q.answer, { sel: [['', '—'], 'TRUE', 'FALSE', 'NOT GIVEN'] });
-        if (g.type === 'ynng') return field('Answer', path, q.answer, { sel: [['', '—'], 'YES', 'NO', 'NOT GIVEN'] });
-        if (g.type === 'match') return field('Answer', path, q.answer, { sel: [['', '—']].concat((g.options || []).map(o => [o.k, o.k])) });
-        if (g.type === 'mcq') return field('Answer', path, q.answer, { sel: [['', '—']].concat((q.options || []).map(o => [o.k, o.k])) });
+        if (g.type === 'tfng') return field('Answer', path, q.answer, { sel: [['', 'Choose…'], 'TRUE', 'FALSE', 'NOT GIVEN'] });
+        if (g.type === 'ynng') return field('Answer', path, q.answer, { sel: [['', 'Choose…'], 'YES', 'NO', 'NOT GIVEN'] });
+        if (g.type === 'match') return field('Answer', path, q.answer, { sel: [['', 'Choose…']].concat((g.options || []).map(o => [o.k, o.k])) });
+        if (g.type === 'mcq') return field('Answer', path, q.answer, { sel: [['', 'Choose…']].concat((q.options || []).map(o => [o.k, o.k])) });
         return field('Answer (| between other accepted answers)', path, q.answer, { ph: 'e.g. (hollow) stems|stems' });
       };
       return '<div class="gform"><div class="row between"><div class="row wrap">' + field('Type', 'groups.' + gi + '.type', g.type, { sel: TYPES.map(t => [t, App.groupTypes[t]]), re: true }) +
         field('Name shown (optional)', 'groups.' + gi + '.kind', g.kind || '', { ph: 'e.g. Matching headings' }) + '</div><button class="link small danger" data-delgroup="' + gi + '">Remove group</button></div>' +
         field('Instructions', 'groups.' + gi + '.instructions', g.instructions, { area: true, rows: 2 }) +
         (g.type === 'gap' ? '<p class="small muted">Write ___ (three underscores) where the gap goes, e.g. “Cost: £ ___ per week”.</p>' : '') +
-        (g.type === 'match' ? '<label class="field">Options — one per line, “A Paragraph A” or “i The history of…”<textarea data-gopts="' + gi + '" rows="4">' + esc(optsToLines(g.options)) + '</textarea></label>' : '') +
+        (g.type === 'match' ? '<label class="field">Options, one per line, like “A Paragraph A” or “i The history of…”<textarea data-gopts="' + gi + '" rows="4">' + esc(optsToLines(g.options)) + '</textarea></label>' : '') +
         '<ol class="qform">' + g.questions.map((q, qi) => '<li><span class="qn">' + q.n + '</span><div class="grow">' +
           field('Question', 'groups.' + gi + '.questions.' + qi + '.text', q.text, { cls: 'grow' }) +
-          (g.type === 'mcq' ? '<label class="field">Options — one per line, “A …”<textarea data-qopts="' + gi + '.' + qi + '" rows="3">' + esc(optsToLines(q.options)) + '</textarea></label>' : '') +
+          (g.type === 'mcq' ? '<label class="field">Options, one per line, like “A …”<textarea data-qopts="' + gi + '.' + qi + '" rows="3">' + esc(optsToLines(q.options)) + '</textarea></label>' : '') +
           '<div class="row wrap">' + answerField(q, qi) +
-          '<div class="field grow"><span>Where is the answer? <button class="link small" data-pick="' + q.n + '">' + (pickN === q.n ? 'Now select it in the preview →' : 'Select it in the preview') + '</button></span>' +
+          '<div class="field grow"><span>Where is the answer? <button class="link small" data-pick="' + q.n + '">' + (pickN === q.n ? 'Now select it in the preview' : 'Select it in the preview') + '</button></span>' +
           '<textarea rows="2" data-bind="groups.' + gi + '.questions.' + qi + '.evidence" class="' + (q.evidence && !App.findEvidence(d, q.evidence) ? 'bad' : '') + '" placeholder="the exact words from the passage">' + esc(q.evidence || '') + '</textarea></div>' +
-          '<button class="link small danger" data-delq="' + gi + '.' + qi + '" aria-label="Remove question ' + q.n + '">✕</button></div></div></li>').join('') + '</ol>' +
+          '<button class="link small danger" data-delq="' + gi + '.' + qi + '" aria-label="Remove question ' + q.n + '">×</button></div></div></li>').join('') + '</ol>' +
         '<button class="btn ghost small" data-addq="' + gi + '">+ Question</button></div>';
     }
     function writingForm() {
@@ -136,31 +136,31 @@
         field('The question (as in the exam)', 'prompt', d.prompt, { area: true, rows: 6 }) +
         (Number(d.task) === 1 ? '<h3>Chart</h3><div class="row wrap">' + field('Type', 'chart.type', c ? c.type : '', { sel: [['', 'No chart (use a picture)'], ['bar', 'Bar chart'], ['line', 'Line graph']], re: true }) +
           (c ? field('Chart title', 'chart.title', c.title || '', { cls: 'grow' }) + field('Unit', 'chart.unit', c.unit || '', { cls: 'tiny', ph: '%' }) : field('Picture file or link', 'image', d.image || '', { cls: 'grow', ph: 'tests/img/task1.png' })) + '</div>' +
-          (c ? '<label class="field">Categories (comma between)<input id="chartCats" value="' + esc((c.categories || []).join(', ')) + '"></label><label class="field">Series — one per line, “2005: 62, 24, 0, 0”<textarea id="chartSeries" rows="3">' + esc((c.series || []).map(s => s.name + ': ' + s.values.join(', ')).join('\n')) + '</textarea></label>' : '') : '') +
+          (c ? '<label class="field">Categories (comma between)<input id="chartCats" value="' + esc((c.categories || []).join(', ')) + '"></label><label class="field">Series, one per line, like “2005: 62, 24, 0, 0”<textarea id="chartSeries" rows="3">' + esc((c.series || []).map(s => s.name + ': ' + s.values.join(', ')).join('\n')) + '</textarea></label>' : '') : '') +
         field('Model answer', 'model', d.model, { area: true, rows: 8 }) +
-        '<label class="field">Useful phrases — one per line<textarea data-lines="phrases" rows="4">' + esc((d.phrases || []).join('\n')) + '</textarea></label></section>';
+        '<label class="field">Useful phrases, one per line<textarea data-lines="phrases" rows="4">' + esc((d.phrases || []).join('\n')) + '</textarea></label></section>';
     }
     function speakingForm() {
       const p2 = Number(d.part) === 2;
       return '<section class="card"><h2>Speaking</h2><div class="row wrap">' + field('Part', 'part', d.part, { sel: [1, 2, 3], num: true, re: true }) + field('Seconds per answer', 'seconds', d.seconds, { num: true, type: 'number', cls: 'tiny' }) + '</div>' +
-        (p2 ? field('Cue card topic', 'cueCard.topic', (d.cueCard || {}).topic || '', { ph: 'Describe a…' }) + '<label class="field">“You should say” points — one per line<textarea data-lines="cueCard.points" rows="4">' + esc(((d.cueCard || {}).points || []).join('\n')) + '</textarea></label>' +
-          '<label class="field">Follow-up questions (optional) — one per line<textarea data-lines="followUps" rows="2">' + esc((d.questions || []).slice(1).join('\n')) + '</textarea></label>'
-          : '<label class="field">Questions — one per line<textarea data-lines="questions" rows="6">' + esc((d.questions || []).join('\n')) + '</textarea></label>') +
+        (p2 ? field('Cue card topic', 'cueCard.topic', (d.cueCard || {}).topic || '', { ph: 'Describe a…' }) + '<label class="field">“You should say” points, one per line<textarea data-lines="cueCard.points" rows="4">' + esc(((d.cueCard || {}).points || []).join('\n')) + '</textarea></label>' +
+          '<label class="field">Follow-up questions (optional), one per line<textarea data-lines="followUps" rows="2">' + esc((d.questions || []).slice(1).join('\n')) + '</textarea></label>'
+          : '<label class="field">Questions, one per line<textarea data-lines="questions" rows="6">' + esc((d.questions || []).join('\n')) + '</textarea></label>') +
         field('Sample answer', 'sample', d.sample, { area: true, rows: 6 }) +
-        '<label class="field">Useful phrases — one per line<textarea data-lines="phrases" rows="4">' + esc((d.phrases || []).join('\n')) + '</textarea></label></section>';
+        '<label class="field">Useful phrases, one per line<textarea data-lines="phrases" rows="4">' + esc((d.phrases || []).join('\n')) + '</textarea></label></section>';
     }
 
     function render() {
       if (rl) renumber(d);
       const scrollY = window.scrollY, list = issues();
-      el.innerHTML = '<div class="page wide constructor"><header class="page-head"><div><p class="eyebrow">Constructor · ' + App.skillName[d.skill] + '</p><h1>' + esc(d.title || 'New test') + '</h1></div>' +
-        '<div class="row wrap"><a class="btn ghost small" href="#/constructor">Back</a>' + (!isNew ? '<button class="link small danger" id="del">Delete</button>' : '') + '<button class="btn ghost small" id="export">Export file</button><button class="btn ghost small" id="try">Save &amp; try</button><button class="btn" id="save">Save</button></div></header>' +
+      el.innerHTML = '<div class="page wide constructor"><header class="page-head"><div><h1>' + esc(d.title || 'New test') + '</h1><p class="facts">Constructor: ' + App.skillName[d.skill] + '</p></div>' +
+        '<div class="row wrap"><a class="btn ghost small" href="#/constructor">Back</a>' + (!isNew ? '<button class="link small danger" id="del">Delete</button>' : '') + '<button class="btn ghost small" id="export">Export file</button><button class="btn ghost small" id="try">Save &amp; try</button><button class="btn small" id="save">Save</button></div></header>' +
         '<div class="split cons-split"><div class="cons-form">' +
         '<section class="card"><div class="row wrap">' + field('Title', 'title', d.title, { cls: 'grow' }) + field('Source', 'source', d.source || '', { ph: 'e.g. Cambridge 18, Test 2' }) + (rl ? field('Minutes', 'minutes', d.minutes, { num: true, type: 'number', cls: 'tiny' }) : '') + '</div></section>' +
         (rl ? rlForm() : d.skill === 'writing' ? writingForm() : speakingForm()) + '</div>' +
-        '<aside class="cons-side"><section class="card checks"><h3>' + (list.length ? list.length + ' thing' + (list.length === 1 ? '' : 's') + ' to finish' : '✓ Ready') + '</h3>' + (list.length ? '<ul class="small">' + list.slice(0, 12).map(x => '<li>' + esc(x) + '</li>').join('') + (list.length > 12 ? '<li>…</li>' : '') + '</ul>' : '') + '</section>' +
-        (rl ? '<section class="card preview"><h3>Preview' + (pickN ? ' — select the answer to Q' + pickN : '') + '</h3><div id="preview" class="passage' + (pickN ? ' picking' : '') + '">' + (d.paragraphs.length ? App.renderPassage(d, Object.fromEntries(App.questionsOf(d).map(q => [q.n, 'plain']))) : '<p class="muted small">The passage shows here.</p>') + '</div></section>'
-          : d.skill === 'writing' && d.chart ? '<section class="card"><h3>Chart preview</h3>' + App.chartSVG(d.chart) + '</section>' : '') +
+        '<aside class="cons-side"><section class="card checks"><h2>' + (list.length ? list.length + ' thing' + (list.length === 1 ? '' : 's') + ' to finish' : App.tick + ' Ready') + '</h2>' + (list.length ? '<ul class="small">' + list.slice(0, 12).map(x => '<li>' + esc(x) + '</li>').join('') + (list.length > 12 ? '<li>…</li>' : '') + '</ul>' : '') + '</section>' +
+        (rl ? '<section class="card preview"><h2>Preview' + (pickN ? ': select the answer to Q' + pickN : '') + '</h2><div id="preview" class="passage' + (pickN ? ' picking' : '') + '">' + (d.paragraphs.length ? App.renderPassage(d, Object.fromEntries(App.questionsOf(d).map(q => [q.n, 'plain']))) : '<p class="muted small">The passage shows here.</p>') + '</div></section>'
+          : d.skill === 'writing' && d.chart ? '<section class="card"><h2>Chart preview</h2>' + App.chartSVG(d.chart) + '</section>' : '') +
         '</aside></div></div>';
       window.scrollTo(0, scrollY);
       bind();
@@ -252,8 +252,8 @@
           const add = r.result.synonyms.filter(App.shortPair).filter(s => !have.has(App.norm(s.q) + '~' + App.norm(s.p))).map(s => ({ n: s.n, q: s.q, p: s.p }));
           d.synonyms = d.synonyms.concat(add).sort((x, y) => x.n - y.n);
           markDirty(); render();
-          App.toast(ev + ' answer sentence' + (ev === 1 ? '' : 's') + ' and ' + add.length + ' synonym pair' + (add.length === 1 ? '' : 's') + ' added — check them');
-        } catch (e) { App.toast(e.message); ai.disabled = false; ai.textContent = '✨ Fill answer sentences & synonyms with AI'; }
+          App.toast(ev + ' answer sentence' + (ev === 1 ? '' : 's') + ' and ' + add.length + ' synonym pair' + (add.length === 1 ? '' : 's') + ' added. Check them');
+        } catch (e) { App.toast(e.message); ai.disabled = false; ai.textContent = 'Fill answer sentences & synonyms with AI'; }
       };
 
       const clean = () => {

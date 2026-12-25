@@ -3,20 +3,21 @@
 // need different ones; the text belongs to the page that opened it.
 (function () {
   const App = window.App, esc = App.esc;
-  const KEY = 'ielts-daily.notepad', MIN_W = 220, MIN_H = 150, STEP = 16;
+  const KEY = 'ielts-daily.notepad', MIN_W = 220, MIN_H = 150, STEP = 16, EDGE = 8;
   const saved = () => { try { const g = JSON.parse(localStorage.getItem(KEY)); return g && [g.x, g.y, g.w, g.h].every(Number.isFinite) ? g : null; } catch (e) { return null; } };
   const between = (v, lo, hi) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
 
-  // the part of the window you can see: on a phone that is only what is above the keyboard
+  // the part of the window you can see (on a phone that is only what is above the keyboard), with a little space at its edges
   const area = () => {
-    const v = window.visualViewport, w = document.documentElement.clientWidth;
-    return v && v.scale < 1.01 ? { x: v.offsetLeft, y: v.offsetTop, w: Math.min(w, v.width), h: v.height } : { x: 0, y: 0, w, h: window.innerHeight };
+    const v = window.visualViewport, W = document.documentElement.clientWidth;
+    const a = v && v.scale < 1.01 ? { x: v.offsetLeft, y: v.offsetTop, w: Math.min(W, v.width), h: v.height } : { x: 0, y: 0, w: W, h: window.innerHeight };
+    return { x: a.x + EDGE, y: a.y + EDGE, w: a.w - 2 * EDGE, h: a.h - 2 * EDGE };
   };
   // until you move it: at the bottom right (on a phone across the bottom, above the menu)
   const firstPlace = a => {
-    const bar = App.$('.topbar'), r = bar && bar.getBoundingClientRect(), menu = r && r.height && r.top > a.h / 2 ? r.height : 0;
-    const small = a.w <= 760, gap = small ? 8 : 16, w = small ? a.w - 2 * gap : 300, h = between(a.h * (small ? .3 : .42), 190, 360);
-    return { x: a.x + a.w - w - gap, y: a.y + a.h - menu - h - gap, w, h };
+    const bar = App.$('.topbar'), r = bar && bar.getBoundingClientRect(), bottom = r && r.height && r.top > a.h / 2 ? r.top - EDGE : a.y + a.h;
+    const small = a.w <= 760, gap = small ? 0 : EDGE, w = small ? a.w : 300, h = between(a.h * (small ? .3 : .42), 190, 360);
+    return { x: a.x + a.w - w - gap, y: bottom - h - gap, w, h };
   };
 
   // o: { text, placeholder, onInput(text), onChange() } → { el, focus(), text(), foot(message) }
@@ -30,7 +31,8 @@
     const area$ = App.$('textarea', el), head = App.$('.fp-head', el), foot = App.$('.fp-foot', el);
     let want = saved(), box = null;      // where you put it; where it is now (a smaller window pushes it inside)
 
-    const show = b => { box = b; el.style.left = b.x + 'px'; el.style.top = b.y + 'px'; el.style.width = b.w + 'px'; el.style.height = b.h + 'px'; };
+    // (never past the right edge, also in the moment a window gets smaller)
+    const show = b => { box = b; el.style.left = 'min(' + b.x + 'px, 100% - ' + (b.w + EDGE) + 'px)'; el.style.top = b.y + 'px'; el.style.width = b.w + 'px'; el.style.height = b.h + 'px'; };
     const place = () => {
       const a = area(), g = want || firstPlace(a), w = between(g.w, Math.min(MIN_W, a.w), a.w), h = between(g.h, Math.min(MIN_H, a.h), a.h);
       show({ x: between(g.x, a.x, a.x + a.w - w), y: between(g.y, a.y, a.y + a.h - h), w, h });

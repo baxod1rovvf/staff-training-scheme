@@ -4,7 +4,7 @@
   const App = window.App, esc = App.esc;
 
   App.views.test = function (el, params) {
-    if (!App.getTest(params[0])) { el.innerHTML = '<div class="page"><h1>Test not found</h1><a class="btn" href="#/library">Open the library</a></div>'; return; }
+    if (!App.getTest(params[0])) return App.notice(el, 'Test not found', '', '<a class="btn" href="#/library">Open the library</a>');
     const test = App.needTest(el, params[0]);
     if (!test) return;
     if (test.skill === 'writing') return App.writingTest(el, test);
@@ -13,7 +13,7 @@
   };
   App.views.attempt = function (el, params) {
     const a = App.state.attempts[params[0]];
-    if (!a || !App.getTest(a.testId)) { el.innerHTML = '<div class="page"><h1>Not found</h1><a class="btn" href="#/today">Back to Today</a></div>'; return; }
+    if (!a || !App.getTest(a.testId)) return App.notice(el, 'Not found', '', '<a class="btn" href="#/today">Back to Today</a>');
     const test = App.needTest(el, a.testId);
     if (!test) return;
     if (!a.finishedAt) return App.go('#/test/' + test.id + (a.parts ? '/' + App.partsKey(a.parts) : ''));
@@ -39,19 +39,19 @@
     if (parts && !parts.length) parts = null;
     const test = App.partView(full, parts);
     const a = App.openAttempt(full, { answers: {}, plays: 0 }, parts);
-    const isL = test.skill === 'listening', limit = (test.minutes || (isL ? 8 : 20)) * 60;
+    const isL = test.skill === 'listening', limit = (test.minutes || (isL ? 8 : 20)) * 60, ns = App.questionsOf(test).map(q => q.n), total = ns.length;
     App.focusMode();
     App.guard('Leave the test? Your answers so far are kept and you can continue later.');
 
     el.innerHTML = '<div class="exam ' + test.skill + '">' +
-      '<header class="exam-bar"><a class="btn ghost small" href="#/today">Exit</a><div class="exam-title"><span class="eyebrow">' + App.skillName[test.skill] + ' · ' + App.testSubtitle(full, parts) + '</span><b>' + esc(test.title) + '</b></div>' +
-      '<span class="timer" id="timer" aria-live="off"></span><button class="btn" id="submit">Submit</button></header>' +
+      App.examBar(test, App.testFacts(full, parts), '<button class="btn ghost" id="submit">Submit</button>', true) +
       (isL ? '<section class="player card" id="player"></section><div class="questions solo" id="qs">' + App.renderGroups(test, a.answers) + '</div>'
         : '<div class="tabs mobile-only" role="tablist"><button class="on" data-pane="passage">Passage</button><button data-pane="qs">Questions</button></div>' +
           '<div class="split"><article class="passage" id="passage"><h2>' + esc(test.title) + '</h2>' + (test.subtitle ? '<p class="psub">' + esc(test.subtitle) + '</p>' : '') +
           (App.safeSrc(test.image) ? '<img class="gimg" src="' + esc(test.image) + '" alt="" loading="lazy">' : '') + App.renderPassage(test, {}) + '</article>' +
           '<aside class="questions" id="qs">' + App.renderGroups(test, a.answers) + '</aside></div>') +
-      '<div class="exam-foot"><span class="muted small" id="answered"></span><button class="btn" id="submit2">Submit answers</button></div></div>';
+      // the pool: a tile for every question, water in the ones you have answered
+      '<div class="exam-foot"><span class="pool laps" aria-hidden="true">' + '<i></i>'.repeat(total) + '</span><span class="small" id="answered"></span><button class="btn" id="submit2">Submit answers</button></div></div>';
 
     // click a word in the passage to highlight it (kept with this try, so the analysis shows them too)
     if (!isL) App.hl.attach(App.$('#passage', el), { units: '.phead, .ptext', get: c => c ? (a.hl = a.hl || {}) : a.hl, save: () => App.save(true) });
@@ -65,8 +65,13 @@
       el.querySelector('.split').dataset.pane = b.dataset.pane;
     });
 
-    const qsEl = App.$('#qs', el), total = App.questionsOf(test).length;
-    const count = () => { const n = Object.values(App.readAnswers(qsEl)).filter(v => v !== '').length; App.$('#answered', el).textContent = n + ' of ' + total + ' answered'; return n; };
+    const qsEl = App.$('#qs', el), laps = App.$$('.laps i', el);
+    const count = () => {
+      const given = App.readAnswers(qsEl), n = Object.values(given).filter(v => v !== '').length;
+      laps.forEach((t, i) => t.classList.toggle('on', !!given[ns[i]]));
+      App.$('#answered', el).textContent = n + ' of ' + total + ' answered';
+      return n;
+    };
     count();
     qsEl.addEventListener('input', () => { a.answers = App.readAnswers(qsEl); App.save(true); count(); });
     qsEl.addEventListener('change', () => { a.answers = App.readAnswers(qsEl); App.save(true); count(); });
@@ -117,7 +122,7 @@
       return;
     }
     if (!('speechSynthesis' in window)) { box.innerHTML = '<p>This browser cannot read the transcript aloud. Try Chrome or Safari.</p>'; return; }
-    box.innerHTML = '<div class="row"><button class="btn" id="play">▶ Play</button><button class="btn ghost" id="stop" disabled>Stop</button><span class="muted small" id="pstate">Computer voice · ' + test.paragraphs.length + ' lines</span></div>' + note;
+    box.innerHTML = '<div class="row"><button class="btn play" id="play">Play</button><button class="btn ghost" id="stop" disabled>Stop</button><span class="muted small" id="pstate">Computer voice, ' + test.paragraphs.length + ' lines</span></div>' + note;
     const synth = window.speechSynthesis;
     let i = 0, playing = false;
     const voiceFor = speaker => {
@@ -134,7 +139,7 @@
     };
     const say = () => {
       if (!playing) return;
-      if (i >= test.paragraphs.length) { playing = false; i = 0; App.$('#play', box).textContent = '▶ Play again'; App.$('#stop', box).disabled = true; App.$('#pstate', box).textContent = 'Finished'; return; }
+      if (i >= test.paragraphs.length) { playing = false; i = 0; App.$('#play', box).textContent = 'Play again'; App.$('#stop', box).disabled = true; App.$('#pstate', box).textContent = 'Finished'; return; }
       const p = test.paragraphs[i], u = new SpeechSynthesisUtterance(p.text.replace(/([A-Z])-(?=[A-Z])/g, '$1, '));
       const v = voiceFor(p.speaker);
       if (v) u.voice = v;
@@ -144,7 +149,7 @@
       if (speakers.length > 1 && speakers.some(sp => sp !== p.speaker && voiceFor(sp) === v)) u.pitch = (test.voices || {})[p.speaker] === 'male' || speakers.indexOf(p.speaker) % 2 ? 0.8 : 1.15;
       u.onend = () => { i++; setTimeout(say, 350); };
       u.onerror = () => { if (playing) { i++; setTimeout(say, 100); } };
-      App.$('#pstate', box).textContent = 'Playing · line ' + (i + 1) + ' of ' + test.paragraphs.length;
+      App.$('#pstate', box).textContent = 'Playing line ' + (i + 1) + ' of ' + test.paragraphs.length;
       synth.speak(u);
     };
     stopFn = () => { playing = false; synth.cancel(); };
@@ -152,12 +157,12 @@
       if (playing) return;
       onPlay();
       playing = true; synth.cancel();
-      App.$('#play', box).textContent = '▶ Playing…'; App.$('#stop', box).disabled = false;
+      App.$('#play', box).textContent = 'Playing…'; App.$('#stop', box).disabled = false;
       let began = false;
       const begin = () => { if (began) return; began = true; synth.onvoiceschanged = null; say(); };
       if (synth.getVoices().length) begin(); else { synth.onvoiceschanged = begin; setTimeout(begin, 800); }
     };
-    App.$('#stop', box).onclick = () => { stopFn(); i = 0; App.$('#play', box).textContent = '▶ Play'; App.$('#stop', box).disabled = true; App.$('#pstate', box).textContent = 'Stopped'; };
+    App.$('#stop', box).onclick = () => { stopFn(); i = 0; App.$('#play', box).textContent = 'Play'; App.$('#stop', box).disabled = true; App.$('#pstate', box).textContent = 'Stopped'; };
   };
 
   // A real recording of a whole test, played part by part: only the chosen parts, one after the other.
@@ -169,8 +174,8 @@
     const segs = all.map((p, i) => ({ n: p.n, from: p.start || 0, to: all[i + 1] ? all[i + 1].start : null })).filter(s => chosen.includes(s.n));
     let src = 0, seg = 0, counted = false, wantPlay = false;
     box.innerHTML = '<audio preload="metadata"></audio>' +
-      '<div class="pp"><button class="btn" id="pp-play">▶ Play</button>' +
-      '<div class="pp-main"><div class="pp-top"><b id="pp-part"></b><span class="muted small" id="pp-time">0:00</span></div><div class="pp-bar" id="pp-bar"><i></i></div></div>' +
+      '<div class="pp"><button class="btn play" id="pp-play">Play</button>' +
+      '<div class="pp-main"><div class="pp-top"><b id="pp-part"></b><span class="muted small" id="pp-time">0:00</span></div><div class="pool pp-bar" id="pp-bar"><i></i></div></div>' +
       '<button class="btn ghost small" id="pp-back" title="Back 10 seconds">−10 s</button><button class="btn ghost small" id="pp-fwd" title="Forward 10 seconds">+10 s</button></div>' +
       (segs.length > 1 ? '<div class="row small pp-segs">Jump to: ' + segs.map((s, i) => '<button class="link" data-seg="' + i + '">Part ' + s.n + '</button>').join(' ') + '</div>' : '') +
       (opts.review ? '' : note) + '<p class="small muted" id="pp-msg"></p>';
@@ -180,7 +185,7 @@
       const s = segs[seg], t = Math.max(0, au.currentTime - s.from), len = Math.max(1, end(s) - s.from);
       App.$('#pp-part', box).textContent = 'Part ' + s.n + (segs.length > 1 ? ' (' + (seg + 1) + ' of ' + segs.length + ')' : '');
       App.$('#pp-time', box).textContent = App.fmtTime(t) + ' / ' + App.fmtTime(len);
-      App.$('#pp-bar i', box).style.width = Math.min(100, t / len * 100) + '%';
+      App.$('#pp-bar i', box).style.setProperty('--to', Math.min(100, t / len * 100) + '%');
     };
     const load = () => { au.src = sources[src]; };
     au.addEventListener('error', () => {
@@ -195,9 +200,10 @@
       }
       label();
     });
-    au.addEventListener('ended', () => { play.textContent = '▶ Play'; counted = false; });
-    au.addEventListener('play', () => { play.textContent = '❚❚ Pause'; msg.textContent = ''; if (!counted) { counted = true; onPlay(); } });
-    au.addEventListener('pause', () => { play.textContent = '▶ Play'; });
+    const button = on => { play.textContent = on ? 'Pause' : 'Play'; play.classList.toggle('on', on); };
+    au.addEventListener('ended', () => { button(false); counted = false; });
+    au.addEventListener('play', () => { button(true); msg.textContent = ''; if (!counted) { counted = true; onPlay(); } });
+    au.addEventListener('pause', () => button(false));
     au.addEventListener('loadedmetadata', label);
     const jump = (i, t) => { seg = i; wantPlay = true; au.currentTime = t != null ? t : segs[i].from; au.play().catch(() => { msg.textContent = 'Tap Play to start.'; }); label(); };
     play.onclick = () => {
@@ -205,7 +211,7 @@
       wantPlay = true;
       const s = segs[seg];
       if (au.currentTime < s.from - 1 || au.currentTime > end(s)) au.currentTime = s.from;
-      au.play().catch(() => { msg.textContent = 'The browser blocked the sound — tap Play again.'; });
+      au.play().catch(() => { msg.textContent = 'The browser blocked the sound. Tap Play again.'; });
     };
     App.$('#pp-back', box).onclick = () => { au.currentTime = Math.max(segs[seg].from - 30, au.currentTime - 10); label(); };
     App.$('#pp-fwd', box).onclick = () => { au.currentTime = au.currentTime + 10; label(); };

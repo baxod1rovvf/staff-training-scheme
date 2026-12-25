@@ -3,7 +3,7 @@
 (function () {
   const App = window.App, esc = App.esc;
   const CHECK = {
-    1: ['I wrote an overview (the main trends) — usually starting “Overall, …”', 'I compared the key features, not every number', 'My numbers are accurate, with units', 'No opinions or reasons that are not in the chart', 'Paragraphs: intro · overview · 2 detail paragraphs', 'I used a range of comparison language', '150+ words, in about 20 minutes'],
+    1: ['I wrote an overview (the main trends), usually starting “Overall, …”', 'I compared the key features, not every number', 'My numbers are accurate, with units', 'No opinions or reasons that are not in the chart', 'Paragraphs: intro, overview, 2 detail paragraphs', 'I used a range of comparison language', '150+ words, in about 20 minutes'],
     2: ['I answered every part of the question', 'My position is clear in the intro and the conclusion', 'Each body paragraph has one main idea, explained and supported with an example', 'I used linking words naturally (not at the start of every sentence)', 'I avoided repeating the same words', 'I used some complex sentences correctly', '250+ words, in about 40 minutes']
   };
 
@@ -14,17 +14,17 @@
     // collected from the article (your word bank), ticked as you use them.
     const t1 = test.task === 1 && App.task1, fromArt = !t1 && !!test.kit && !!App.topic && !!App.myWords;
     const artList = () => fromArt ? App.myWords.list(test.kit) : [];
-    const noWords = fromArt && !artList().length ? '<p class="kit-note muted small">You haven\'t added any words from the article to your word bank. <a href="#/articles/' + esc(test.kit) + '">Open the article</a>, select the words you want to use and press <b>+ Add to my word bank</b> — they will be here.</p>' : '';
+    const noWords = fromArt && !artList().length ? '<p class="kit-note muted small">You haven’t added any words from the article to your word bank. <a href="#/articles/' + esc(test.kit) + '">Open the article</a>, select the words you want to use and press <b>+ Add to my word bank</b>. They will be here.</p>' : '';
     App.focusMode();
     App.guard('Leave the writing? Your text is saved and you can continue later.');
     el.innerHTML = '<div class="exam writing">' +
-      '<header class="exam-bar"><a class="btn ghost small" href="#/today">Exit</a><div class="exam-title"><span class="eyebrow">Writing · ' + App.testSubtitle(test) + '</span><b>' + esc(test.title) + '</b></div>' +
-      '<span class="timer" id="timer"></span><button class="btn" id="finish">Finish &amp; check</button></header>' +
+      App.examBar(test, App.testFacts(test), '<button class="btn" id="finish">Finish &amp; check</button>', true) +
       '<div class="tabs mobile-only"><button class="on" data-pane="passage">Task</button><button data-pane="qs">My answer</button></div>' +
-      '<div class="split"><article class="passage task-prompt"><p class="eyebrow">Writing Task ' + test.task + '</p>' + esc(test.prompt).replace(/\n/g, '<br>') +
+      '<div class="split"><article class="passage task-prompt"><h2>Writing Task ' + test.task + '</h2><p class="prompt">' + esc(test.prompt).replace(/\n/g, '<br>') + '</p>' +
       (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + (fromArt ? App.topic.chips(artList(), a.text) || noWords : '') + (t1 ? App.task1.boxHTML(a.text) : '') + '</article>' +
-      '<aside class="questions editor"><textarea id="essay" spellcheck="false" autocapitalize="sentences" placeholder="Start writing here…">' + esc(a.text) + '</textarea>' +
-      '<div class="row between small"><span id="wc"></span><span class="muted">Spell-check is off, like in the exam.</span></div></aside></div></div>';
+      // the pool under the page fills up to the number of words the task asks for
+      '<aside class="questions editor"><label class="field">Your answer<textarea id="essay" spellcheck="false" autocapitalize="sentences">' + esc(a.text) + '</textarea></label>' +
+      '<span class="pool words" aria-hidden="true"><i></i></span><div class="row between small"><span id="wc"></span><span class="muted">Spell-check is off, like in the exam.</span></div></aside></div></div>';
     App.$$('.tabs button', el).forEach(b => b.onclick = () => { App.$$('.tabs button', el).forEach(x => x.classList.toggle('on', x === b)); el.querySelector('.split').dataset.pane = b.dataset.pane; });
     // today's planned writing opened before your article's task was ready: say why, and where it is once it's ready
     const day = App.plan.today(), planned = !test.kit && App.topic && !day.rest && !day.done.writing && day.tasks.some(t => t.skill === 'writing' && t.testId === test.id);
@@ -34,10 +34,10 @@
       App.$('.task-prompt', el).prepend(note);
       const draw = () => {
         const s = App.topic.state(), title = s.l ? '“' + esc(s.l.title || 'your article') + '”' : '', kt = App.topic.writingTest(test.task);
-        note.innerHTML = kt ? '<p class="kit-note">Today\'s writing is on the subject of ' + title + ' now. <a href="#/test/' + esc(kt.id) + '">Open it →</a></p>'
-          : s.s === 'busy' || (s.s === 'missing' && !(ready && !App.articles.byId(s.l.id))) ? '<p class="kit-note"><span class="spinner"></span> Making today\'s writing task from ' + title + '… (about half a minute)</p>'
+        note.innerHTML = kt ? '<p class="kit-note">Today’s writing is on the subject of ' + title + ' now. <a href="#/test/' + esc(kt.id) + '">Open it</a></p>'
+          : s.s === 'busy' || (s.s === 'missing' && !(ready && !App.articles.byId(s.l.id))) ? '<p class="kit-note"><span class="spinner"></span> Making today’s writing task from ' + title + '… (about half a minute)</p>'
           : s.s === 'error' ? '<p class="kit-note warnc">Could not make a writing task from ' + title + ': ' + esc(s.error) + ' <button class="link small" id="kitRetry">Try again</button></p>'
-          : s.s === 'none' ? '<p class="kit-note muted small">Read today\'s article and press <b>I\'ve read it</b> — then today\'s writing is on its subject.</p>' : '';
+          : s.s === 'none' ? '<p class="kit-note muted small">Read today’s article and press <b>I’ve read it</b>. Then today’s writing is on its subject.</p>' : '';
         const rt = App.$('#kitRetry', note);
         if (rt) rt.onclick = () => App.topic.make(s.l.id);
       };
@@ -46,8 +46,13 @@
       App.onLeave(App.topic.onChange(() => { if (document.body.contains(note)) draw(); }));
       if (App.articles) App.articles.ready().then(() => { ready = true; const s = App.topic.state(); if (s.s === 'missing') App.topic.ensure(s.l.id); if (document.body.contains(note)) draw(); });
     }
-    const ta = App.$('#essay', el), wc = App.$('#wc', el);
-    const count = () => { const n = App.wordCount(ta.value); wc.innerHTML = '<b>' + n + '</b> words' + (n < min ? ' · ' + (min - n) + ' to go' : ' ✓'); wc.classList.toggle('good', n >= min); return n; };
+    const ta = App.$('#essay', el), wc = App.$('#wc', el), dry = App.$('.editor .pool i', el);
+    const count = () => {
+      const n = App.wordCount(ta.value);
+      wc.innerHTML = '<b>' + n + '</b> words' + (n < min ? ', ' + (min - n) + ' to go' : ' ' + App.tick); wc.classList.toggle('good', n >= min);
+      dry.style.setProperty('--to', Math.min(100, n / min * 100) + '%');
+      return n;
+    };
     count();
     ta.oninput = () => { a.text = ta.value; count(); if (fromArt) App.topic.mark(el, artList(), ta.value); if (t1) App.task1.mark(el, ta.value); App.save(true); };
     const tEl = App.$('#timer', el);
@@ -58,7 +63,7 @@
     App.$('#finish', el).onclick = () => {
       const n = count();
       if (n < 20) { App.toast('Write a bit more first'); return; }
-      if (n < min && !confirm('You have ' + n + ' words — the minimum is ' + min + '. In the exam this loses marks. Finish anyway?')) return;
+      if (n < min && !confirm('You have ' + n + ' words and the minimum is ' + min + '. In the exam this loses marks. Finish anyway?')) return;
       Object.assign(a, { text: ta.value, words: n, finishedAt: Date.now(), overTime: a.elapsed > limit });
       if (fromArt) a.artWords = App.topic.snapshot(test.kit);     // the words you had on the screen, kept with the try
       App.plan.taskDone('writing', a.id);
@@ -75,7 +80,7 @@
   function askAI(a, test) {
     if (running.has(a.id)) return running.get(a.id);
     const run = App.ai.call({ job: 'writing', task: test.task, prompt: test.prompt, chart: test.chartData || App.chartText(test.chart), text: a.text })
-      .then(r => { if (!r.result || !r.result.criteria) throw new Error('The AI checker sent no marks — try again'); return { r: r.result }; })
+      .then(r => { if (!r.result || !r.result.criteria) throw new Error('The AI checker sent no marks. Try again'); return { r: r.result }; })
       .catch(e => ({ err: e.message || 'The AI check failed' }))
       .then(o => {
         running.delete(a.id);
@@ -118,23 +123,24 @@
     const render = () => {
       const ai = a.ai, aiOn = !!App.ai.url();
       let aiBox;
-      if (ai) aiBox = App.remark.line(a) + App.feedbackHTML(ai);
+      if (ai) aiBox = App.feedbackHTML(ai, App.remark.line(a));
       else if (running.has(a.id)) aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is reading your answer… (usually under a minute)</div>';
-      else aiBox = '<div class="card"><h3>AI check</h3><p class="muted">' + (a.aiError ? esc(a.aiError) : aiOn ? 'Not checked yet.' : 'The AI checker is not set up yet — see Settings.') + '</p>' + (aiOn ? '<button class="btn" id="check">Check with AI</button>' : '<a class="btn ghost" href="#/settings">Settings</a>') + '</div>';
+      else aiBox = '<div class="card"><h2>AI check</h2><p class="muted">' + (a.aiError ? esc(a.aiError) : aiOn ? 'Not checked yet.' : 'The AI checker is not set up yet. Set it up in Settings.') + '</p>' + (aiOn ? '<button class="btn" id="check">Check with AI</button>' : '<a class="btn ghost" href="#/settings">Settings</a>') + '</div>';
       el.innerHTML = '<div class="page wide wresult">' +
-        '<header class="page-head"><div><p class="eyebrow">Writing Task ' + test.task + ' · analysis</p><h1>' + esc(test.title) + '</h1>' +
-        '<p class="muted">' + a.words + ' words' + (a.words < min ? ' (minimum ' + min + ')' : '') + ' · ' + App.fmtTime(a.elapsed || 0) + (a.overTime ? ' · over time' : '') + ' · ' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div></header>' +
+        '<header class="page-head"><h1>' + esc(test.title) + '</h1><p class="facts"><span>Writing Task ' + test.task + ' analysis</span> <span>' +
+        a.words + ' words' + (a.words < min ? ' (minimum ' + min + ')' : '') + '</span> <span>' + App.fmtTime(a.elapsed || 0) + (a.overTime ? ', over time' : '') + '</span> <span>' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</span></p><p class="undo-line">' + App.undoButton(a) + '</p></header>' +
         '<div class="cols"><div>' + aiBox +
-        '<details class="card"' + (ai ? '' : ' open') + '><summary><h3>Self-check</h3></summary><ul class="checklist">' + CHECK[test.task].map((t, i) => '<li><label><input type="checkbox" data-c="' + i + '"' + (a.selfCheck[i] ? ' checked' : '') + '> ' + esc(t) + '</label></li>').join('') + '</ul></details></div>' +
-        '<div>' + (test.task === 1 && App.task1 ? App.task1.usedHTML(a.text) : test.kit && App.topic ? App.topic.usedHTML(artWords(), a.text, test.kit) : '') + '<details class="card" open><summary><h3>Your answer</h3></summary><div class="essay">' + esc(a.text).replace(/\n/g, '<br>') + '</div></details>' +
-        '<details class="card"><summary><h3>The task</h3></summary><p>' + esc(test.prompt).replace(/\n/g, '<br>') + '</p>' + (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + '</details>' +
-        (test.model ? '<details class="card"><summary><h3>Model answer</h3></summary><div class="essay">' + esc(test.model).replace(/\n/g, '<br>') + '</div></details>' : '') +
-        (test.phrases && test.phrases.length ? '<section class="card"><h3>Useful phrases</h3><ul class="phrases">' + test.phrases.map(p => '<li><span>' + esc(p) + '</span>' + App.saveBtn(p) + '</li>').join('') + '</ul></section>' : '') +
+        '<details class="card"' + (ai ? '' : ' open') + '><summary><h2>Self-check</h2></summary><ul class="checklist">' + CHECK[test.task].map((t, i) => '<li><label><input type="checkbox" data-c="' + i + '"' + (a.selfCheck[i] ? ' checked' : '') + '> ' + esc(t) + '</label></li>').join('') + '</ul></details></div>' +
+        '<div>' + (test.task === 1 && App.task1 ? App.task1.usedHTML(a.text) : test.kit && App.topic ? App.topic.usedHTML(artWords(), a.text, test.kit) : '') + '<details class="card" open><summary><h2>Your answer</h2></summary><div class="essay">' + esc(a.text).replace(/\n/g, '<br>') + '</div></details>' +
+        '<details class="card"><summary><h2>The task</h2></summary><p>' + esc(test.prompt).replace(/\n/g, '<br>') + '</p>' + (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + '</details>' +
+        (test.model ? '<details class="card"><summary><h2>Model answer</h2></summary><div class="essay">' + esc(test.model).replace(/\n/g, '<br>') + '</div></details>' : '') +
+        (test.phrases && test.phrases.length ? '<section class="card"><h2>Useful phrases</h2><ul class="phrases">' + test.phrases.map(p => '<li><span>' + esc(p) + '</span>' + App.saveBtn(p) + '</li>').join('') + '</ul></section>' : '') +
         '</div></div><div class="row center"><a class="btn" href="#/today">Back to Today</a><button class="btn ghost" id="again">Write this task again</button></div></div>';
       App.$$('[data-c]', el).forEach(c => c.onchange = () => { a.selfCheck[c.dataset.c] = c.checked; App.save(); });
       const b = App.$('#check', el);
       if (b) b.onclick = check;
       App.remark.wire(el);
+      App.water(App.$('.fb-band .pool', el));
       App.$('#again', el).onclick = () => { if (confirm('Start a new try at this task? This analysis stays in your progress.')) App.go('#/test/' + test.id); };
     };
     const here = () => location.hash === '#/attempt/' + a.id && el.contains(App.$('.wresult', el));

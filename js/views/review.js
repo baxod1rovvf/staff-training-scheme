@@ -88,15 +88,17 @@
       r.step = step; App.save(true); render();
       const now = App.$('#rpass', el), body = App.$('#stepBody', el);
       if (now) now.scrollTop = top;
-      if (body.getBoundingClientRect().top < 60) body.scrollIntoView({ block: 'start' });   // from the foot of the page: back to its first question
+      if (body.getBoundingClientRect().top < 72) body.scrollIntoView({ block: 'start' });   // from the foot of the page: back to its first question
     };
     const render = () => {
       const step = r.step || 0;
       el.innerHTML = '<div class="page wide review">' +
-        '<header class="page-head"><div><p class="eyebrow">' + App.skillName[test.skill] + ' · analysis</p><h1>' + esc(test.title) + '</h1><p class="undo-line">' + App.undoButton(a) + '</p></div>' +
-        '<div class="scorebox"><span class="big">' + a.score + '<small>/' + a.total + '</small></span><span>band ' + App.bandText(a.band) + '<br><small>' + App.fmtTime(a.elapsed || 0) + (a.overTime ? ' · over time' : '') + (isL && a.plays > 1 ? ' · heard ' + a.plays + '×' : '') + '</small></span></div></header>' +
+        '<header class="page-head score-head"><div><h1>' + esc(test.title) + '</h1><p class="facts"><span>' + App.skillName[test.skill] + ' analysis</span> <span>' + App.fmtTime(a.elapsed || 0) + (a.overTime ? ', over time' : '') + '</span>' + (isL && a.plays > 1 ? ' <span>heard ' + a.plays + ' times</span>' : '') + '</p><p class="undo-line">' + App.undoButton(a) + '</p></div>' +
+        '<div class="scorebox"><p class="fb-figure"><span class="big">' + a.score + '<small>/' + a.total + '</small></span> <span>band ' + App.bandText(a.band) + '</span></p></div>' +
+        App.tiles(qs.length, k => { const x = a.results[qs[k].n]; return !x ? '' : x.ok ? 'ok' : 'no'; }, qs.map(q => q.n)) + '</header>' +
         App.stepper(STEPS, r.done ? STEPS.length : step) + '<div id="stepBody"></div></div>';
       App.$$('.stepper li', el).forEach((li, i) => { if (r.done || i <= (r.maxStep || 0)) { li.classList.add('clickable'); li.onclick = () => go(i); } });
+      App.water(App.$('.score-head .pool', el));
       r.maxStep = Math.max(r.maxStep || 0, step);
       const body = App.$('#stepBody', el);
       refresh = () => {};
@@ -112,24 +114,24 @@
       const draw = () => {
         const list = qs.filter(q => a.results[q.n] && (showAll || !a.results[q.n].ok));
         body.innerHTML =
-          (wrongNs.length ? '<p class="lead">You missed <b>' + wrongNs.length + '</b> question' + (wrongNs.length === 1 ? '' : 's') + '. Tap a question to see the sentence where its answer is.</p>' : '<p class="lead">All correct — excellent! Look at where each answer was anyway; it trains your eye for paraphrases.</p>') +
-          (aiState === 'busy' && qs.some(q => !q.evidence) ? '<p class="card loading small"><span class="spinner"></span> The AI is finding the sentence for each answer… (usually under a minute)</p>' : '') +
+          (wrongNs.length ? '<p class="lead">You missed <b>' + wrongNs.length + '</b> question' + (wrongNs.length === 1 ? '' : 's') + '. Tap a question to see the sentence where its answer is.</p>' : '<p class="lead">All correct, excellent! Look at where each answer was anyway: it trains your eye for paraphrases.</p>') +
+          (aiState === 'busy' && qs.some(q => !q.evidence) ? '<p class="loading small whole-note"><span class="spinner"></span> The AI is finding the sentence for each answer… (usually under a minute)</p>' : '') +
           '<div class="split review-split' + (noting ? ' noting' : '') + '"><article class="passage" id="rpass">' + (isL ? '<div class="card player" id="rplayer"></div><h2>Transcript</h2>' : '<h2>' + esc(test.title) + '</h2>') + App.renderPassage(test, marks, { notes: true }) + '</article>' +
           '<aside class="questions"><div class="row between"><h2>' + (showAll ? 'All questions' : 'Your mistakes') + '</h2>' + (wrongNs.length ? '<button class="link" id="toggle">' + (showAll ? 'Mistakes only' : 'Show all ' + qs.length) + '</button>' : '') + '</div>' +
           '<ol class="results">' + list.map(q => {
             const res = a.results[q.n], ch = App.choicesOf(q.group, q);
-            const label = v => { const o = ch.find(x => x.k === v); return o && o.t && o.t !== v && !/^(tfng|ynng)$/.test(q.group.type) ? v + ' — ' + o.t : v; };
+            const label = v => { const o = ch.find(x => x.k === v); return o && o.t && o.t !== v && !/^(tfng|ynng)$/.test(q.group.type) ? v + ': ' + o.t : v; };
             const right = res.answer || String(q.answer).split('|')[0];
-            return '<li class="res ' + (res.ok ? 'ok' : 'bad') + '" data-n="' + q.n + '"><button class="res-head" data-show="' + q.n + '"><span class="qn">' + q.n + '</span><span class="res-q">' + esc(q.text.replace('___', '_____')) + '</span><span class="res-mark">' + (res.ok ? '✓' : '✗') + '</span></button>' +
+            return '<li class="res ' + (res.ok ? 'ok' : 'bad') + '" data-n="' + q.n + '"><button class="res-head" data-show="' + q.n + '"><span class="qn">' + q.n + '</span><span class="res-q">' + App.qLabel(q) + '</span><span class="res-mark">' + (res.ok ? App.tick : App.cross) + '</span></button>' +
               '<div class="res-body"><p class="small muted">' + esc(res.type) + '</p>' +
-              '<p>Your answer: ' + (res.given ? (res.ok ? '<b>' + esc(label(res.given)) + '</b>' : '<s>' + esc(label(res.given)) + '</s>') : '<i class="muted">empty</i>') + (res.ok ? '' : ' · Correct: <b>' + esc(label(right)) + '</b>') + '</p>' +
+              '<p>Your answer: ' + (res.given ? (res.ok ? '<b>' + esc(label(res.given)) + '</b>' : '<s>' + esc(label(res.given)) + '</s>') : '<i class="muted">empty</i>') + (res.ok ? '' : '<br>Correct: <b>' + esc(label(right)) + '</b>') + '</p>' +
               (q.evidence ? (q.aiEvidence ? '<p class="small muted">Sentence found by the AI.</p>' : '') : '<p class="small muted">' + (aiState === 'busy' ? 'Looking for the sentence…' : 'No sentence marked for this question.') + '</p>') +
-              (q.note && App.norm(q.note) !== App.norm(right) ? '<p class="tnote-box"><b>Teacher\'s note:</b> ' + esc(q.note) + '</p>' : '') +
-              (isL && q.time != null ? '<button class="btn ghost small" data-listen="' + q.n + '">▶ Listen to this bit</button>' : '') +
-              (!res.ok ? '<div class="reasons"><span class="small">Why did you miss it?</span>' + REASONS[test.skill].map(x => '<button class="chipbtn' + (r.reasons[q.n] === x ? ' on' : '') + '" data-reason="' + esc(x) + '" data-q="' + q.n + '">' + esc(x) + '</button>').join('') + '</div>' : '') +
+              (q.note && App.norm(q.note) !== App.norm(right) ? '<p class="tnote-box"><b>Teacher’s note:</b> ' + esc(q.note) + '</p>' : '') +
+              (isL && q.time != null ? '<button class="btn ghost small play" data-listen="' + q.n + '">Listen to this bit</button>' : '') +
+              (!res.ok ? '<div class="reasons"><span class="small">Why did you miss it?</span>' + REASONS[test.skill].map(x => '<button class="chipbtn' + (r.reasons[q.n] === x ? ' on' : '') + '" data-reason="' + esc(x) + '" data-q="' + q.n + '">' + App.curly(x) + '</button>').join('') + '</div>' : '') +
               (!res.ok && q.group.type === 'gap' ? '<label class="drill">Type the correct answer once: <input data-drill="' + q.n + '" autocomplete="off" spellcheck="false"></label>' : '') +
               '</div></li>';
-          }).join('') + '</ol><button class="btn wide" id="next">' + (noting ? 'Next: synonym quiz →' : 'Next: keywords &amp; synonyms →') + '</button></aside></div>';
+          }).join('') + '</ol><button class="btn wide" id="next">' + (noting ? 'Next: synonym quiz' : 'Next: keywords &amp; synonyms') + '</button></aside></div>';
         const pass = App.$('#rpass', body);
         // the words you highlighted in the passage (or, in Listening, the transcript); click more
         // (the answer sentences keep opening their question)
@@ -195,7 +197,7 @@
       const count = () => {
         const all = App.notePairs(notes()), n = all.filter(App.shortPair).length, out = all.length - n;
         pad.foot(!notes().trim() ? '' : (n ? n + ' pair' + (n === 1 ? '' : 's') + ' for the quiz' : 'No pairs yet: write keyword = synonym') +
-          (out ? ' · ' + out + ' left out (up to 3 words on each side, not the same word)' : ''));
+          (out ? ', ' + out + ' left out (up to 3 words on each side, not the same word)' : ''));
       };
       // on to the quiz; with no pairs it asks once, then lets you finish without one
       pad.next = () => {
@@ -220,7 +222,7 @@
       if (!pairs.length) { body.innerHTML = '<p>No synonyms to practise.</p>'; return; }
       App.words.add(pairs, test.id);
       App.runQuiz(body, {
-        title: 'Synonym quiz', pairs, max: 8,
+        title: 'Synonym quiz', pairs, max: 8, inside: true,
         onAnswer: (pair, right) => App.words.mark(pair.id, right),
         onEnd: (score, total) => {
           r.quiz = { score, total, at: Date.now() };

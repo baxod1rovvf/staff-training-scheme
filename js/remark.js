@@ -53,7 +53,7 @@
 
   const status = () => {
     const q = queue, k = kinds[q.skill];
-    return '<span class="spinner"></span> <span>The AI examiner is ' + k.doing + (q.ids.length > 1 ? ' · ' + k.unit + ' ' + (q.at + 1) + ' of ' + q.ids.length : '') + (q.step ? ' · ' + q.step : '') +
+    return '<span class="spinner"></span> <span>The AI examiner is ' + k.doing + (q.ids.length > 1 ? ', ' + k.unit + ' ' + (q.at + 1) + ' of ' + q.ids.length : '') + (q.step ? ', ' + q.step : '') +
       '… You can use the site meanwhile, but keep it open.</span>';
   };
   // one skill on the Progress page: what runs, how the last marking ended, what can be marked again
@@ -79,10 +79,10 @@
       if (!k || !marked(a)) return '';
       if (App.remark.now(a.id)) return '<p class="small whole-note">' + (queue.ids[queue.at] === a.id ? status() : '<span class="spinner"></span> Waiting to be marked again…') + '</p>';
       const why = l && l.why && l.ids.includes(a.id) ? '<p class="small whole-note warnc">' + esc(l.why) + '</p>' : '', n = left(a);
-      if (isOld(a) && App.ai.url()) return why + '<p class="small whole-note">' + (n ? still(n) : k.line(a)) + ' ' + button([a.id], n ? 'Finish marking' : 'Mark it again' + k.from) + '</p>';
+      if (isOld(a) && App.ai.url()) return why + '<p class="small whole-note"><span>' + (n ? still(n) : k.line(a)) + '</span> ' + button([a.id], n ? 'Finish marking' : 'Mark it again' + k.from) + '</p>';
       const was = a.remarkedAt && a.oldBand ? 'Marked again on ' + new Date(a.remarkedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + '. Before it was ' + App.bandText(a.oldBand) + '.' : '';
       const again = k.always && App.ai.url() ? button([a.id], 'Mark it again', true) : '';
-      return why + (was || again ? '<p class="small whole-note muted">' + was + ' ' + again + '</p>' : '');
+      return why + (was || again ? '<p class="small whole-note muted">' + (was ? '<span>' + was + '</span> ' : '') + again + '</p>' : '');
     },
     wire(el) { App.$$('[data-remark]', el).forEach(b => b.onclick = () => start(b.dataset.remark.split(','))); },
     // on the Progress page; done() draws the page again when the bands have changed

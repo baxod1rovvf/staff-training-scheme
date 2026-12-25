@@ -47,7 +47,7 @@
   const bold = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
   const used = text => { const t = String(text || ''); return LIST.map(s => s.re.test(t)); };
   const count = text => used(text).filter(Boolean).length;
-  const line = n => '<b>' + n + '</b> of ' + LIST.length + ' used' + (n >= 3 ? ' — good range' : ' — try to use at least 3');
+  const line = n => '<b>' + n + '</b> of ' + LIST.length + ' used' + (n >= 3 ? ', a good range' : '. Try to use at least 3');
 
   App.task1 = {
     list: LIST,
@@ -56,7 +56,7 @@
     boxHTML: text => {
       const u = used(text);
       return '<section class="t1s"><div class="row between"><h3>Task 1 structures</h3><span class="small" id="t1sCount">' + line(count(text)) + '</span></div>' +
-        '<p class="small muted">Use them to describe the changes. Tap one for examples — it is ticked when you use it.</p><ol>' +
+        '<p class="small muted">Use them to describe the changes. Tap one for examples. It is ticked when you use it.</p><ol>' +
         LIST.map((s, i) => '<li data-s="' + i + '"' + (u[i] ? ' class="used"' : '') + '><details><summary>' + esc(s.name) + '</summary><ul>' + s.ex.map(e => '<li>' + bold(e) + '</li>').join('') + '</ul></details></li>').join('') + '</ol></section>';
     },
     mark: (root, text) => {
@@ -68,8 +68,8 @@
     // after the answer: which ones you used
     usedHTML: text => {
       const u = used(text), n = u.filter(Boolean).length;
-      return '<section class="card kit-used t1s-used"><h3>Task 1 structures</h3><p>You used <b>' + n + '</b> of ' + LIST.length + '.' + (n >= 3 ? ' Well done!' : ' Try to use at least 3 next time.') + '</p>' +
-        '<ul class="t1s-list">' + LIST.map((s, i) => '<li' + (u[i] ? ' class="used"' : '') + '>' + (u[i] ? '✓ ' : '') + esc(s.name) + '</li>').join('') + '</ul></section>';
+      return '<section class="card kit-used t1s-used"><h2>Task 1 structures</h2><p>You used <b>' + n + '</b> of ' + LIST.length + '.' + (n >= 3 ? ' Well done!' : ' Try to use at least 3 next time.') + '</p>' +
+        '<ul class="t1s-list">' + LIST.map((s, i) => '<li' + (u[i] ? ' class="used"' : '') + '>' + (u[i] ? App.tick + ' ' : '') + esc(s.name) + '</li>').join('') + '</ul></section>';
     }
   };
 })();

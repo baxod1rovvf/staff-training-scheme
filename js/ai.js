@@ -26,13 +26,13 @@
     // on without unpacking it.
     async call(body, seconds, sound) {
       const url = App.ai.url();
-      if (!url) throw new Error('The AI checker is not set up — add its address in Settings');
+      if (!url) throw new Error('The AI checker is not set up. Add its address in Settings');
       const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), (seconds || 120) * 1000);
       let res;
       try {
         res = await fetch(url + '/', { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': sound ? 'text/plain' : 'application/json' }, body: JSON.stringify(body) + (sound ? '\n' + sound : '') });
       } catch (e) {
-        throw new Error(e.name === 'AbortError' ? 'The AI took too long — try again in a minute' : 'Could not reach the AI checker (check the internet, or the address in Settings)');
+        throw new Error(e.name === 'AbortError' ? 'The AI took too long. Try again in a minute' : 'Could not reach the AI checker (check the internet, or the address in Settings)');
       } finally { clearTimeout(timer); }
       let data = null;
       try { data = await res.json(); } catch (e) { data = null; }

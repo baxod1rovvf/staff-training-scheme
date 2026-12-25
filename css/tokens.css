@@ -1,0 +1,54 @@
+/* The design tokens: Hallmark's Refract theme (sunlit white plaster, pool water), plus what an exam needs.
+   Every colour, size and typeface on the site comes from here. design.md explains how they are used. */
+:root {
+  color-scheme: light;
+
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+
+  /* steps of 1.2 from a 17px body */
+  --text-xs: 0.8125rem; --text-sm: 0.9375rem; --text-md: 1.0625rem; --text-lg: 1.25rem; --text-xl: 1.5rem; --text-2xl: 1.8rem; --text-3xl: 2.2rem;
+  --text-title: 1.35rem; --text-section: 1.8rem; --text-lead: 1.25rem; --text-display-s: 2.6rem; --text-display: 3.75rem; --text-figure: 11rem;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+
+  /* white plaster, clear white, deep pool blue */
+  --color-paper: oklch(98.2% 0.006 95); --color-paper-2: oklch(96.4% 0.006 95); --color-paper-3: oklch(93.6% 0.008 95); --color-light: oklch(99.7% 0.004 95);
+  --color-ink: oklch(23% 0.035 245); --color-ink-2: oklch(36% 0.035 245); --color-muted: oklch(49% 0.028 240);
+  --color-rule: oklch(89.5% 0.008 230); --color-rule-2: oklch(93.5% 0.006 230); --color-edge: oklch(62% 0.03 232);
+  --color-accent: oklch(50% 0.12 234); --color-accent-hi: oklch(44% 0.12 236); --color-accent-ink: oklch(99% 0.003 95); --color-accent-soft: oklch(94% 0.025 220); --color-focus: oklch(56% 0.14 234);
+  /* the water: what you have done. The picture is made by js/water.js; the shade is its colour where a picture is too much */
+  --color-shade: oklch(86% 0.05 212); --color-shade-2: oklch(74% 0.07 220); --water: url("water.webp");
+  /* the joints between the tiles of its floor */
+  --color-joint: oklch(62% 0.06 225 / 0.24); --color-joint-soft: oklch(62% 0.06 225 / 0.16);
+  /* the sun: the words you marked yourself */
+  --color-sun: oklch(91% 0.15 98); --color-sun-soft: oklch(95% 0.085 98);
+  /* right and wrong, always with a sign or a word beside them */
+  --color-error: oklch(50% 0.17 24); --color-error-soft: oklch(94.5% 0.03 24); --color-coral: oklch(70% 0.14 28); --color-success: oklch(45% 0.1 163); --color-success-soft: oklch(94% 0.04 170);
+  /* one blue in five strengths for charts */
+  --color-chart-1: oklch(35% 0.08 240); --color-chart-2: oklch(63% 0.12 228); --color-chart-3: oklch(82% 0.07 215); --color-chart-4: oklch(50% 0.12 234); --color-chart-5: oklch(23% 0.035 245);
+
+  /* the drawn tick and cross, used as masks */
+  --sign-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 13 5.5 5.5L20 6'/%3E%3C/svg%3E"); --sign-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E");
+
+  --font-display: "Funnel Display", ui-sans-serif, system-ui, sans-serif; --font-body: "Funnel Sans", ui-sans-serif, system-ui, sans-serif;
+  --tracking-display: -0.032em; --display-weight: 400;
+
+  --radius-card: 22px; --radius-inner: 12px; --radius-tile: 7px; --radius-pill: 999px; --rule-hair: 1px;
+  /* one sun, high on the left: shadows fall down and to the right and keep a little of the water's colour */
+  --edge-light: inset 0 1px 0 oklch(100% 0 0 / 0.9), inset 0 0 0 1px oklch(100% 0 0 / 0.55);
+  --shadow-card: 14px 22px 40px -26px oklch(50% 0.08 226 / 0.34), 2px 3px 6px -2px oklch(40% 0.05 230 / 0.12);
+  --shadow-cast: 22px 34px 60px -32px oklch(54% 0.095 222 / 0.42), 2px 3px 6px -2px oklch(40% 0.05 230 / 0.12);
+  --shadow-control: 4px 7px 14px -6px oklch(48% 0.09 228 / 0.45); --shadow-primary: inset 0 1px 0 oklch(100% 0 0 / 0.28), var(--shadow-control);
+  --shadow-float: 0 14px 34px -10px oklch(45% 0.08 228 / 0.5);
+  /* the edge of a pool and its shadow on the floor: a big one, a small one */
+  --shadow-basin: inset 9px 13px 22px -14px oklch(38% 0.08 230 / 0.55), inset 0 0 0 1px oklch(62% 0.05 225 / 0.22);
+  --shadow-rim: inset 4px 5px 9px -5px oklch(38% 0.08 230 / 0.5), inset 0 0 0 1px oklch(62% 0.05 225 / 0.34);
+
+  --container: 1240px; --measure: 46rem; --gutter: 40px; --gap-columns: 32px;
+  --bar: 72px; --control: 48px; --control-s: 38px; --tile: 34px; --tile-s: 28px;
+  --pad-room: min(46svh, 390px);
+  --z-raised: 10; --z-sticky: 200; --z-sticky-nav: 300; --z-pad: 350; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+}
+@media (max-width: 60rem) { :root { --gutter: 24px; --gap-columns: 24px; --text-display: 3rem; --text-display-s: 2.2rem; --text-figure: 9rem; } }
+@media (max-width: 40rem) { :root { --gutter: 16px; --gap-columns: 16px; --text-display: 2.45rem; --text-display-s: 2rem; --text-figure: 6.5rem; --radius-card: 18px; } }

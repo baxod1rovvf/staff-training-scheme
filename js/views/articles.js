@@ -142,20 +142,24 @@
   };
   App.articles.ready();
 
+  // a cover, empty (see-through) until its file is read from the pack
+  const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const coverImg = (id, cls) => '<img' + (cls ? ' class="' + cls + '"' : ' loading="lazy"') + ' src="' + BLANK + '" data-cover="' + id + '" alt="">';
+
   // ---------- Today: the helper cards ----------
   App.articles.todayHTML = () => '<section class="helpers" id="helpers">' + helpersInner() + '</section>';
   function helpersInner() {
     const r = reading();
     let art;
     if (!loaded) art = '<div class="card helper loading"><span class="spinner"></span></div>';
-    else if (!list.length) art = '<div class="card helper"><p class="eyebrow">Article of the day</p><h3>Add your article pack</h3><p class="small muted">Read one magazine article a day and tap any word for its Uzbek meaning.</p><a class="btn ghost small" href="#/settings">Add it in Settings</a></div>';
+    else if (!list.length) art = '<div class="card helper"><h3>Add your article pack</h3><p class="small">Read one magazine article a day and tap any word for its Uzbek meaning.</p><a class="btn ghost small" href="#/settings">Add it in Settings</a></div>';
     else {
       const a = byId(App.articles.todayId()), done = a && r.read[a.id];
-      art = a ? '<a class="card helper art-today' + (done ? ' is-done' : '') + '" href="#/articles/' + a.id + '"><img class="art-cover" data-cover="' + a.id + '" alt="" width="76" height="' + Math.round(76 * (a.ratio || 1.4)) + '">' +
-        '<div><p class="eyebrow">Article of the day · ' + (a.topic ? esc(a.topic) + ' · ' : '') + minutes(a) + ' min</p><h3>' + esc(a.title) + '</h3>' +
-        (App.topic ? App.topic.cardLine(a.id, done) : done ? '<p class="done-line">✓ Read</p>' : '') + (done ? '' : '<p class="small muted">Select or double-tap any word to see it in Uzbek.</p>') + '</div></a>' : '';
+      art = a ? '<a class="card helper art-today' + (done ? ' is-done' : '') + '" href="#/articles/' + a.id + '"><span class="copy" style="aspect-ratio:1/' + (a.ratio || 1.4) + '">' + coverImg(a.id, 'art-cover') + '</span>' +
+        '<div><h3>' + esc(a.title) + '</h3><p class="facts small"><span>Article of the day, ' + minutes(a) + ' min</span>' + (a.topic ? ' <span>' + esc(a.topic) + '</span>' : '') + '</p>' +
+        (App.topic ? App.topic.cardLine(a.id, done) : done ? '<p class="done-line">' + App.tick + ' Read</p>' : '') + (done ? '' : '<p class="small">Select or double-tap any word to see it in Uzbek.</p>') + '</div></a>' : '';
     }
-    return '<div class="row between"><h2>Helpers <small class="muted">optional</small></h2><span class="row helper-links"><a class="link" href="#/articles">Articles →</a><a class="link" href="#/podcasts">Podcasts →</a></span></div><div class="helper-grid">' + art + App.podcasts.cardHTML() + '</div>';
+    return '<div class="row between"><h2>Helpers</h2><p class="row helper-links"><span class="small">Optional.</span> <a class="link" href="#/articles">All articles</a> <a class="link" href="#/podcasts">All podcasts</a></p></div><div class="helper-grid">' + art + App.podcasts.cardHTML() + '</div>';
   }
   App.articles.wireToday = el => {
     const box = App.$('#helpers', el);
@@ -184,18 +188,18 @@
     const r = reading(), todayId = App.articles.todayId();
     const month = App.today().slice(0, 7), pods = Object.keys(r.podcasts).filter(k => k.startsWith(month)).length;
     if (!list.length) {
-      el.innerHTML = '<div class="page narrow">' + App.podcasts.tabs('articles') + '<h1>Articles</h1><section class="card"><h2>No articles yet</h2>' +
+      el.innerHTML = '<div class="page narrow">' + App.podcasts.tabs('articles') + '<header class="page-head"><h1>Articles</h1></header><section class="card"><h2>No articles yet</h2>' +
         '<p>Add your article pack and one article will be waiting for you every day. Select any word in it to see the Uzbek.</p>' + packControls() + '</section></div>';
       wirePack(el);
       return;
     }
     const sorted = list.slice().sort((a, b) => (a.id === todayId ? -1 : b.id === todayId ? 1 : 0) || ((r.read[a.id] ? 1 : 0) - (r.read[b.id] ? 1 : 0)) || a.n - b.n);
-    el.innerHTML = '<div class="page wide articles">' + App.podcasts.tabs('articles') + '<header class="page-head"><div><h1>Articles</h1><p class="muted">' + App.articles.readCount() + ' of ' + list.length + ' read' +
-      (pods ? ' · ' + pods + ' podcast' + (pods === 1 ? '' : 's') + ' this month' : '') + '. One a day is plenty — read for pleasure, look up only the words you need.</p></div></header>' +
-      '<ul class="art-grid">' + sorted.map(a => '<li><a class="art-card' + (r.read[a.id] ? ' was-read' : '') + '" href="#/articles/' + a.id + '">' +
-        '<span class="art-thumb" style="aspect-ratio:1/' + (a.ratio || 1.4) + '"><img loading="lazy" data-cover="' + a.id + '" alt=""></span>' +
-        '<span class="art-meta">' + (a.id === todayId ? '<b class="tag">Today</b>' : '') + (r.read[a.id] ? '<b class="tag done">✓ Read</b>' : '') +
-        '<span class="art-title">' + esc(a.title) + '</span><span class="small muted">' + (a.topic ? esc(a.topic) + ' · ' : '') + minutes(a) + ' min · ' + a.pages + ' page' + (a.pages === 1 ? '' : 's') + '</span></span></a></li>').join('') + '</ul></div>';
+    el.innerHTML = '<div class="page wide articles">' + App.podcasts.tabs('articles') + '<header class="page-head"><h1>Articles</h1><p class="facts"><span>' + App.articles.readCount() + ' of ' + list.length + ' read</span>' +
+      (pods ? ' <span>' + pods + ' podcast' + (pods === 1 ? '' : 's') + ' this month</span>' : '') + '</p><p>One a day is plenty. Read for pleasure, look up only the words you need.</p></header>' +
+      '<ul class="art-grid">' + sorted.map(a => '<li><a class="art-card' + (r.read[a.id] ? ' was-read' : '') + (a.id === todayId ? ' is-today' : '') + '" href="#/articles/' + a.id + '">' +
+        '<span class="art-thumb copy" style="aspect-ratio:1/' + (a.ratio || 1.4) + '">' + coverImg(a.id) + '</span>' +
+        '<span class="art-meta"><b class="art-title">' + esc(a.title) + '</b><span class="small">' + (a.topic ? esc(a.topic) + ', ' : '') + minutes(a) + ' min, ' + a.pages + ' page' + (a.pages === 1 ? '' : 's') + '</span>' +
+        (a.id === todayId ? '<span class="tag">Today’s article</span>' : '') + (r.read[a.id] ? '<span class="tag done">' + App.tick + ' Read</span>' : '') + '</span></a></li>').join('') + '</ul></div>';
     const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
       if (!e.isIntersecting) return;
       io.unobserve(e.target);
@@ -261,15 +265,15 @@
       const r = reading(), set = App.state.settings;
       let mode = set.articleMode || (window.innerWidth < 700 ? 'text' : 'mag'), zoom = 1;
       el.innerHTML = '<div class="page reader">' +
-        '<header class="reader-bar"><a class="link" href="#/articles">← Articles</a>' +
+        '<header class="reader-bar"><a class="link" href="#/articles">All articles</a>' +
         '<div class="seg" role="group" aria-label="View"><button data-mode="mag">Magazine</button><button data-mode="text">Easy read</button></div>' +
         '<div class="zoom" role="group" aria-label="Zoom"><button data-z="-1" aria-label="Smaller">−</button><button data-z="1" aria-label="Bigger">+</button></div></header>' +
-        '<p class="reader-info small muted">' + minutes(a) + ' min read · select or double-tap any word for its Uzbek meaning</p>' +
-        '<div class="mag-wrap"><div class="mag">' + data.pages.map((pg, i) => '<figure class="apage" data-i="' + i + '" style="aspect-ratio:' + pg.w + '/' + pg.h + '"><img alt="Page ' + (i + 1) + '" data-page="' + (i + 1) + '"><div class="tl"></div></figure>').join('') + '</div></div>' +
-        '<article class="easy" hidden><img class="easy-cover" alt="" data-page="1"' + (data.pages[0] ? ' style="aspect-ratio:' + data.pages[0].w + '/' + data.pages[0].h + '"' : '') + '><h1>' + esc(a.title) + '</h1>' + paragraphs(data) + '</article>' +
+        '<p class="reader-info small">' + minutes(a) + ' min read. Select or double-tap any word for its Uzbek meaning.</p>' +
+        '<div class="mag-wrap"><div class="mag">' + data.pages.map((pg, i) => '<figure class="apage" data-i="' + i + '" style="aspect-ratio:' + pg.w + '/' + pg.h + '"><img src="' + BLANK + '" alt="Page ' + (i + 1) + '" data-page="' + (i + 1) + '"><div class="tl"></div></figure>').join('') + '</div></div>' +
+        '<article class="easy" hidden><img class="easy-cover" src="' + BLANK + '" alt="" data-page="1"' + (data.pages[0] ? ' style="aspect-ratio:' + data.pages[0].w + '/' + data.pages[0].h + '"' : '') + '><h1>' + esc(a.title) + '</h1>' + paragraphs(data) + '</article>' +
         '<section class="card reader-end"><h2>Your words from this article</h2><div id="mine"></div><h3 class="looked-head">Words you looked up</h3><div id="looked"></div>' +
-        '<div class="row wrap">' + (r.read[id] ? '<p class="done-line">✓ You read this on ' + esc(App.niceDate(App.dateKey(new Date(r.read[id])), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="unread">Mark as not read</button>'
-          : '<button class="btn" id="readDone">I\'ve read it ✓</button>') + '<a class="btn ghost" href="#/today">Back to Today</a></div></section>' +
+        '<div class="row wrap">' + (r.read[id] ? '<p class="done-line">' + App.tick + ' You read this on ' + esc(App.niceDate(App.dateKey(new Date(r.read[id])), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="unread">Mark as not read</button>'
+          : '<button class="btn" id="readDone">I’ve read it</button>') + '<a class="btn ghost" href="#/today">Back to Today</a></div></section>' +
         (r.read[id] && App.topic ? App.topic.readerHTML(id) : '') + '</div>';
       const mag = App.$('.mag', el), easy = App.$('.easy', el), wrap = App.$('.mag-wrap', el);
       // click a word to highlight it: kept for this article, the magazine pages (m) and Easy read (e) each their own
@@ -279,7 +283,7 @@
       const pages = new Set();
       const fill = fig => {
         const i = Number(fig.dataset.i), pg = data.pages[i], img = App.$('img', fig);
-        if (!img.src) file(id + '/' + (i + 1) + '.webp', 'image/webp').then(u => { if (u) img.src = u; });
+        if (img.src === BLANK) file(id + '/' + (i + 1) + '.webp', 'image/webp').then(u => { if (u) img.src = u; });
         if (!pages.has(i)) { pages.add(i); const tl = App.$('.tl', fig); tl.innerHTML = pg.lines.map(l => lineSpan(l, pg.h / pg.w)).join(''); hlMag.paint(tl); }
       };
       const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) fill(e.target); }), { rootMargin: '1200px 0px' }) : null;
@@ -303,12 +307,12 @@
         if (!box || !lk) return;
         box.innerHTML = mine.length ? '<ul class="mywords">' + mine.map((w, i) => '<li><b>' + esc(w.w) + '</b>' + (w.uz ? '<span lang="uz">' + esc(w.uz) + '</span>' : '') +
             '<button class="link small" data-unmine="' + i + '" aria-label="Remove “' + esc(w.w) + '” from your word bank">×</button></li>').join('') + '</ul>' +
-            '<p class="small">These ' + mine.length + ' are on the screen in speaking (Parts 2 and 3) and Writing Task 2 on this subject. <a class="link" href="#/articles/' + esc(id) + '/words">Practise them →</a></p>'
+            '<p class="small">These ' + mine.length + ' are on the screen in speaking (Parts 2 and 3) and Writing Task 2 on this subject. <a class="link" href="#/articles/' + esc(id) + '/words">Practise them</a></p>'
           : '<p class="small muted">Select or double-tap a word you want to use, then press <b>+ Add to my word bank</b>. Your words will be on the screen in speaking (Parts 2 and 3) and Writing Task 2 on this subject.</p>';
         const rest = words.filter(w => !App.myWords.has(id, w.text));
         lk.innerHTML = words.length ? (rest.length ? '<ul class="looked">' + rest.map(w => '<li><button class="chipbtn add-word" data-add="' + esc(w.text) + '" title="Add to my word bank">+ <b>' + esc(w.text) + '</b> <span lang="uz">' + esc(w.uz) + '</span></button></li>').join('') + '</ul>' +
             (rest.length > 1 ? '<button class="link small" id="addAll">Add them all to my word bank</button>' : '') : '<p class="small muted">All of them are in your word bank.</p>')
-          : '<p class="small muted">None yet. Select a word you don\'t know and its Uzbek meaning appears — it is listed here too.</p>';
+          : '<p class="small muted">None yet. Select a word you don’t know: its Uzbek meaning appears, and it is listed here too.</p>';
         App.$$('[data-unmine]', box).forEach(b => b.onclick = () => { App.myWords.remove(id, mine[Number(b.dataset.unmine)].w); changed(); });
         App.$$('[data-add]', lk).forEach(b => b.onclick = () => { const w = words.find(x => x.text === b.dataset.add); App.myWords.add(id, w.text, App.uz.get(w.text) || { uz: w.uz }, w.ctx); changed(); });
         const all = App.$('#addAll', lk);
@@ -364,7 +368,7 @@
   App.articles.settingsHTML = () => '<section class="card" id="artCard"><h2>Articles</h2>' + (
     source === 'device' ? '<p class="small">' + list.length + ' articles are saved on this device.</p><div class="row wrap"><button class="link small danger" id="packRemove">Remove them from this device</button></div>' + '<p class="small muted">To replace them, choose a new pack: </p>' + packControls()
       : source === 'site' ? '<p class="small">' + list.length + ' articles come with the site.</p>'
-      : '<p class="small muted">Add the article pack (a .zip file) to get one article a day. It is kept on this device only — add it on each phone or computer you use.</p>' + packControls()) + '</section>';
+      : '<p class="small muted">Add the article pack (a .zip file) to get one article a day. It is kept on this device only, so add it on each phone or computer you use.</p>' + packControls()) + '</section>';
   App.articles.wireSettings = el => {
     App.articles.ready().then(() => {
       const card = App.$('#artCard', el);

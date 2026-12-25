@@ -12,11 +12,43 @@
 
   function resultLine(a) {
     if (!a) return '';
-    if (a.skill === 'reading' || a.skill === 'listening') return a.score + ' / ' + a.total + ' · band ' + App.bandText(a.band);
+    if (a.skill === 'reading' || a.skill === 'listening') return a.score + ' / ' + a.total + ', band ' + App.bandText(a.band);
     if (a.ai) return 'AI band ' + App.bandText(a.ai.band);
     return 'Done';
   }
   App.resultLine = resultLine;
+
+  // The lane: a column for every day, from your first one to the exam. It fills with water as the day's two tasks are
+  // done, so the water comes closer to the exam, and the dry part is what is left to swim. Without an exam date it
+  // shows the last four weeks and the streak.
+  function lane(s, left) {
+    const t = App.today(), exam = left != null && left >= 0 ? s.settings.examDate : '', streak = App.plan.streak();
+    const first = Object.keys(s.days).filter(k => k <= t && (s.days[k].rest || Object.keys(s.days[k].done).length)).sort()[0] || t;
+    // never more than two thirds of the lane behind you: the number needs its room (on the exam day the lane is full)
+    const back = Math.min(App.daysBetween(first, t), exam ? left ? left * 2 - 1 : 60 : 27), ahead = exam ? left : Math.max(5, Math.round(back / 2)), n = back + 1 + ahead;
+    const count = { done: 0, half: 0, rest: 0, none: 0 };
+    const cols = Array.from({ length: n }, (_, i) => {
+      const k = App.addDays(t, i - back), d = s.days[k], did = d ? d.tasks.filter(x => d.done[x.skill]).length : 0;
+      const st = k > t ? ['dry', exam && i === n - 1 ? 'the exam' : ''] : d && d.rest ? ['rest', 'rest day'] : App.plan.isComplete(d) ? ['done', 'both tasks done'] : did ? ['half', 'one task done'] : ['none', k === t ? 'today' : 'nothing done'];
+      if (k <= t && count[st[0]] != null && (k < t || st[0] !== 'none')) count[st[0]]++;
+      return '<li class="day-' + st[0] + (k === t ? ' is-today' : '') + '" title="' + App.niceDate(k) + (st[1] ? ': ' + st[1] : '') + '"></li>';
+    });
+    // the dates under it: today, the exam, and the 1st and 15th of a month where there is room
+    // (today's line stands at the edge of the water: before today's column, or after it once something is done)
+    const wet = count.half + count.done + count.rest && !/day-none is-today/.test(cols[back]) ? 1 : 0;
+    const at = i => (i + 0.5) / n * 100, now = at(back + wet - 0.5), marks = [[back + wet - 0.5, 'Today', 'is-today' + (now < 5 ? ' at-start' : now > 95 ? ' at-end' : '')]];
+    if (exam && left) marks.push([n - 1, App.niceDate(exam, { day: 'numeric', month: 'short' }) + '<span class="wide">, exam</span>', 'is-exam']);
+    for (let i = 0; i < n; i++) {
+      const k = App.addDays(t, i - back), day = App.parseKey(k).getDate();
+      if ((day === 1 || day === 15 && n < 80) && marks.every(m => Math.abs(at(m[0]) - at(i)) > (m[2] === 'is-exam' ? 17 : 8)) && at(i) > 3)
+        marks.push([i, App.niceDate(k, { day: 'numeric', month: 'short' }), day === 1 && marks.every(m => Math.abs(at(m[0]) - at(i)) > (m[2] === 'is-exam' ? 38 : 20)) ? '' : 'wide']);
+    }
+    const said = [[count.done, 'done'], [count.half, 'with one task done'], [count.rest, 'rest day' + (count.rest === 1 ? '' : 's')], [count.none, 'missed']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]).join(', ');
+    const words = exam ? (left ? '<b>' + left + '</b> <span>day' + (left === 1 ? '' : 's') + ' to the exam</span>' : '') : streak ? '<b>' + streak + '</b> <span>day streak</span>' : '<span class="start-line">Start your streak today</span>';
+    return '<section class="lane" style="--n:' + n + ';--back:' + back + ';--digits:' + String(exam ? left : streak).length + '"><div class="lane-pool"><ol class="lane-days" role="img" aria-label="Your days so far: ' + (said || 'none yet') + '">' + cols.join('') + '</ol>' +
+      (words ? '<p class="count">' + words + '</p>' : '') + '</div>' +
+      '<ol class="lane-marks" aria-hidden="true">' + marks.map(m => '<li' + (m[2] ? ' class="' + m[2] + '"' : '') + ' style="--at:' + at(m[0]).toFixed(2) + '%">' + m[1] + '</li>').join('') + '</ol></section>';
+  }
 
   App.views.today = function (el) {
     const s = App.state, day = App.plan.today(), done = App.plan.isComplete(day);
@@ -25,56 +57,54 @@
     const pending = Object.values(s.attempts).filter(a => a.finishedAt && (a.skill === 'reading' || a.skill === 'listening') && !(a.review && a.review.done))
       .sort((a, b) => b.finishedAt - a.finishedAt)[0];
 
-    const chips = [];
-    if (daysLeft != null && daysLeft >= 0) chips.push('<span class="chip">' + (daysLeft === 0 ? 'Exam day — good luck!' : daysLeft + ' day' + (daysLeft === 1 ? '' : 's') + ' to the exam') + '</span>');
-    chips.push('<span class="chip' + (streak ? ' chip-warm' : '') + '">' + (streak ? '🔥 ' + streak + '-day streak' : 'Start your streak today') + '</span>');
+    // (without an exam date the streak is the big number in the lane)
+    const streakText = daysLeft === 0 ? 'Exam day. Good luck!' : streak ? streak + '-day streak' : 'Start your streak today';
 
-    const onboarding = !s.settings.onboarded ? '<section class="card onboard"><h2>Welcome! Two quick questions</h2><p class="muted">They help the countdown and the progress page. You can change them later in Settings.</p>' +
+    const onboarding = !s.settings.onboarded ? '<section class="card onboard"><h2>Welcome! Two quick questions</h2><p>They help the countdown and the progress page. You can change them later in Settings.</p>' +
       '<div class="row wrap"><label class="field">Exam date<input type="date" id="obDate" value="' + esc(s.settings.examDate) + '"></label>' +
       '<label class="field">Target band<select id="obBand">' + [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map(b => '<option' + (b === s.settings.targetBand ? ' selected' : '') + '>' + b + '</option>').join('') + '</select></label></div>' +
-      '<div class="row"><button class="btn" id="obSave">Save</button><button class="btn ghost" id="obSkip">Skip</button></div></section>' : '';
+      '<div class="row"><button class="btn ghost" id="obSave">Save</button><button class="link" id="obSkip">Skip</button></div></section>' : '';
 
     // speaking and writing on the subject of the article you read today; before you read it, they say to read it first
     const link = App.topic && !day.rest ? App.topic.linked() : null;
-    const cards = day.tasks.map(t => {
+    let next = true;   // the first task still to do is the one that stands out
+    const cards = day.tasks.map((t, i) => {
       const att = day.done[t.skill] && s.attempts[day.done[t.skill]], onTopic = link && !att && (t.skill === 'speaking' || t.skill === 'writing');
       const kitCard = onTopic && t.skill === 'speaking' ? App.topic.speakingCard() : null, kitTest = onTopic && t.skill === 'writing' ? App.topic.writingTest(t.task) : null;
-      const test = kitTest || (t.testId && App.getTest(t.testId));
-      if (!test) return '<article class="task empty">' + App.skillIcon(t.skill) + '<div class="task-body"><h3>' + App.skillName[t.skill] + '</h3><p class="muted">No ' + t.skill + ' tests in the library yet. Add one in the <a href="#/constructor">Constructor</a>.</p></div></article>';
+      const test = kitTest || (t.testId && App.getTest(t.testId)), no = '<span class="tno" aria-hidden="true">' + (att ? App.tick : i + 1) + '</span>';
+      if (!test) return '<article class="task empty">' + no + '<div class="task-body"><h3>' + App.skillName[t.skill] + '</h3><p>No ' + t.skill + ' tests in the library yet. Add one in the <a href="#/constructor">Constructor</a>.</p></div></article>';
       const open = att ? '#/attempt/' + att.id : kitTest ? '#/test/' + encodeURIComponent(kitTest.id) : App.plan.taskHref(t);
       const draft = !att && t.skill !== 'speaking' && (s.drafts[test.id] || Object.values(s.attempts).some(a => a.testId === test.id && !a.finishedAt && App.partsKey(a.parts) === App.partsKey(t.parts)));
       const source = test.source && t.skill !== 'speaking' ? '<p class="small muted">' + esc(test.source) + '</p>' : '';
       const early = App.topic && !link && !att && !draft && (t.skill === 'speaking' || t.skill === 'writing');
-      return '<article class="task' + (att ? ' is-done' : '') + '">' + App.skillIcon(t.skill) +
-        '<div class="task-body"><p class="eyebrow">' + App.skillName[t.skill] + ' · ' + App.testSubtitle(test, t.parts) + (t.redo ? ' · redo' : '') + '</p><h3>' + esc(kitCard ? kitCard.title : test.title) + '</h3>' +
+      const first = !att && next;
+      if (first) next = false;
+      return '<article class="task' + (att ? ' is-done' : '') + '">' + no +
+        '<div class="task-body"><h3>' + esc(kitCard ? kitCard.title : test.title) + '</h3><p class="facts small">' + App.skillName[t.skill] + ': ' + App.testSubtitle(test, t.parts) + (t.redo ? ', again' : '') + '</p>' +
         (onTopic && (kitCard || kitTest || !link.kit) ? App.topic.taskLine(link, t) : early ? '<div data-read-first="' + t.skill + '">' + (App.topic.readFirst(t.skill) || source) + '</div>' : source) +
-        (att ? '<p class="done-line">✓ ' + esc(resultLine(att)) + '</p><p class="undo-line">' + App.undoButton(att, true) + '</p>' : '') + '</div>' +
-        '<a class="btn' + (att ? ' ghost' : '') + '" href="' + open + '">' + (att ? 'See analysis' : draft ? 'Continue' : 'Start') + '</a></article>';
-    }).join('');
-
-    const week = Array.from({ length: 7 }, (_, i) => App.addDays(App.today(), i - 6)).map(k => {
-      const d = s.days[k], st = d && d.rest ? 'rest' : App.plan.isComplete(d) ? 'done' : k === App.today() ? 'today' : d && Object.keys(d.done).length ? 'half' : 'none';
-      return '<li class="wd wd-' + st + '" title="' + App.niceDate(k, { weekday: 'long', day: 'numeric', month: 'short' }) + '"><span>' + App.niceDate(k, { weekday: 'narrow' }) + '</span><i></i></li>';
+        (att ? '<p class="done-line">' + esc(resultLine(att)) + '</p><p class="undo-line">' + App.undoButton(att, true) + '</p>' : '') + '</div>' +
+        '<a class="btn' + (first ? '' : ' ghost') + '" href="' + open + '">' + (att ? 'See analysis' : draft ? 'Continue' : 'Start') + '</a></article>';
     }).join('');
 
     const nextType = App.plan.tomorrowType();
-    let status = '';
-    if (day.rest) status = '<section class="card calm"><h2>Rest day 🌿</h2><p>Enjoy it — your streak is safe. Tomorrow: ' + esc(App.dayLabel(day.type)) + '.</p><button class="btn ghost" id="unrest">I want to study after all</button></section>';
-    else if (done) status = '<section class="card calm"><h2>Today is done ✓</h2><p>That\'s enough for today — stopping here is part of the plan. Tomorrow: <b>' + esc(App.dayLabel(nextType)) + '</b>.</p></section>';
+    const paper = day.rest ? '<section class="card paper"><p class="lead">Enjoy it. Your streak is safe. Tomorrow: ' + esc(App.dayLabel(day.type)) + '.</p><button class="btn ghost" id="unrest">I want to study after all</button></section>'
+      : '<section class="card paper">' + (done ? '<h2>Today is done</h2><p>That’s enough for today. Stopping here is part of the plan. Tomorrow: <b>' + esc(App.dayLabel(nextType)) + '</b>.</p>' : '<h2>Two tasks. That’s the whole day.</h2>') +
+        '<div class="tasks">' + cards + '</div></section>';
+
+    const side = (pending ? '<section class="note-row"><h2>Finish the analysis</h2><p>Keywords &amp; synonyms and the quiz are waiting: “' + esc((App.getTest(pending.testId) || {}).title || '') + '”.</p><a class="btn ghost" href="#/attempt/' + pending.id + '">Finish it</a></section>' : '') +
+      (due.length ? '<section class="note-row warm"><h2>Word warm-up</h2><p>' + Math.min(10, due.length) + ' word' + (due.length === 1 ? '' : 's') + ' from your word bank to review, about 2 minutes</p><a class="btn ghost" href="#/words">Review</a></section>' : '') +
+      (!day.rest && !done && !Object.keys(day.done).length && App.plan.canRest() ? '<p class="rest-line small"><button class="link" id="rest">Not today? Take a rest day</button> (one a week, keeps your streak)</p>' : '');
 
     el.innerHTML = '<div class="page today">' +
-      '<header class="page-head"><div><p class="eyebrow">' + esc(App.niceDate(App.today())) + (day.rest ? '' : ' · day ' + day.type + ' of 4') + '</p><h1>' + (day.rest ? 'Rest day' : esc(App.dayLabel(day.type))) + '</h1>' +
-      (!done && !day.rest ? '<p class="muted">Two tasks. That\'s the whole day.</p>' : '') + '</div><div class="chips">' + chips.join('') + '</div></header>' +
-      onboarding + status +
-      (day.rest ? '' : '<div class="tasks">' + cards + '</div>') +
-      (pending ? '<a class="card notice" href="#/attempt/' + pending.id + '"><b>Finish the analysis</b> of “' + esc((App.getTest(pending.testId) || {}).title || '') + '” — keywords &amp; synonyms and the quiz are waiting. →</a>' : '') +
-      (due.length ? '<section class="card warm"><div><h2>Word warm-up</h2><p class="muted">' + Math.min(10, due.length) + ' word' + (due.length === 1 ? '' : 's') + ' from your word bank to review · about 2 minutes</p></div><a class="btn" href="#/words">Review</a></section>' : '') +
+      '<header class="page-head"><h1>' + (day.rest ? 'Rest day' : esc(App.dayLabel(day.type))) + '</h1>' +
+      '<p class="facts"><span>' + esc(App.niceDate(App.today())) + (day.rest ? '' : ', day ' + day.type + ' of 4') + '</span>' + (daysLeft != null && daysLeft >= 0 ? ' <span>' + streakText + '</span>' : '') + ' <a class="link" href="#/progress">All progress</a></p></header>' +
+      lane(s, daysLeft) +
+      '<div class="today-cols"><div class="today-main">' + onboarding + paper + '</div>' + (side ? '<div class="today-side">' + side + '</div>' : '') + '</div>' +
       (App.articles ? App.articles.todayHTML() : '') +
       (App.install ? App.install.hintHTML() : '') +
-      '<section class="card"><div class="row between"><h2>This week</h2><a class="link" href="#/progress">All progress →</a></div><ul class="week">' + week + '</ul></section>' +
-      (!day.rest && !done && !Object.keys(day.done).length ? (App.plan.canRest() ? '<p class="center"><button class="link" id="rest">Not today? Take a rest day</button> <span class="muted small">(one a week, keeps your streak)</span></p>' : '') : '') +
       '</div>';
 
+    App.water(App.$('.lane-pool', el));
     if (App.articles) App.articles.wireToday(el);
     if (App.topic) App.topic.wireToday(el);
     const on = (id, fn) => { const b = App.$('#' + id, el); if (b) b.onclick = fn; };
@@ -91,17 +121,17 @@
     const bare = fill === false ? [] : due.filter(x => !x.uz && !x.en);
     if (bare.length && App.ai.url()) {
       const at = App.currentHash;
-      el.innerHTML = '<div class="page narrow"><p class="muted"><span class="spinner"></span> Getting the meanings of your new words…</p></div>';
+      el.innerHTML = '<div class="page narrow"><p class="card loading"><span class="spinner"></span> Getting the meanings of your new words…</p></div>';
       App.myWords.addMeanings(bare).then(() => { if (App.currentHash === at) App.views.words(el, false); });
       return;
     }
-    const synLink = syn ? '<p class="small"><a class="link" href="#/synonyms">Review ' + Math.min(10, syn) + ' synonym' + (syn === 1 ? '' : 's') + ' from your tests →</a></p>' : '';
+    const synLink = syn ? '<p class="small"><a class="link" href="#/synonyms">Review ' + Math.min(10, syn) + ' synonym' + (syn === 1 ? '' : 's') + ' from your tests</a></p>' : '';
     const qs = App.wordQuiz(due);
     if (!qs.length) {
-      el.innerHTML = '<div class="page narrow"><h1>No words to review</h1><p class="muted">' + (bank
+      el.innerHTML = '<div class="page narrow"><header class="page-head"><h1>No words to review</h1></header><section class="card"><p>' + (bank
         ? 'All ' + bank + ' word' + (bank === 1 ? ' in your word bank is' : 's in your word bank are') + ' learned for now. A word comes back the day after you add it, then after 1, 2, 4, 7, 15 and 30 days.'
-        : 'Your word bank is empty. Select or double-tap a word you want to learn on any page and press <b>+ Add to my word bank</b>, or press <b>+ Save</b> next to the AI\'s better words. It comes here the next day.') +
-        '</p>' + synLink + '<a class="btn" href="#/today">Back to Today</a></div>';
+        : 'Your word bank is empty. Select or double-tap a word you want to learn on any page and press <b>+ Add to my word bank</b>, or press <b>+ Save</b> next to the AI’s better words. It comes here the next day.') +
+        '</p>' + synLink + '<a class="btn ghost" href="#/today">Back to Today</a></section></div>';
       return;
     }
     App.runQuiz(el, {
@@ -114,7 +144,7 @@
   App.views.synonyms = function (el) {
     const due = App.words.due().slice(0, 10);
     if (!due.length) {
-      el.innerHTML = '<div class="page narrow"><h1>No synonyms to review</h1><p class="muted">The synonyms from each Reading and Listening analysis come back after 1, 2, 4, 7, 15 and 30 days.</p><a class="btn" href="#/progress/words">See all your words</a></div>';
+      el.innerHTML = '<div class="page narrow"><header class="page-head"><h1>No synonyms to review</h1></header><section class="card"><p>The synonyms from each Reading and Listening analysis come back after 1, 2, 4, 7, 15 and 30 days.</p><a class="btn ghost" href="#/progress/words">See all your words</a></section></div>';
       return;
     }
     App.runQuiz(el, {
@@ -169,7 +199,7 @@
       const right = kind === 'meaning' ? mean : x.w;
       // (one line each: the word with its part of speech and Uzbek; the English meaning; the sentence)
       const explain = '<span class="ex-word"><span><b>' + esc(x.w) + '</b>' + (x.pos ? ' <small class="muted">' + esc(x.pos) + '</small>' : '') +
-        (x.uz ? ' — <span lang="uz">' + esc(x.uz) + '</span>' : '') + '</span>' + (x.en ? '<small class="muted ex-en">' + esc(x.en) + '</small>' : '') +
+        (x.uz ? ': <span lang="uz">' + esc(x.uz) + '</span>' : '') + '</span>' + (x.en ? '<small class="muted ex-en">' + esc(x.en) + '</small>' : '') +
         (snip ? '<small class="ex-ctx">“' + (m ? mark(snip) : esc(snip)) + '”</small>' : '') + '</span>';
       return { pair: x, right, ask, explain, options: App.shuffle([right].concat(kind === 'meaning' ? badMeanings : badWords())) };
     }).filter(Boolean);
@@ -179,37 +209,46 @@
   App.runQuiz = (el, o) => {
     // o.questions: questions made already (the word warm-up); o.pairs: synonym pairs, made into questions here
     const qs = o.questions || App.makeQuiz(o.pairs, o.max || o.pairs.length);
-    let i = 0, score = 0;
+    const marks = [];      // right or wrong, one for each question answered: the numbered boxes over the question
+    let i = 0, score = 0, wait = 0;
+    const next = () => { wait = 0; i++; show(); };
+    // you leave while an answer is still shown: the quiz must not come back over the page you opened,
+    // and when it was the last question, the quiz is done all the same
+    App.onLeave(() => { if (!wait) return; clearTimeout(wait); wait = 0; if (i === qs.length - 1) o.onEnd(score, qs.length); });
     // fetch the Uzbek for the answers now, so it is there when each answer is shown
     if (!o.questions && App.uz.linesOn() && App.ai.url()) {
       const need = [];
       qs.forEach(x => { if (!x.pair.uq) need.push({ text: x.pair.q }); if (!x.pair.up) need.push({ text: x.pair.p }); });
       if (need.length) App.uz.fetch(need).catch(() => {});
     }
+    // (o.inside: it is a step of another page, which has its own heading)
+    const frame = body => '<div class="quiz' + (o.inside ? '' : ' page narrow') + '">' + (o.inside ? '<h2>' + esc(o.title) + '</h2>' : '<header class="page-head"><h1>' + esc(o.title) + '</h1></header>') + '<section class="card paper">' + body + '</section></div>';
     const show = () => {
       if (i >= qs.length) {
         const extra = o.onEnd(score, qs.length) || '';
-        el.innerHTML = '<div class="page narrow quiz"><h1>' + esc(o.title) + '</h1><div class="score-big">' + score + ' / ' + qs.length + '</div><p class="muted">' +
-          (score === qs.length ? 'Perfect — these words will come back later to make them stick.' : 'The ones you missed will come back tomorrow.') + '</p>' + extra + '</div>';
+        el.innerHTML = frame('<p class="score-big">' + score + ' / ' + qs.length + '</p>' + App.tiles(qs.length, k => marks[k] ? 'ok' : 'no', qs.map((x, k) => k + 1)) + '<p>' +
+          (score === qs.length ? 'Perfect. These words will come back later to make them stick.' : 'The ones you missed will come back tomorrow.') + '</p><div class="row wrap">' + extra + '</div>');
         if (o.afterEnd) o.afterEnd(el);
         return;
       }
       const q = qs[i];
-      el.innerHTML = '<div class="page narrow quiz">' + (o.head || '') + '<p class="eyebrow">' + esc(o.title) + ' · ' + (i + 1) + ' of ' + qs.length + '</p><div class="bar"><i style="width:' + (i / qs.length * 100) + '%"></i></div>' +
-        '<h2 class="ask">' + q.ask + '</h2><div class="answers">' + q.options.map(opt => '<button class="answer" data-v="' + esc(opt) + '">' + esc(opt) + '</button>').join('') + '</div><p class="explain" hidden></p></div>';
+      el.innerHTML = frame('<p class="facts small">' + (i + 1) + ' of ' + qs.length + '</p>' +
+        App.tiles(qs.length, k => k < i ? (marks[k] ? 'ok' : 'no') : k === i ? 'cur' : '', qs.map((x, k) => k + 1)) +
+        '<h2 class="ask">' + q.ask + '</h2><div class="answers">' + q.options.map(opt => '<button class="answer" data-v="' + esc(opt) + '">' + esc(opt) + '</button>').join('') + '</div><p class="explain" hidden></p>');
       App.$$('.answer', el).forEach(b => b.onclick = () => {
         const right = App.norm(b.dataset.v) === App.norm(q.right);
         if (right) score++;
-        o.onAnswer && o.onAnswer(q.pair, right);
+        marks[i] = right;
+        if (o.onAnswer) { o.onAnswer(q.pair, right); App.save(); }     // each answer is kept at once, also when you stop halfway
         App.$$('.answer', el).forEach(x => { x.disabled = true; if (App.norm(x.dataset.v) === App.norm(q.right)) x.classList.add('right'); });
         if (!right) b.classList.add('wrong');
         const ex = App.$('.explain', el);
         ex.hidden = false;
-        ex.innerHTML = (right ? '✓ ' : '✗ ') + (q.explain || '<span class="ex-pair"><span><b>' + esc(q.pair.q) + '</b>' + App.uz.line(q.pair.q, q.pair.uq) + '</span> ≈ ' +
+        ex.innerHTML = (right ? App.tick : App.cross) + ' ' + (q.explain || '<span class="ex-pair"><span><b>' + esc(q.pair.q) + '</b>' + App.uz.line(q.pair.q, q.pair.uq) + '</span> = ' +
           '<span><b>' + esc(q.pair.p) + '</b>' + App.uz.line(q.pair.p, q.pair.up) + '</span></span>');
         App.uz.fill(ex);
         // (a word with its meaning and sentence takes a little longer to read)
-        setTimeout(() => { i++; show(); }, q.explain ? (right ? 2000 : 3600) : right ? (App.uz.linesOn() ? 1300 : 900) : 2200);
+        wait = setTimeout(next, q.explain ? (right ? 2000 : 3600) : right ? (App.uz.linesOn() ? 1300 : 900) : 2200);
       });
     };
     show();

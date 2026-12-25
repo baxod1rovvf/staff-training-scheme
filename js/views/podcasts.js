@@ -16,7 +16,7 @@
   const all = () => { const mine = own(), has = new Set(mine.map(x => x.id)); return mine.concat((App.tedTalks || []).filter(x => !has.has(x.id))); };
   const byId = id => all().find(x => x.id === id);
   const pic = x => '<img loading="lazy" src="https://i.ytimg.com/vi/' + x.id + '/mqdefault.jpg" alt="" width="320" height="180">';
-  const about = x => [x.by, x.min ? x.min + ' min' : ''].filter(Boolean).map(esc).join(' · ');
+  const about = x => [x.by, x.min ? x.min + ' min' : ''].filter(Boolean).map(esc).join(', ');
   // a picture that can't be loaded (no internet) leaves the plain box, not a broken picture
   const wirePics = el => App.$$('.pod-pic img', el).forEach(i => { i.onerror = () => { i.style.visibility = 'hidden'; }; });
 
@@ -90,10 +90,10 @@
   App.podcasts.cardHTML = () => {
     const t = ticks()[App.today()], id = t ? t.video : App.podcasts.todayId(), x = id && byId(id);
     const open = (inner, cls) => '<a class="' + cls + '" href="#/podcasts/' + id + '">' + inner + '</a>';
-    if (t && !t.video) return '<div class="card helper pod is-done"><p class="eyebrow">Podcast</p><h3>✓ Listened today</h3><input id="podTitle" class="small-input" placeholder="What was it? (optional)" value="' + esc(t.title || '') + '" aria-label="Podcast title"><button class="link small muted" id="podUndo">Not today after all</button></div>';
-    const head = x ? open('<span class="pod-pic">' + pic(x) + '</span><span class="pod-text"><span class="eyebrow">Podcast · ' + (x.own ? 'my video' : 'TED talk') + '</span><b class="pod-title">' + esc(t ? t.title || x.title : x.title) + '</b>' + '<span class="small muted">' + about(x) + '</span></span>', 'pod-today') : '<p class="eyebrow">Podcast</p><h3>' + esc((t && t.title) || 'One episode in English') + '</h3>';
-    if (t) return '<div class="card helper pod is-done">' + head + '<p class="done-line">✓ Watched today</p><button class="link small muted" id="podUndo">Not today after all</button></div>';
-    return '<div class="card helper pod">' + head + '<div class="row wrap pod-acts">' + (x ? open('Watch it here', 'btn small') + '<button class="link small" id="podOther">Another one</button>' : '') +
+    if (t && !t.video) return '<div class="card helper pod is-done"><h3>Podcast</h3><p class="done-line">' + App.tick + ' Listened today</p><input id="podTitle" class="small-input" placeholder="What was it? (optional)" value="' + esc(t.title || '') + '" aria-label="Podcast title"><button class="link small muted" id="podUndo">Not today after all</button></div>';
+    const head = x ? open('<span class="pod-pic copy">' + pic(x) + '</span><span class="pod-text"><b class="pod-title">' + esc(t ? t.title || x.title : x.title) + '</b><span class="small">Podcast of the day, ' + (x.own ? 'my video' : 'TED talk') + '</span>' + (about(x) ? '<span class="small">' + about(x) + '</span>' : '') + '</span>', 'pod-today') : '<h3>' + esc((t && t.title) || 'One episode in English') + '</h3><p class="small">Podcast of the day</p>';
+    if (t) return '<div class="card helper pod is-done">' + head + '<p class="done-line">' + App.tick + ' Watched today</p><button class="link small muted" id="podUndo">Not today after all</button></div>';
+    return '<div class="card helper pod">' + head + '<div class="row wrap pod-acts">' + (x ? open('Watch it here', 'btn ghost small') + '<button class="link small" id="podOther">Another one</button>' : '') +
       '<button class="link small muted" id="podDone">I listened to something else</button></div></div>';
   };
   App.podcasts.wireCard = (box, redraw) => {
@@ -114,10 +114,11 @@
     const t = talks(), today = App.podcasts.todayId(), xs = all();
     const rank = x => x.id === today ? 0 : t.seen[x.id] ? 3 : x.own ? 1 : 2;
     const sorted = xs.map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(p => p[0]);
-    el.innerHTML = '<div class="page wide podcasts">' + App.podcasts.tabs('podcasts') + '<header class="page-head"><div><h1>Podcasts</h1><p class="muted">' + App.podcasts.seenCount() + ' of ' + xs.length + ' watched. One TED talk a day, right here: listen first, then write down the words you want to keep.</p></div></header>' +
-      '<form class="card pod-add" id="podAdd" novalidate><label class="field"><span>Add your own YouTube video</span><input id="podLink" type="url" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…" aria-describedby="podState"></label><button class="btn">Add video</button><p class="small" id="podState" role="status"></p></form>' +
-      '<ul class="pod-grid">' + sorted.map(x => '<li><a class="pod-card' + (t.seen[x.id] ? ' was-read' : '') + '" href="#/podcasts/' + x.id + '"><span class="pod-pic">' + pic(x) + (x.min ? '<span class="pod-min">' + x.min + ' min</span>' : '') + '</span>' +
-        '<span class="art-meta">' + (x.id === today ? '<b class="tag">Today</b>' : '') + (t.seen[x.id] ? '<b class="tag done">✓ Watched</b>' : '') + '<span class="art-title">' + esc(x.title) + '</span><span class="small muted">' + [x.by, x.topic || (x.own ? 'my video' : '')].filter(Boolean).map(esc).join(' · ') + '</span></span></a>' +
+    el.innerHTML = '<div class="page wide podcasts">' + App.podcasts.tabs('podcasts') + '<header class="page-head"><h1>Podcasts</h1><p class="facts"><span>' + App.podcasts.seenCount() + ' of ' + xs.length + ' watched</span></p><p>One TED talk a day, right here: listen first, then write down the words you want to keep.</p></header>' +
+      '<form class="card pod-add" id="podAdd" novalidate><label class="field"><span>Add your own YouTube video</span><input id="podLink" type="url" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…" aria-describedby="podState"></label><button class="btn ghost">Add video</button><p class="small" id="podState" role="status"></p></form>' +
+      '<ul class="pod-grid">' + sorted.map(x => '<li><a class="pod-card' + (t.seen[x.id] ? ' was-read' : '') + (x.id === today ? ' is-today' : '') + '" href="#/podcasts/' + x.id + '"><span class="pod-pic copy">' + pic(x) + '</span>' +
+        '<span class="art-meta"><b class="art-title">' + esc(x.title) + '</b><span class="small">' + [x.by, x.topic || (x.own ? 'my video' : ''), x.min ? x.min + ' min' : ''].filter(Boolean).map(esc).join(', ') + '</span>' +
+        (x.id === today ? '<span class="tag">Today’s podcast</span>' : '') + (t.seen[x.id] ? '<span class="tag done">' + App.tick + ' Watched</span>' : '') + '</span></a>' +
         (x.own ? '<button class="link small muted" data-podrm="' + x.id + '" aria-label="Remove “' + esc(x.title) + '”">Remove</button>' : '') + '</li>').join('') + '</ul>' + credit() + '</div>';
     wirePics(el);
     const form = App.$('#podAdd', el), inp = App.$('#podLink', el), say = App.$('#podState', el);
@@ -128,9 +129,9 @@
       if (id) { App.podcasts.add(id); App.go('#/podcasts/' + id); return; }
       inp.classList.add('bad');
       say.innerHTML = '<span class="warnc">' + (!link ? 'Paste the link of a YouTube video here.'
-        : /(^|[/.])ted\.com\//i.test(link) ? 'This is a link to ted.com. Find the same talk on YouTube, press Share → Copy link, and paste that one.'
+        : /(^|[/.])ted\.com\//i.test(link) ? 'This is a link to ted.com. Find the same talk on YouTube, press Share, then Copy link, and paste that one.'
         : /youtu\.?be/i.test(link) ? 'This link opens a channel or a list, not one video. Open the video itself, then copy its link.'
-        : 'This is not a YouTube link. On YouTube press Share → Copy link, then paste it here.') + '</span>';
+        : 'This is not a YouTube link. On YouTube press Share, then Copy link, and paste it here.') + '</span>';
       inp.focus();
     };
     App.$$('[data-podrm]', el).forEach(b => b.onclick = () => {
@@ -144,12 +145,12 @@
     const x = byId(id);
     if (!x) { el.innerHTML = '<div class="page narrow"><h1>Video not found</h1><p class="muted">It is not in your list. If you added it on another device, sync both devices first (Settings).</p><a class="btn" href="#/podcasts">All podcasts</a></div>'; return; }
     const src = 'https://www.youtube.com/embed/' + id + '?rel=0&playsinline=1&hl=en&cc_lang_pref=en', wid = wordsId(id);
-    el.innerHTML = '<div class="page wide podcast"><p><a class="link" href="#/podcasts">← Podcasts</a></p>' +
-      '<header class="pod-head"><h1 id="podH">' + esc(x.title) + '</h1><p class="muted" id="podBy">' + [about(x), x.topic ? esc(x.topic) : ''].filter(Boolean).join(' · ') + '</p></header>' +
+    el.innerHTML = '<div class="page wide podcast"><p><a class="link" href="#/podcasts">All podcasts</a></p>' +
+      '<header class="page-head pod-head"><h1 id="podH">' + esc(x.title) + '</h1><p id="podBy">' + [about(x), x.topic ? esc(x.topic) : ''].filter(Boolean).join(', ') + '</p></header>' +
       '<div class="pod-cols"><div class="pod-main"><div class="pod-player" id="podPlayer"></div>' +
-      '<div class="row wrap pod-under"><div id="podStatus"></div><a class="link small" href="https://www.youtube.com/watch?v=' + id + '" target="_blank" rel="noopener">Doesn\'t play? Open it on YouTube</a></div>' +
-      '<p class="small muted">Listen once without subtitles. For the second time, the <b>CC</b> button on the video turns on English subtitles, and ⚙ makes it slower.</p></div>' +
-      '<aside class="pod-side"><section class="card"><h2>Words I heard</h2><form id="podAddWord" class="row pod-word"><input id="podWord" autocomplete="off" autocapitalize="none" maxlength="80" aria-label="A word or phrase you heard"><button class="btn small">Add word</button></form><div id="podWords"></div></section>' +
+      '<div class="row wrap pod-under"><div id="podStatus"></div><a class="link small" href="https://www.youtube.com/watch?v=' + id + '" target="_blank" rel="noopener">Doesn’t play? Open it on YouTube</a></div>' +
+      '<p class="small muted">Listen once without subtitles. For the second time, the <b>CC</b> button on the video turns on English subtitles, and its settings (the gear) make it slower.</p></div>' +
+      '<aside class="pod-side"><section class="card"><h2>Words I heard</h2><form id="podAddWord" class="row pod-word"><input id="podWord" autocomplete="off" autocapitalize="none" maxlength="80" aria-label="A word or phrase you heard"><button class="btn ghost">Add word</button></form><div id="podWords"></div></section>' +
       '<section class="card"><h2>My notes</h2><textarea id="podNotes" rows="6" aria-label="My notes" placeholder="What is the main idea? What do you agree with?">' + esc((talks().notes[id] || {}).text || '') + '</textarea></section>' +
       (x.own ? '<section class="card"><label class="field"><span>Name of this video</span><input id="podName" maxlength="140" value="' + esc(talks().own[id].title || '') + '"></label></section>' : '') + '</aside></div>' + credit() + '</div>';
 
@@ -166,9 +167,9 @@
 
     const status = () => {
       const at = talks().seen[id], s = App.$('#podStatus', el);
-      s.innerHTML = at ? '<p class="done-line">✓ You watched this on ' + esc(App.niceDate(App.dateKey(new Date(at)), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="podUnwatch">Mark as not watched</button>' : '<button class="btn" id="podWatched">I\'ve watched it ✓</button>';
+      s.innerHTML = at ? '<p class="done-line">' + App.tick + ' You watched this on ' + esc(App.niceDate(App.dateKey(new Date(at)), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="podUnwatch">Mark as not watched</button>' : '<button class="btn" id="podWatched">I’ve watched it</button>';
       const y = App.$('#podWatched', s), n = App.$('#podUnwatch', s);
-      if (y) y.onclick = () => { App.podcasts.watched(id); status(); App.toast('Well done! Today\'s podcast is ticked'); };
+      if (y) y.onclick = () => { App.podcasts.watched(id); status(); App.toast('Well done! Today’s podcast is ticked'); };
       if (n) n.onclick = () => { App.podcasts.unwatch(id); status(); };
     };
     status();

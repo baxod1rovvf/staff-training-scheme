@@ -21,6 +21,10 @@
   // its own files (never an older copy kept by the browser). Change it there when files change.
   // Shown in Settings, so you can see a phone has the newest page.
   App.VERSION = (/[?&]v=([\w.-]+)/.exec((document.currentScript || {}).src || '') || [])[1] || 'dev';
+  // a drawn tick and cross (css .tick); the sign stays in the text
+  // the same with a curly apostrophe, for words that are kept with a straight one (your reasons for a mistake)
+  App.curly = s => App.esc(String(s == null ? '' : s).replace(/(\w)'(\w)/g, '$1’$2'));
+  App.tick = '<span class="tick">✓</span>'; App.cross = '<span class="tick no">✗</span>';
   App.skillName = { reading: 'Reading', listening: 'Listening', writing: 'Writing', speaking: 'Speaking' };
   App.download = (name, text, type) => {
     const a = document.createElement('a');
@@ -28,6 +32,9 @@
     a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   };
+
+  // a page that has only something to say: what is wrong or empty, and one way on
+  App.notice = (el, title, text, action) => { el.innerHTML = '<div class="page narrow"><header class="page-head"><h1>' + title + '</h1></header>' + (text ? '<section class="card"><p>' + text + '</p>' + action + '</section>' : '<p>' + action + '</p>') + '</div>'; };
 
   let toastTimer;
   App.toast = msg => {
@@ -122,7 +129,7 @@
       const s = document.createElement('script');
       s.src = t.file;
       s.onload = () => App.builtIn[id] ? res(App.builtIn[id]) : rej(new Error('The test file is broken'));
-      s.onerror = () => { delete loading[id]; s.remove(); rej(new Error('Could not load the test — check the internet')); };
+      s.onerror = () => { delete loading[id]; s.remove(); rej(new Error('Could not load the test. Check the internet')); };
       document.head.appendChild(s);
     }));
   };
@@ -133,7 +140,7 @@
     const hash = location.hash;
     el.innerHTML = '<div class="page narrow"><p class="muted"><span class="spinner"></span> Loading the test…</p></div>';
     App.loadTest(id).then(() => { if (location.hash === hash) App.render(); })
-      .catch(e => { if (location.hash === hash) el.innerHTML = '<div class="page narrow"><h1>Could not open the test</h1><p class="muted">' + App.esc(e.message) + '</p><button class="btn" onclick="location.reload()">Try again</button></div>'; });
+      .catch(e => { if (location.hash === hash) App.notice(el, 'Could not open the test', App.esc(e.message), '<button class="btn" onclick="location.reload()">Try again</button>'); });
     return null;
   };
   const ord = t => (t.order != null ? t.order : 9000);     // tests without an order (the old samples) come after the ones from your files
@@ -158,17 +165,19 @@
       chosenParts: chosen.map(p => p.n),
       // (the test list knows only the titles of the parts until the test's file is loaded)
       groups: chosen.flatMap(p => p.groups || []),
-      paragraphs: chosen.flatMap(p => [{ heading: 'Part ' + p.n + (p.title ? ' · ' + p.title : '') }].concat(p.paragraphs || [])),
+      paragraphs: chosen.flatMap(p => [{ heading: 'Part ' + p.n + (p.title ? ': ' + p.title : '') }].concat(p.paragraphs || [])),
       minutes: Math.max(8, chosen.length * 8)
     });
   };
+  // a test's facts on one line: "Reading passage, 20 min", "Listening Parts 2 & 4, about 16 min"
+  App.testFacts = (t, parts) => App.skillName[t.skill] + ' ' + App.testSubtitle(t, parts).replace(/^Full/, 'full');
   App.testSubtitle = (t, parts) => {
-    if (t.skill === 'reading') return 'Passage · ' + (t.minutes || 20) + ' min';
-    if (t.skill === 'listening' && t.parts) return App.partsName(parts) + ' · about ' + (parts && parts.length ? parts.length * 8 : 32) + ' min';
-    if (t.skill === 'listening') return 'Part ' + (t.part || 1) + ' · about ' + (t.minutes || 8) + ' min';
-    if (t.skill === 'writing') return 'Task ' + t.task + ' · ' + (t.minutes || (t.task === 1 ? 20 : 40)) + ' min';
-    if (t.skill === 'speaking' && t.exam) return 'Parts 1, 2 & 3 · about 14 min';
-    if (t.skill === 'speaking') return 'Part ' + t.part + ' · about ' + ({ 1: 5, 2: 4, 3: 5 }[t.part] || 5) + ' min';
+    if (t.skill === 'reading') return 'passage, ' + (t.minutes || 20) + ' min';
+    if (t.skill === 'listening' && t.parts) return App.partsName(parts) + ', about ' + (parts && parts.length ? parts.length * 8 : 32) + ' min';
+    if (t.skill === 'listening') return 'Part ' + (t.part || 1) + ', about ' + (t.minutes || 8) + ' min';
+    if (t.skill === 'writing') return 'Task ' + t.task + ', ' + (t.minutes || (t.task === 1 ? 20 : 40)) + ' min';
+    if (t.skill === 'speaking' && t.exam) return 'Parts 1, 2 & 3, about 14 min';
+    if (t.skill === 'speaking') return 'Part ' + t.part + ', about ' + ({ 1: 5, 2: 4, 3: 5 }[t.part] || 5) + ' min';
     return '';
   };
 
@@ -213,7 +222,7 @@
   App.save = (quiet) => {
     if (!quiet) App.state.updatedAt = Date.now();
     try { seen = JSON.stringify(App.state); localStorage.setItem(KEY, seen); }
-    catch (e) { App.toast('Could not save — the browser storage is full'); }
+    catch (e) { App.toast('Could not save: the browser storage is full'); }
     if (!quiet && App.sync) App.sync.schedule();
   };
   // Takes in a whole other copy of your progress (another window, the other device, a backup) *in place*: the objects the
@@ -336,9 +345,9 @@
     return '#/test/' + encodeURIComponent(a.testId) + (key ? '/' + key : '');
   };
   App.undoText = a => a.skill === 'speaking'
-    ? 'Mark this speaking test as not done?\n\nThis try is removed, with its recordings and feedback, and the day\'s task is unticked.'
+    ? 'Mark this speaking test as not done?\n\nThis try is removed, with its recordings and feedback, and the day’s task is unticked.'
     : 'Mark this ' + (App.skillName[a.skill] || 'test').toLowerCase() + ' test as not done?\n\nIt opens again with your ' + (a.skill === 'writing' ? 'text' : 'answers') +
-      ' and time kept, so you can finish it. This result is removed and the day\'s task is unticked.';
+      ' and time kept, so you can finish it. This result is removed and the day’s task is unticked.';
   App.undoButton = (a, short) => '<button class="link small muted undo" data-undo="' + a.id + '">' + (short ? 'Mark as not done' : 'Submitted by mistake? Mark as not done') + '</button>';
 
   // ---------- page switcher ----------
@@ -357,12 +366,18 @@
     const el = App.$('#view');
     document.body.dataset.view = name;
     document.body.classList.remove('focus');
-    App.$$('.nav a').forEach(a => a.classList.toggle('on', a.dataset.view === (name === 'podcasts' ? 'articles' : App.views[name] ? name : 'today')));
+    App.$$('.nav a').forEach(a => {
+      const on = a.dataset.view === (name === 'podcasts' ? 'articles' : App.views[name] ? name : 'today');
+      a.classList.toggle('on', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
     el.innerHTML = '';
     try { view(el, parts.slice(1)); } catch (e) {
       console.error(e);
-      el.innerHTML = '<div class="page"><h1>Something went wrong</h1><p class="muted">' + App.esc(e.message) + '</p><a class="btn" href="#/today">Back to Today</a></div>';
+      App.notice(el, 'Something went wrong', App.esc(e.message), '<a class="btn ghost" href="#/today">Back to Today</a>');
     }
+    const tab = App.$('.subtabs .on', el);      // on a phone the row of tabs is longer than the screen: show the open one
+    if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - tab.parentElement.offsetLeft - 48;
     window.scrollTo(0, 0);
   };
   // A test page hides the menu so nothing distracts you.

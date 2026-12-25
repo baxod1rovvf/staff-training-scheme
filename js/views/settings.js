@@ -4,24 +4,24 @@
   App.views.settings = function (el) {
     const s = App.state.settings;
     const ago = t => { if (!t) return 'never'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : new Date(t).toLocaleString('en-GB'); };
-    el.innerHTML = '<div class="page narrow settings"><h1>Settings</h1>' +
+    el.innerHTML = '<div class="page settings"><header class="page-head"><h1>Settings</h1></header>' +
       '<section class="card"><h2>Your exam</h2><div class="row wrap"><label class="field">Exam date<input type="date" id="exam" value="' + esc(s.examDate) + '"></label>' +
       '<label class="field">Target band<select id="target">' + [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map(b => '<option' + (b === s.targetBand ? ' selected' : '') + '>' + b + '</option>').join('') + '</select></label></div></section>' +
 
-      '<section class="card"><h2>AI checker</h2><p class="small muted">Your Cloudflare worker (worker/ielts-ai.js — set-up steps are at the top of that file). It checks Writing and Speaking with Google Gemini, like Loom.</p>' +
+      '<section class="card"><h2>AI checker</h2><p class="small muted">Your Cloudflare worker (worker/ielts-ai.js: the set-up steps are at the top of that file). It checks Writing and Speaking with Google Gemini, like Loom.</p>' +
       '<label class="field">Worker address<input id="aiUrl" placeholder="' + esc((window.IELTS_CONFIG || {}).AI_URL || 'https://ielts-ai.<name>.workers.dev') + '" value="' + esc(s.aiUrl) + '"></label>' +
       '<div class="row"><button class="btn ghost small" id="test">Test the connection</button><span class="small" id="aiState"></span></div></section>' +
 
-      '<section class="card"><h2>Sync between devices</h2><p class="small muted">Use the same sync code on your phone and laptop and your progress follows you (voice recordings stay on each device). Keep the code private — it is the key to your progress.</p>' +
-      (s.syncCode ? '<label class="field">Your sync code<input id="code" value="' + esc(s.syncCode) + '" readonly></label><div class="row wrap"><button class="btn ghost small" id="copy">Copy</button><button class="btn ghost small" id="syncNow">Sync now</button><button class="btn ghost small" id="useRemote">Replace this device with the synced copy</button><button class="link small" id="syncOff">Turn off</button></div><p class="small muted">Last synced: ' + ago(s.lastSync) + (App.sync.error ? ' · <span class="warnc">' + esc(App.sync.error) + '</span>' : '') + '</p>'
-        : '<div class="row wrap"><button class="btn small" id="newCode">Turn on (new code)</button><span class="muted small">or</span><input id="enterCode" placeholder="Paste the code from your other device" aria-label="Sync code"><button class="btn ghost small" id="useCode">Use this code</button></div>') +
+      '<section class="card"><h2>Sync between devices</h2><p class="small muted">Use the same sync code on your phone and laptop and your progress follows you (voice recordings stay on each device). Keep the code private: it is the key to your progress.</p>' +
+      (s.syncCode ? '<label class="field">Your sync code<input id="code" value="' + esc(s.syncCode) + '" readonly></label><div class="row wrap"><button class="btn ghost small" id="copy">Copy</button><button class="btn ghost small" id="syncNow">Sync now</button><button class="btn ghost small" id="useRemote">Replace this device with the synced copy</button><button class="link small" id="syncOff">Turn off</button></div><p class="small muted">Last synced: ' + ago(s.lastSync) + (App.sync.error ? ', <span class="warnc">' + esc(App.sync.error) + '</span>' : '') + '</p>'
+        : '<div class="row wrap"><button class="btn ghost small" id="newCode">Turn on (new code)</button><span class="muted small">or</span></div><div class="row"><label class="field grow">Paste the code from your other device<input id="enterCode" autocomplete="off" spellcheck="false"></label><button class="btn ghost" id="useCode">Use this code</button></div>') +
       '</section>' +
 
       App.uz.html() +
       (App.articles ? App.articles.settingsHTML() : '') +
       (App.install ? App.install.html() : '') +
       '<section class="card"><h2>Backup</h2><p class="small muted">Everything is saved in this browser. Download a backup file now and then.</p><div class="row wrap"><button class="btn ghost small" id="export">Download backup</button><label class="btn ghost small">Restore from a file<input type="file" id="restore" accept=".json" hidden></label><button class="link small danger" id="reset">Delete all my progress…</button></div></section>' +
-      '<p class="small muted center">IELTS Daily · version ' + App.VERSION + ' · a 4-day cycle: Reading + Speaking · Listening 2 & 4 + Writing Task 1 · Reading + Speaking · Listening 1 & 3 + Writing Task 2</p></div>';
+      '<p class="small muted about">IELTS Daily, version ' + App.VERSION + '. A 4-day cycle: Reading + Speaking, Listening 2 &amp; 4 + Writing Task 1, Reading + Speaking, Listening 1 &amp; 3 + Writing Task 2.</p></div>';
 
     const $ = id => App.$('#' + id, el);
     $('exam').onchange = () => { s.examDate = $('exam').value; App.save(); };
@@ -31,8 +31,8 @@
       s.aiUrl = $('aiUrl').value.trim().replace(/\/+$/, ''); App.save();
       $('aiState').textContent = 'Checking…';
       const r = await App.ai.status();
-      $('aiState').innerHTML = r.ok ? (r.ai ? '<span class="good">✓ Connected — AI is ready</span>' : '<span class="warnc">Connected, but the GEMINI_API_KEY secret is missing</span>') + (r.sync ? ' · sync ready' : ' · sync not set up (no IELTS_KV)') +
-        (App.ai.listens(r) ? ' · hears your recordings' : ' · <span class="warnc">an older version: it can\'t hear your recordings, so Pronunciation isn\'t marked — redeploy it</span>') : '<span class="warnc">✗ ' + esc(r.error || 'Not reachable') + '</span>';
+      $('aiState').innerHTML = r.ok ? (r.ai ? '<span class="good">' + App.tick + ' Connected, the AI is ready</span>' : '<span class="warnc">Connected, but the GEMINI_API_KEY secret is missing</span>') + (r.sync ? ', sync ready' : ', sync not set up (no IELTS_KV)') +
+        (App.ai.listens(r) ? ', hears your recordings' : ', <span class="warnc">an older version: it can’t hear your recordings, so Pronunciation isn’t marked. Redeploy it</span>') : '<span class="warnc">' + App.cross + ' ' + esc(r.error || 'Not reachable') + '</span>';
     };
 
     const after = p => p.then(() => App.render()).catch(e => { App.toast(e.message); App.render(); });
@@ -41,7 +41,7 @@
       const c = $('enterCode').value.trim();
       if (!/^[A-Za-z0-9]{20,64}$/.test(c)) { App.toast('That does not look like a sync code'); return; }
       s.syncCode = c; App.save(true);
-      after(App.sync.pull(true).then(changed => App.toast(changed ? 'Progress loaded from your other device' : 'Nothing saved under that code yet — this device\'s progress will be used')));
+      after(App.sync.pull(true).then(changed => App.toast(changed ? 'Progress loaded from your other device' : 'Nothing saved under that code yet. This device’s progress will be used')));
     };
     if ($('copy')) $('copy').onclick = () => { navigator.clipboard.writeText(s.syncCode).then(() => App.toast('Copied')); };
     if ($('syncNow')) $('syncNow').onclick = () => after(App.sync.pull().then(ch => ch ? App.toast('Updated from the other device') : App.sync.push().then(() => App.toast('Synced'))));

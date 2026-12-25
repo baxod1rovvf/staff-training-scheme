@@ -1,0 +1,51 @@
+# Design: IELTS Daily
+
+The locked system. Every page shares it. Change it on purpose; this file is the rule.
+
+## System
+- Genre: atmospheric. Shape: app screens (a bar with six destinations; on a phone it floats at the bottom).
+- Theme: Refract, from [Hallmark](https://github.com/nutlope/hallmark): white plaster in the sun, and pool water.
+- Axes: light paper / grotesque sans / cool blue. Posture: restrained.
+- **Water is what you have done.** A finished day, an answered question, the band you have reached. The dry floor is what is left.
+- **The sun (yellow) is what you marked yourself.** Your words, your notes, your highlights.
+- **One deep-blue button on a screen** is the next thing to do. Everything else is white.
+- One moving picture of water a page at most (`App.water(host)`); everywhere else the still tile, `css/water.webp`. Text never lies on moving water, except the numbers of the question tiles.
+
+## Tokens
+`css/tokens.css` is the source of truth. The roles:
+```css
+:root {
+  --color-paper: oklch(98.2% 0.006 95);  --color-light: oklch(99.7% 0.004 95);  --color-paper-2: oklch(96.4% 0.006 95);
+  --color-ink: oklch(23% 0.035 245);  --color-ink-2: oklch(36% 0.035 245);  --color-muted: oklch(49% 0.028 240);  --color-rule: oklch(89.5% 0.008 230);
+  --color-accent: oklch(50% 0.12 234);  --color-accent-ink: oklch(99% 0.003 95);  --color-focus: oklch(56% 0.14 234);
+  --color-shade: oklch(86% 0.05 212);  --water: url("water.webp");  --color-sun: oklch(91% 0.15 98);
+  --font-display: "Funnel Display", ui-sans-serif, system-ui, sans-serif;  --font-body: "Funnel Sans", ui-sans-serif, system-ui, sans-serif;
+  --radius-card: 22px;  --radius-inner: 12px;  --radius-tile: 7px;  --radius-pill: 999px;
+}
+```
+Right is green and wrong is red, always with a tick, a cross or a word beside the colour. Shadows fall down and to the right, from one sun, and only the main sheet of a page has the long one.
+
+## Type
+Funnel Display 400 for headings (300 for one very big number a page), Funnel Sans 400 and 500 for the rest. Sentence case. No small label above a heading: facts go in a line under it (`.facts`). No dashes, dots or arrows to join words: a comma, a colon or a new line.
+
+## Controls
+- Primary: deep blue, a pill, 48px high (38px when `small`).
+- Secondary: white with a hairline, the same shape and height.
+- A field: 12px corners, a label above it that stays; the placeholder shows only a format.
+
+## Words
+The redesign (December 2026) kept every sentence of the site. Only signs that joined words were written out. Exam texts, articles and the AI's comments were left alone.
+- Arrows left the links and buttons: "Next question →" is "Next question", "← Articles" is "All articles", "Practise them →" is "Practise them". The same for Podcasts, "The article" ("Back to the article"), "Next: synonym quiz", "Go to Part 2", "Finish the test", "Finish this answer", "I've finished", "Open the analysis" and "Practise".
+- Ticks and player signs are drawn, not typed: "I've read it", "I've watched it", "Play", "Play again", "Pause", "Listen to this bit".
+- A dot between two facts became a comma, a colon or a gap: "9 min, 3 pages", "Task 1, title", "Computer voice, 24 lines", "Prep, 1 minute", "Research mode, 10 minutes", "Reading: Matching headings", "Part 1, question 1 of 11", "Speaking full test analysis", "EDUNEST Reading, Day 1".
+- A dash became a comma, a colon or a full stop: "Read it first: today's…", "under 250!", "I'm ready, start now", "Recording, speak now", "Try to use at least 3", "Paste the code from your other device", "Practise this type next", "it's the clearest way", "Could not save: the browser storage is full". "Questions 1–6" is "Questions 1 to 6"; "Choose…" stands where a field had "—".
+- Shorter: "Helpers optional" is "Helpers" with "Optional." beside it; "Synonym review · 1 of 1" is a heading and a count; "old → new" in Better words is the old word struck through and the new one; the tag "Today" says "Today's article" or "Today's podcast".
+- Plain signs for signs: "✕" is "×", "≈" in the quiz is "=", "✨" and "⚙" are gone ("the gear").
+- Straight apostrophes in the site's own lines are curly.
+- Left out: the four skill icons beside the skills' names, the week strip on Today (the lane shows the same days), and one placeholder that repeated its label.
+
+## Motion
+Calm. The water moves at the speed of a pool and stops when it is off the screen. Parts of a bar slide when a number changes. With "reduce motion" on, everything stands still.
+
+## Exports
+`css/tokens.css` in this project.

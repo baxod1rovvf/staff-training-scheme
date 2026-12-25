@@ -16,7 +16,7 @@
     try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch (e) { /* storage full: they stay for this visit */ }
   };
   const friendly = msg => /unknown job/i.test(msg) ? 'Translations need the new worker: paste worker/ielts-ai.js into Cloudflare again'
-    : /too many/i.test(msg) ? 'Too many lookups at once — wait a minute' : msg;
+    : /too many/i.test(msg) ? 'Too many lookups at once. Wait a minute' : msg;
   const pending = {};   // word → the request that is fetching it
 
   const settings = () => App.state.settings;
@@ -125,7 +125,7 @@
   const collector = () => App.uz.collector || (App.myWords ? anywhere : null);
   function saveButton(s, v) {
     const c = collector();
-    if (c) return c.has(s.text) ? '<p class="uz-in small">✓ In your word bank <button class="link small uz-undo">Remove</button></p>'
+    if (c) return c.has(s.text) ? '<p class="uz-in small">' + App.tick + ' In your word bank <button class="link small uz-undo">Remove</button></p>'
       : '<button class="btn small uz-add">+ Add to my word bank</button>';
     return '';
   }

@@ -20,7 +20,7 @@ whole test together, as the examiner does, with the official band descriptors.
 Submitted something by mistake? Every analysis page (and a done task on Today) has **Mark as not done**: Reading,
 Listening and Writing open again with your answers and time kept; a speaking try is removed. The day's task is unticked.
 
-**Install it as an app** (the green "I" icon): Settings → *App on your phone or computer* has the Install button
+**Install it as an app** (the blue "I" on water): Settings → *App on your phone or computer* has the Install button
 (Chrome, Edge, Android) or the steps (iPhone: Share → Add to Home Screen; Safari on a Mac: File → Add to Dock).
 `sw.js` lets it open offline; it always fetches the newest version first when online. A window left open (the app above
 all) checks for a newer version when you come back to it, and every half hour: then a bar says *IELTS Daily has been
