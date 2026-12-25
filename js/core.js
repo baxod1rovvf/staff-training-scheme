@@ -156,8 +156,9 @@
     const chosen = test.parts.filter(p => !parts || !parts.length || parts.includes(p.n));
     return Object.assign({}, test, {
       chosenParts: chosen.map(p => p.n),
-      groups: chosen.flatMap(p => p.groups),
-      paragraphs: chosen.flatMap(p => [{ heading: 'Part ' + p.n + (p.title ? ' · ' + p.title : '') }].concat(p.paragraphs)),
+      // (the test list knows only the titles of the parts until the test's file is loaded)
+      groups: chosen.flatMap(p => p.groups || []),
+      paragraphs: chosen.flatMap(p => [{ heading: 'Part ' + p.n + (p.title ? ' · ' + p.title : '') }].concat(p.paragraphs || [])),
       minutes: Math.max(8, chosen.length * 8)
     });
   };
