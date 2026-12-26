@@ -53,7 +53,7 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-26d';
+const VERSION = '2026-12-26e';
 const HEARS = 2;                 // it listens to recordings (1 = the first try, whose "heard" could be a copy of the browser's text)
 const COUNTS = 3;                // it counts the good words and the grammar in an answer (2 = and weighs the mistakes, 3 = and sorts them into the criteria)
 const DEFAULT_MODEL = 'gemini-flash-latest';
@@ -885,6 +885,7 @@ const PROBLEM_NAMES = Object.keys(PROBLEMS).map(k => [k, plain(k).trim()]);
 const problemsText = task => Object.keys(PROBLEMS).filter(p => !PROBLEMS[p][1] || PROBLEMS[p][1] === task).map(p => { const [, , low, high, what] = PROBLEMS[p]; return '"' + p + '" (' + low + '–' + high + ': ' + what + ')'; }).join('; ');
 // The problems, the worst ones first. What the code can see for itself, it decides: the length (share: of the words that are
 // needed), whether there are paragraphs, whether something is summed up.
+const LENGTH = /\b\d{2,3}[- ]words?\b|\bword (count|limit|minimum)\b|\bunder[- ]?length\b|\b(essay|answer|response|text|report) (is|was) ([a-z]+ )?([a-z]+ )?(short\b(?! of)|under (the|length|\d))/i;
 function fixProblems(a, task, text, share) {
   const out = [], said = plain(text), paragraphs = text.split(/\n+/).filter(p => words(p) > 5).length;
   const add = (type, level, why, fix, where) => out.push({ type, criterion: type === 'Too short' ? 'task' : PROBLEMS[type][0], level, where: where || '', why, fix });
@@ -895,7 +896,7 @@ function fixProblems(a, task, text, share) {
     const name = plain(p && p.type).trim();
     let type = name && (PROBLEM_NAMES.find(([, t]) => t === name) || PROBLEM_NAMES.find(([, t]) => name.length > 5 && (name.includes(t) || t.includes(name))) || [])[0], why = clip(p && p.why, 300).trim(), graded = /\d/.test(p && p.severity);
     if (type === whole && !graded) type = part;      // (a careless model says it of any gap; the real thing comes with its severity)
-    if (!type || !why || (PROBLEMS[type][1] && PROBLEMS[type][1] !== task)) continue;
+    if (!type || !why || (PROBLEMS[type][1] && PROBLEMS[type][1] !== task) || LENGTH.test(why)) continue;      // (the length is counted above)
     const quote = squash(clip(p.where, 200)).replace(/^["“]|["”]$/g, ''), where = quote && place(said, quote) ? quote : '';
     if (out.some(x => x.type === type && (x.where === where || type === 'Paragraphs')) || (type === part && out.some(x => x.type === whole))) continue;
     if (type === whole) for (let i = out.length; i--;) if (out[i].type === part) out.splice(i, 1);      // the same gap counts once
@@ -909,11 +910,13 @@ function fixProblems(a, task, text, share) {
 // The AI's mark for the task or for the organisation, in step with the problems it found itself: a critical one (the question is
 // not answered, no progression) doesn't fit more than a 5 and a major one no 8; and with no problem that is even moderate, a
 // 5 ("incompletely addressed", "not wholly logical") doesn't fit either. (complete: long enough, and the AI looked for problems)
-function markPart(key, c, problems, s, n, complete) {
+function markPart(key, c, problems, s, n, complete, asked) {
   const m = fixCriterion(c), mine = problems.concat(s.mistakes).filter(p => p.criterion === key), worst = Math.max(0, ...mine.map(p => p.level)), w = weigh('grammar', s, n);
-  const most = worst > 3 ? 5 : worst > 2 ? 7 : 9;
+  const most = worst > 3 ? 5 : worst > 2 ? 7 : 9, serious = mine.some(p => p.level > (p.type === 'Too short' ? 3 : 2));
   if (m.band > most) { m.band = most; lower(m, 'It is not higher because of this problem: ' + mine.find(p => p.level === worst).type.toLowerCase() + '.'); }
   else if (m.band < 6 && complete && worst < 2 && w.big <= w.t / 10) m.band = 6;
+  // (a 4 is a "minimal" answer or "no clear progression": then there is a major problem besides the length)
+  else if (m.band === 4 && asked && !serious && w.big <= w.t / 5) m.band = 5;
   return m;
 }
 
@@ -972,13 +975,13 @@ async function checkWriting(q, env) {
   const r = await askMarks(env, system, prompt, ['task', 'coherence', 'lexical', 'grammar']);
   if (!r.ok) return { error: r.error, status: r.status };
   const o = r.json, c = o.criteria || {}, shows = evidence(o, [{ text, question: clip(q.prompt, 2000) + ' ' + clip(q.chart, 3000) }], most, false, true);
-  const problems = fixProblems(o.problems, task, text, count / minWords), part = key => markPart(key, c[key], problems, shows, count, !short && Array.isArray(o.problems));
+  const problems = fixProblems(o.problems, task, text, count / minWords), part = key => markPart(key, c[key], problems, shows, count, !short && Array.isArray(o.problems), Array.isArray(o.problems));
   const criteria = { task: part('task'), coherence: part('coherence'), lexical: markOf('lexical', c.lexical, o.facts, shows, count),
     grammar: markOf('grammar', c.grammar, o.facts, shows, count) };
   return { result: {
     model: r.model, criteria, band: overall([criteria.task.band, criteria.coherence.band, criteria.lexical.band, criteria.grammar.band]),
     words: count, minWords, summary: noBand(o.summary), strengths: fixList(o.strengths, 3, 300), problems, mistakes: shows.mistakes,
-    better: fixBetter(list(o.better, 8).concat(shows.style), text, shows.words), tips: fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
+    better: fixBetter(list(o.better, 8).filter(b => !shows.mistakes.some(m => squash(m.wrong).toLowerCase() === squash(b && b.word).toLowerCase())).concat(shows.style), text, shows.words), tips: fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
   } };
 }
 
