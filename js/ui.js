@@ -244,14 +244,28 @@
     old: 'Not marked: your AI checker is an older version and can’t listen to recordings. Redeploy it (paste the new worker file in Cloudflare and press Deploy).',
     text: 'Not marked: the AI had only the text here, not your recording.'
   };
-  App.spokenCrits = r => '<div class="crits">' + Object.keys(SPOKEN).map((k, i) => {
+  // What the AI counted for two of the marks (a worker from 26 December 2026 or later): your less common words, and your kinds
+  // of grammar beside your own words. (bare: in one line, under a single answer)
+  const start = text => { const w = text.split(' '); return w.length > 12 ? w.slice(0, 12).join(' ') + '…' : text; };
+  const COUNTED = {
+    lexical: (used, c, bare) => !used.length ? (bare ? '' : '<p>No less common words were counted.</p>')
+      : bare ? '<p><b>Good words:</b> ' + esc(used.map(w => w.text).join(', ')) + '</p>'
+      : '<div class="counted"><p><b>Good words counted: ' + used.length + '</b></p><ul class="counted-words">' + used.map(w => '<li>' + esc(w.text) + '</li>').join('') + '</ul></div>',
+    grammar: (used, c, bare) => {
+      const clean = c.clean ? c.clean[0] + ' of ' + c.clean[1] + ' sentences have no grammar mistake.' : '';
+      return bare ? (used.length ? '<p><b>Good grammar:</b> ' + esc(used.map(g => g.name).join(', ')) + '</p>' : '')
+        : '<div class="counted"><p><b>Kinds of grammar counted: ' + used.length + '</b></p>' + (used.length ? '<ul class="counted-grammar">' + used.map(g => '<li><b>' + esc(g.name) + '</b> <span>“' + esc(start(g.text)) + '”</span></li>').join('') + '</ul>' : '') + (clean ? '<p>' + clean + '</p>' : '') + '</div>';
+    }
+  };
+  const counted = (k, c, bare) => c && COUNTED[k] && Array.isArray(c.used) ? COUNTED[k](c.used, c, bare) : '';
+  App.spokenCrits = (r, bare) => '<div class="crits">' + Object.keys(SPOKEN).map((k, i) => {
     const c = (r.criteria || {})[k];
     if (!c && k !== 'pronunciation') return '';
-    return '<div class="crit' + (c ? '' : ' off') + '"><div class="crit-head"><span>' + (i + 1) + '. ' + SPOKEN[k] + '</span><b>' + App.bandText(c ? c.band : 0) + '</b></div>' + (c ? App.level(c.band) : '') + '<p>' + esc(c ? c.comment : DEAF[r.deaf] || DEAF.text) + '</p></div>';
+    return '<div class="crit' + (c ? '' : ' off') + '"><div class="crit-head"><span>' + (i + 1) + '. ' + SPOKEN[k] + '</span><b>' + App.bandText(c ? c.band : 0) + '</b></div>' + (c ? App.level(c.band) : '') + '<p>' + esc(c ? c.comment : DEAF[r.deaf] || DEAF.text) + '</p>' + counted(k, c, bare) + '</div>';
   }).join('') + '</div>';
   // (note: a line about the marks themselves, such as "mark it again": it stands right under the band)
   App.feedbackHTML = (r, note) => {
-    const crits = r.criteria && r.criteria.fluency ? App.spokenCrits(r) : '<div class="crits">' + Object.keys(r.criteria || {}).map(k => '<div class="crit"><div class="crit-head"><span>' + esc(CRIT[k] || k) + '</span><b>' + App.bandText(r.criteria[k].band) + '</b></div>' + App.level(r.criteria[k].band) + '<p>' + esc(r.criteria[k].comment) + '</p></div>').join('') + '</div>';
+    const crits = r.criteria && r.criteria.fluency ? App.spokenCrits(r) : '<div class="crits">' + Object.keys(r.criteria || {}).map(k => '<div class="crit"><div class="crit-head"><span>' + esc(CRIT[k] || k) + '</span><b>' + App.bandText(r.criteria[k].band) + '</b></div>' + App.level(r.criteria[k].band) + '<p>' + esc(r.criteria[k].comment) + '</p>' + counted(k, r.criteria[k]) + '</div>').join('') + '</div>';
     const li = a => a.map(t => '<li>' + esc(t) + '</li>').join('');
     return '<section class="fb">' +
       App.bandHead(r.band, 'estimated band', r.words ? r.words + ' words' + (r.minWords && r.words < r.minWords ? ', under ' + r.minWords + '!' : '') : '') + (note || '') +

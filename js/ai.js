@@ -1,27 +1,28 @@
 // Talks to the Cloudflare worker: AI checks of Writing and Speaking, the Constructor's AI help, and sync between devices.
 (function () {
   const App = window.App;
-  let hearing = null;
+  // Something the worker may be able to do. It is asked once per page (one answer for all these questions); after a "no"
+  // again a minute later, so a new worker is noticed. → true, false, or null when it couldn't be reached
+  // (fresh: ask again now after a "no")
+  let last = null;                   // r: the worker's own answer, null when it couldn't be reached
+  const able = test => async fresh => {
+    if (!App.ai.url()) return null;
+    if (!last || (!(last.r && test(last.r)) && (fresh || last.r === null || Date.now() - last.at > 60000))) {
+      const h = last = { at: Date.now() };
+      h.ask = App.ai.status().then(r => (h.r = r && r.ok ? r : null));
+    }
+    const r = await last.ask;
+    return r && test(r);
+  };
   App.ai = {
     url() { return (App.state.settings.aiUrl || (window.IELTS_CONFIG || {}).AI_URL || '').replace(/\/+$/, ''); },
     // (2 = it proves that it listened; the first version that listened could copy the browser's text instead)
     listens: status => !!status && Number(status.hears) >= 2,
-    // Can the worker listen to a recording? (one from before 2026-12-22b only reads the transcript). Asked once per page;
-    // after a "no" again a minute later, so a new worker is noticed. → true, false, or null when it couldn't be reached
-    // (fresh: ask again now after a "no")
-    async hears(fresh) {
-      if (!App.ai.url()) return null;
-      if (fresh && hearing && !hearing.yes) hearing = null;
-      if (!hearing || (!hearing.yes && Date.now() - hearing.at > 60000)) {
-        const h = hearing = { at: Date.now(), yes: false };
-        h.ask = App.ai.status().then(r => {
-          h.yes = App.ai.listens(r);
-          if (r && r.ok) return h.yes;
-          h.at = 0; return null;
-        });
-      }
-      return hearing.ask;
-    },
+    // Can the worker listen to a recording? (one from before 2026-12-22b only reads the transcript)
+    hears: able(status => App.ai.listens(status)),
+    // Does it count the good words and the kinds of grammar in an answer? (since 2026-12-26a)
+    tallies: status => !!status && Number(status.counts) >= 1,
+    counts: able(status => App.ai.tallies(status)),
     // sound: a recording to listen to (base64 of a WAV). It goes after the JSON, on its own line, so the worker can pass it
     // on without unpacking it.
     async call(body, seconds, sound) {

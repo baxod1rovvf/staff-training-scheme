@@ -43,6 +43,7 @@ The redesign (December 2026) kept every sentence of the site. Only signs that jo
 - Plain signs for signs: "✕" is "×", "≈" in the quiz is "=", "✨" and "⚙" are gone ("the gear").
 - Straight apostrophes in the site's own lines are curly.
 - New on 26 December 2026, for the microphone: "Opening the microphone…", "Recording. I can hear you", "I can't hear you", "The microphone stopped", "Answer now" (ends the examiner's voice), "Start this answer again", "Answer again", "I couldn't hear you", and one line for each thing that can stop a microphone (blocked, not found, used by another program). Each says what to do next.
+- New on 26 December 2026, for the marks: "Good words counted: 14", "Kinds of grammar counted: 10", "11 of 13 sentences have no grammar mistake.", and under one answer "Good words:" and "Good grammar:". The words are water, because you have used them; each kind of grammar stands beside your own words. Older marks say "These marks were made before the AI counted your less common words and your grammar."
 - Left out: the four skill icons beside the skills' names, the week strip on Today (the lane shows the same days), and one placeholder that repeated its label.
 
 ## Motion

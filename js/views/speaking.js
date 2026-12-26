@@ -525,6 +525,18 @@
     });
   }
 
+  // IELTS rounding: the average of the criteria to the nearest half band
+  const round = x => { const w = Math.floor(x), r = x - w; return r >= 0.75 ? w + 1 : r >= 0.25 ? w + 0.5 : w; };
+  const overall = crit => round(Object.values(crit).reduce((n, c) => n + c.band, 0) / Object.keys(crit).length);
+  // A recording doesn't change. So when a later check had only the text (the recording is on your other device, or could not
+  // be sent), the Pronunciation mark made from it stays.
+  function keepPron(now, was) {
+    const p = was && was.criteria && was.criteria.pronunciation;
+    if (p && !now.criteria.pronunciation) { now.criteria.pronunciation = p; delete now.deaf; now.band = overall(now.criteria); }
+    return now;
+  }
+  // what was counted in an answer (undefined with an older worker)
+  const tally = fb => { const c = (fb && fb.criteria) || {}, l = c.lexical || {}, g = c.grammar || {}; return Array.isArray(l.used) ? { words: l.used, grammar: g.used || [], clean: g.clean } : undefined; };
   // the checks running in this page: a "checking" mark with none running here was cut off (the page was closed or
   // reloaded while it ran), so the summary starts it again
   const flying = new Map();     // key → the promise of that check
@@ -543,7 +555,7 @@
       .then(o => {
         flying.delete(key);
         const A = liveOf(a), x = (A.answers && A.answers[i]) || ans;
-        if (o.fb) { hear(x, (o.fb.heard || [])[0]); delete o.fb.heard; loose.delete(a.id + ':' + i); x.fb = o.fb; x.fbError = ''; delete x.again; }
+        if (o.fb) { hear(x, (o.fb.heard || [])[0]); delete o.fb.heard; loose.delete(a.id + ':' + i); x.fb = keepPron(o.fb, x.fb); x.fbError = ''; delete x.again; }
         else { x.fbError = o.err; if (NO_WORDS[o.err]) x.fb = null; }
         x.checking = false; summarise(A); App.save(); App.emit('speaking-fb');
       });
@@ -561,7 +573,7 @@
       A.wholeN = ys.length;
       if (ys.reduce((n, x) => n + App.wordCount(x.transcript), 0) < 15) { A.whole = null; throw new Error('short'); }
       return App.ai.call({ job: 'speaking', whole: true, part: 1, prep: A.research ? A.prep : undefined, questions: ys.map(x => x.question),
-        answers: ys.map(x => Object.assign(toSend(x), { heard: x.heard || undefined, pronunciation: (x.fb && x.fb.criteria && x.fb.criteria.pronunciation) || undefined })) }, 150);
+        answers: ys.map(x => Object.assign(toSend(x), { heard: x.heard || undefined, pronunciation: (x.fb && x.fb.criteria && x.fb.criteria.pronunciation) || undefined, used: tally(x.fb) })) }, 150);
     })
       .then(r => ({ r: r.result }), e => ({ err: e.message || 'The AI check failed' }))
       .then(o => {
@@ -591,8 +603,7 @@
   }; onFeedback(draw); App.remark.onChange(draw); };
 
   // the band: the mark for the whole test when there is one; until then (or with an older worker) the average of
-  // the answers checked so far (each criterion, then IELTS rounding)
-  const round = x => { const w = Math.floor(x), r = x - w; return r >= 0.75 ? w + 1 : r >= 0.25 ? w + 0.5 : w; };
+  // the answers checked so far
   function summarise(a) {
     const W = a.whole, last = a.answers.filter(x => x.fb && x.fb.deaf).pop(), deaf = last ? last.fb.deaf : '';
     if (W && W.criteria && W.band > 0) {
@@ -611,9 +622,16 @@
       const best = rows.slice().sort((x, y) => weight(y) - weight(x))[0];
       crit[k] = { band: w ? round(sum / w) : 0, comment: best ? best.fb.criteria[k].comment : '' };
     });
+    // (what was counted in the answers, put together: each word and each kind of grammar once)
+    const all = fbs.map(x => tally(x.fb)).filter(Boolean), once = (key, name) => { const seen = {}; all.forEach(t => t[key].forEach(v => { if (!seen[v[name].toLowerCase()]) seen[v[name].toLowerCase()] = v; })); return Object.values(seen); };
+    if (all.length && crit.lexical && crit.grammar) {
+      crit.lexical.used = once('words', 'text'); crit.grammar.used = once('grammar', 'name');
+      const clean = all.map(t => t.clean).filter(Array.isArray);
+      if (clean.length) crit.grammar.clean = [0, 1].map(i => clean.reduce((n, c) => n + c[i], 0));
+    }
     const take = (key, n) => { const out = []; fbs.forEach(x => (x.fb[key] || []).forEach(v => { if (out.length < n && !out.some(o => JSON.stringify(o) === JSON.stringify(v))) out.push(v); })); return out; };
     a.ai = {
-      band: round(Object.values(crit).reduce((n, c) => n + c.band, 0) / Object.keys(crit).length), criteria: crit, deaf,
+      band: overall(crit), criteria: crit, deaf,
       strengths: take('strengths', 4), mistakes: take('mistakes', 8), better: take('better', 8),
       tips: (a.answers.find(x => x.part === 2 && x.fb) || fbs[fbs.length - 1]).fb.tips || [], checked: fbs.length
     };
@@ -629,7 +647,7 @@
       .then(o => {
         flying.delete(key);
         const A = liveOf(a);
-        if (o.r) { at.forEach((i, n) => { if (A.answers[i]) hear(A.answers[i], (o.r.heard || [])[n]); }); delete o.r.heard; A.ai = o.r; A.aiError = ''; } else A.aiError = o.err;
+        if (o.r) { at.forEach((i, n) => { if (A.answers[i]) hear(A.answers[i], (o.r.heard || [])[n]); }); delete o.r.heard; A.ai = keepPron(o.r, A.ai); A.aiError = ''; } else A.aiError = o.err;
         App.save(); App.emit('speaking-fb');
       });
     flying.set(key, run);
@@ -644,7 +662,6 @@
   const TEXT_ONLY = 'only the browser’s text, which is often wrong';
   const SPEAKING = App.remark.kinds.speaking = {
     noun: 'speaking test', unit: 'test', doing: 'listening to your recordings again', from: ' from my recordings',
-    outdated: 'Your AI checker is an older version and can’t listen to recordings.',
     notReady: 'The recordings are on another device. Open the site on the device where you did the speaking test and press the button there.',
     // (a newer test without Pronunciation: its recording could not be sent then)
     old: a => strict(a) || !(a.ai.criteria || {}).pronunciation,
@@ -654,8 +671,10 @@
     async ready(ids) {
       const here = [];
       for (const id of ids) {
-        let n = 0;
-        for (const x of (App.state.attempts[id] || {}).answers || []) if (x.clip && await App.clips.get(x.clip).catch(() => null)) n++;
+        const a = App.state.attempts[id] || {};
+        // (a test the AI has already heard: what it heard is enough, and its Pronunciation marks stay)
+        let n = ((a.ai || {}).criteria || {}).pronunciation ? 1 : 0;
+        for (const x of a.answers || []) if (!n && x.clip && await App.clips.get(x.clip).catch(() => null)) n++;
         if (n) here.push(id);
       }
       const away = ids.length - here.length;
@@ -666,7 +685,7 @@
       let a = first;
       if (!a.remarking) {
         a.remarking = true;
-        if (a.oldBand == null) a.oldBand = a.ai.band;
+        a.oldBand = a.ai.band;
         a.answers.forEach(x => { if (x.edited) x.byHand = true; if (!bare(x) || x.clip) x.again = true; else delete x.again; });
       }
       if (!a.exam) {
@@ -726,7 +745,7 @@
     const failed = x.fbError ? '<div class="fbmini warn">The AI check failed: ' + esc(x.fbError) + (x.fb && x.again ? '. The old marks stay until it works.' : '') + '</div>' : '';
     if (!x.fb || (failed && !x.again)) return failed;
     const r = x.fb;
-    return failed + '<div class="fbmini"><div class="fbmini-head"><span class="bandpill">' + App.bandText(r.band) + '</span><span class="small muted">this answer</span></div>' + App.spokenCrits(r) +
+    return failed + '<div class="fbmini"><div class="fbmini-head"><span class="bandpill">' + App.bandText(r.band) + '</span><span class="small muted">this answer</span></div>' + App.spokenCrits(r, true) +
       App.fixesHTML((r.mistakes || []).slice(0, 4), true) + App.betterHTML((r.better || []).slice(0, 4), true) +
       (r.tips && r.tips.length ? '<p class="small"><b>Tip:</b> ' + esc(r.tips[0]) + '</p>' : '') +
       (r.improved ? '<details><summary class="small">The same answer, a band higher</summary><p class="essay small">' + esc(r.improved) + '</p></details>' : '') + '</div>';

@@ -499,6 +499,14 @@ select.gapsel { width: auto; max-width: 230px; padding-inline-end: 34px; backgro
 .crit-head b { font: 400 var(--text-xl)/1 var(--font-display); letter-spacing: -0.03em; }
 .crit p { color: var(--color-ink-2); font-size: var(--text-sm); }
 .crit.off .crit-head { color: var(--color-muted); }
+/* what the AI counted: a good word you used is water; a kind of grammar stands beside your own words */
+.counted { display: grid; gap: var(--space-xs); margin-top: var(--space-2xs); }
+.crit p b, .counted-grammar b { color: var(--color-ink); font-weight: 500; }
+.counted ul { padding: 0; font-size: var(--text-sm); list-style: none; }
+.counted-words { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-xs); }
+.counted-words li { padding: 1px var(--space-xs); border-radius: var(--radius-tile); background: var(--color-shade) var(--water) 40% 30% / 260px auto; line-height: 1.55; }
+.counted-grammar li { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: 0 var(--space-sm); padding-block: var(--space-2xs); border-top: 1px solid var(--color-rule-2); line-height: 1.45; }
+.counted-grammar span { color: var(--color-ink-2); }
 .fb ul, .fb ol, .fbmini ul { max-width: none; }
 .fb .good, .fb .tips { padding-inline-start: 1.4em; }
 .fb .good { color: inherit; }
@@ -925,6 +933,7 @@ section > .row + .muted { margin-top: var(--space-md); }
   .fb-figure { flex-wrap: wrap; row-gap: var(--space-xs); }
   .fb-figure .big { font-size: 4.5rem; }
   .fb-band .level.has-scale .pool { height: 56px; }
+  .counted-grammar li { grid-template-columns: minmax(0, 1fr); }
   .exam-bar { grid-template-columns: auto minmax(0, 1fr) auto; }
   /* (no room for the title beside the button: the task has its own heading) */
   .exam.writing .exam-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

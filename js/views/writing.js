@@ -100,7 +100,6 @@
   App.remark.kinds.writing = {
     noun: 'essay', unit: 'essay', from: '', always: true,
     doing: 'reading your essay again',
-    outdated: 'Your AI checker is an older version, with the old way of marking.',
     old: a => a.finishedAt < FAIR.since,
     why: list => (list.some(a => a.finishedAt < FAIR.ready) ? 'marked by the old checker. ' : 'perhaps marked by the old checker. ') + RULE,
     line: a => (a.finishedAt < FAIR.ready ? 'These marks are from the old checker. ' : 'These marks may be from the old checker. ') + RULE,
