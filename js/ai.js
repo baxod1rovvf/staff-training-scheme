@@ -20,9 +20,11 @@
     listens: status => !!status && Number(status.hears) >= 2,
     // Can the worker listen to a recording? (one from before 2026-12-22b only reads the transcript)
     hears: able(status => App.ai.listens(status)),
-    // Does it count the good words and the kinds of grammar in an answer? (since 2026-12-26a)
+    // Does it count the good words and the kinds of grammar in an answer? (since 2026-12-26a) Does it also tell small slips
+    // from big mistakes, so that its marks are fair? (since 2026-12-26c)
     tallies: status => !!status && Number(status.counts) >= 1,
-    counts: able(status => App.ai.tallies(status)),
+    weighs: status => !!status && Number(status.counts) >= 2,
+    fair: able(status => App.ai.weighs(status)),
     // sound: a recording to listen to (base64 of a WAV). It goes after the JSON, on its own line, so the worker can pass it
     // on without unpacking it.
     async call(body, seconds, sound) {

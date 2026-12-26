@@ -626,13 +626,13 @@
     const all = fbs.map(x => tally(x.fb)).filter(Boolean), once = (key, name) => { const seen = {}; all.forEach(t => t[key].forEach(v => { if (!seen[v[name].toLowerCase()]) seen[v[name].toLowerCase()] = v; })); return Object.values(seen); };
     if (all.length && crit.lexical && crit.grammar) {
       crit.lexical.used = once('words', 'text'); crit.grammar.used = once('grammar', 'name');
-      const clean = all.map(t => t.clean).filter(Array.isArray);
-      if (clean.length) crit.grammar.clean = [0, 1].map(i => clean.reduce((n, c) => n + c[i], 0));
+      const clean = all.map(t => t.clean).filter(Array.isArray), sizes = clean.every(c => c.length > 2);
+      if (clean.length) crit.grammar.clean = (sizes ? [0, 1, 2] : [0, 1]).map(i => clean.reduce((n, c) => n + c[i], 0));
     }
     const take = (key, n) => { const out = []; fbs.forEach(x => (x.fb[key] || []).forEach(v => { if (out.length < n && !out.some(o => JSON.stringify(o) === JSON.stringify(v))) out.push(v); })); return out; };
     a.ai = {
       band: overall(crit), criteria: crit, deaf,
-      strengths: take('strengths', 4), mistakes: take('mistakes', 8), better: take('better', 8),
+      strengths: take('strengths', 4), mistakes: take('mistakes', 99).sort((x, y) => (y.size === 'big') - (x.size === 'big')).slice(0, 8), better: take('better', 8),
       tips: (a.answers.find(x => x.part === 2 && x.fb) || fbs[fbs.length - 1]).fb.tips || [], checked: fbs.length
     };
   }

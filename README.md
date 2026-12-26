@@ -71,7 +71,8 @@ for sync). The site expects it at the address in `js/config.js`; change it there
 Check it at `https://<worker address>/status`.
 
 When `worker/ielts-ai.js` changes, paste the new file into the worker in Cloudflare and press **Deploy** (`/status`
-shows the version; *Test* in Settings says whether it hears your recordings and counts your good words and grammar). An
+shows the version; *Test* in Settings says whether it hears your recordings, counts your good words and grammar, and weighs
+your mistakes). An
 older worker still works, but it can't
 listen, so Pronunciation isn't marked, and a very old one gives a full speaking test the average of its answers instead of
 one mark for the whole test (the page says so).
@@ -86,14 +87,22 @@ finds by itself), counts them, and never lets the band be lower than what they e
 | | 6 | 7 | 8 |
 |---|---|---|---|
 | **Lexical Resource** | enough words for the topic, and the meaning is clear | + enough less common words (about 4 of level C1 in a 2-minute talk or an essay; two of B2 count as one) | + twice as many, and nearly every word is exact |
-| **Grammatical Range and Accuracy** | simple and complex sentences, and mistakes rarely confuse | + enough kinds of grammar (5 or 6 in a 2-minute talk or an essay, half of them not basic), and half of the sentences without a mistake | + four more kinds, and three quarters of the sentences without a mistake |
+| **Grammatical Range and Accuracy** | simple and complex sentences, and mistakes rarely confuse | + enough kinds of grammar (5 or 6 in a 2-minute talk or an essay, half of them not basic), and the mistakes cost no more than a quarter of the sentences | + four more kinds, and they cost no more than a fifth |
 
-It only lifts a band: when the AI itself gives more, that stays. The result shows what was counted, and *Better words* are
-only for your simple words, never for one that was counted as good.
+When the AI itself gives more, that stays (but see the big mistakes below). The result shows what was counted, and *Better
+words* are only for your simple words, never for one that was counted as good.
+
+**Small slips and big mistakes.** Mistakes are weighed, not just counted. A *small slip* is understood at once: an article, an
+ending, a preposition, a spelling slip. A *big mistake* makes the reader or listener stop, or says something else: the words
+are in the wrong order, or a wrong word or tense hides the meaning. A big mistake costs its whole sentence, a small slip half
+of it, so four or five small slips never give a lower band than two or three big mistakes. Two or more big mistakes also set a
+top: 7 when they are in more than a tenth of the sentences, 6 when they are in more than a fifth (they never push a band below
+6). The AI says how big each mistake is, and the worker checks it: another form of the same word, an article or a wrong letter
+is always small. The result lists the big ones first.
 
 **Old marks.** The AI's first marks were too strict: until 21 December 2026 grammar mistakes in an essay pulled down all four
 criteria, until 22 December it read only the browser's text of a speaking test, and until 26 December good words and grammar
-were not counted. *Progress* offers *Mark again* for the old
+were not counted and a small slip cost as much as a big mistake. *Progress* offers *Mark again* for the old
 ones that count in an estimate (the last 3 of each skill), and each has the button on its own page; any other essay can be
 marked again from its page too. An essay is read again with its question. In a speaking test every answer is listened to, one
 at a time, then the whole test is marked; this has to be done on the device with the recordings (a

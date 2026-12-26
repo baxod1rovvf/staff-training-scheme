@@ -252,7 +252,10 @@
       : bare ? '<p><b>Good words:</b> ' + esc(used.map(w => w.text).join(', ')) + '</p>'
       : '<div class="counted"><p><b>Good words counted: ' + used.length + '</b></p><ul class="counted-words">' + used.map(w => '<li>' + esc(w.text) + '</li>').join('') + '</ul></div>',
     grammar: (used, c, bare) => {
-      const clean = c.clean ? c.clean[0] + ' of ' + c.clean[1] + ' sentences have no grammar mistake.' : '';
+      // [10, 13, 1]: 10 of 13 sentences are right and 1 has a big mistake (older marks have only the first two numbers)
+      const [right, all, big] = c.clean || [], have = (n, what) => n > 0 ? n + (n === 1 ? ' has ' : ' have ') + what : '';
+      const rest = [have(all - right - big, 'only a small slip'), have(big, 'a big mistake')].filter(Boolean);
+      const clean = all ? right + ' of ' + all + ' sentences have no grammar mistake' + (rest.length ? (rest.length > 1 ? ', ' : ' and ') + rest.join(' and ') : '') + '.' : '';
       return bare ? (used.length ? '<p><b>Good grammar:</b> ' + esc(used.map(g => g.name).join(', ')) + '</p>' : '')
         : '<div class="counted"><p><b>Kinds of grammar counted: ' + used.length + '</b></p>' + (used.length ? '<ul class="counted-grammar">' + used.map(g => '<li><b>' + esc(g.name) + '</b> <span>“' + esc(start(g.text)) + '”</span></li>').join('') + '</ul>' : '') + (clean ? '<p>' + clean + '</p>' : '') + '</div>';
     }
@@ -277,8 +280,16 @@
       '</section>';
   };
   // the mistakes (what you wrote, what is right, why) and the better words, in every kind of feedback
-  // (bare: a short list under one answer)
-  App.fixesHTML = (list, bare) => list && list.length ? (bare ? '' : '<h2>Mistakes to fix</h2>') + '<ul class="fixes">' + list.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '';
+  // (bare: a short list under one answer). A big mistake costs much more than a small slip, so they stand apart and the big
+  // ones come first; older marks don't say which is which
+  App.fixesHTML = (list, bare) => {
+    if (!list || !list.length) return '';
+    const ul = ms => '<ul class="fixes">' + ms.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + (bare && m.size === 'big' ? '<b>Big mistake.</b> ' : '') + esc(m.why) + '</small></li>').join('') + '</ul>';
+    const group = (size, name, one, many) => { const ms = list.filter(m => m.size === size), n = ms.length; return n ? '<div class="fix-group"><h3>' + n + ' ' + name + (n === 1 ? '</h3><p>' + one : 's</h3><p>' + many) + '</p>' + ul(ms) + '</div>' : ''; };
+    return bare ? ul(list) : '<h2>Mistakes to fix</h2>' + (list.every(m => m.size)
+      ? group('big', 'big mistake', 'It makes the meaning hard to follow, so it costs the most.', 'They make the meaning hard to follow, so they cost the most.') +
+        group('small', 'small slip', 'Everybody understands you here, so it costs little.', 'Everybody understands you here, so they cost little.') : ul(list));
+  };
   // (r: the whole result. A better word is for a simple one: what would replace a word counted as good is left out)
   const flat = t => ' ' + App.norm(t).replace(/-/g, ' ') + ' ';
   App.betterHTML = (r, bare) => {

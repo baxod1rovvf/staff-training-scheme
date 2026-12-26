@@ -1,7 +1,8 @@
 // Marking old work again. The AI's first marks were too strict, and those bands still count in your estimates:
 //  - Speaking (until 22 December 2026): it read only the browser's text, which is often misheard;
 //  - Writing (until 21 December 2026): grammar mistakes pulled down all four criteria;
-//  - both (until 26 December 2026): the less common words and the kinds of grammar in an answer were not counted.
+//  - both (until 26 December 2026): the less common words and the kinds of grammar in an answer were not counted, and a small
+//    slip cost as much as a big mistake.
 // The Progress page offers the old ones that count in an estimate (the last 3); each test and essay has a button of its own.
 // One marking runs at a time, and it goes on while you look at other pages. The old marks stay until the new ones are there.
 //
@@ -21,12 +22,13 @@
   const a1 = word => (/^[aeiou]/i.test(word) ? 'An ' : 'A ') + word;
   const marked = a => !!a.finishedAt && !!a.ai && a.ai.band > 0;
   const kindOf = a => a && App.getTest(a.testId) ? kinds[a.skill] : null;
-  // the first two reasons are gone once it was marked again; the third is seen in the marks: they don't say what was counted
+  // the first two reasons are gone once it was marked again; the others are seen in the marks: they don't say what was
+  // counted, or how big the mistakes are
   const unfair = (k, a) => !a.remarkedAt && k.old(a);
-  const counted = a => Array.isArray(((a.ai.criteria || {}).lexical || {}).used);
-  const isOld = a => { const k = kindOf(a); return !!k && marked(a) && (unfair(k, a) || !counted(a)); };
-  const UNCOUNTED = 'before the AI counted your less common words and your grammar.';
-  const OUTDATED = 'Your AI checker is an older version: it doesn’t count your good words and grammar. Redeploy it (paste the new worker file in Cloudflare and press Deploy), then try again.';
+  const counted = a => Array.isArray(((a.ai.criteria || {}).lexical || {}).used), weighed = a => (a.ai.mistakes || []).every(m => m.size);
+  const isOld = a => { const k = kindOf(a); return !!k && marked(a) && (unfair(k, a) || !counted(a) || !weighed(a)); };
+  const missing = list => list.every(counted) ? 'before the AI looked at how big each mistake is.' : 'before the AI counted your less common words and your grammar.';
+  const OUTDATED = 'Your AI checker is an older version: it doesn’t look at how big a mistake is. Redeploy it (paste the new worker file in Cloudflare and press Deploy), then try again.';
   const left = a => { const k = kindOf(a); return k && k.left ? k.left(a) : 0; };
   const still = n => count(n, 'answer') + ' still ' + (n === 1 ? 'has' : 'have') + ' the old marks.';
   const button = (ids, text, quiet) => '<button class="btn small' + (quiet ? ' ghost' : '') + '" data-remark="' + esc(ids.join(',')) + '"' + (queue ? ' disabled' : '') + '>' + text + '</button>';
@@ -40,7 +42,7 @@
     tell();
     let n = 0;
     try {
-      const good = await App.ai.counts(true);      // (a worker that counts also hears recordings and has the fairer marks)
+      const good = await App.ai.fair(true);      // (a worker that weighs mistakes also hears recordings and counts good words)
       if (!good) return end({ why: good === null ? 'The AI checker could not be reached. Check the internet and try again.' : OUTDATED });
       const go = k.ready ? await k.ready(ids) : ids;
       if (!go.length) return end({ why: k.notReady });
@@ -68,7 +70,7 @@
     const k = kinds[skill], l = last[skill], old = App.remark.inEstimate(skill), n = old.reduce((s, a) => s + left(a), 0), one = old.length === 1;
     return (l && l.n ? '<p>' + (l.why ? '' : '<b>Done.</b> ') + count(l.n, k.noun) + ' marked again. Your ' + App.skillName[skill] + ' estimate: ' + App.bandText(l.before) + ' → <b>' + App.bandText(l.after) + '</b></p>' : '') +
       (l && l.why ? '<p class="warnc">' + (l.n ? 'Then it stopped: ' : '') + esc(l.why) + '</p>' : '') +
-      (old.length && App.ai.url() ? '<p>' + (n ? still(n) : '<b>' + (one ? a1(k.noun) : count(old.length, k.noun)) + '</b> in this estimate ' + (one ? 'was' : 'were') + ' ' + (old.every(a => unfair(k, a)) ? k.why(old) : 'marked ' + UNCOUNTED)) + '</p>' +
+      (old.length && App.ai.url() ? '<p>' + (n ? still(n) : '<b>' + (one ? a1(k.noun) : count(old.length, k.noun)) + '</b> in this estimate ' + (one ? 'was' : 'were') + ' ' + (old.every(a => unfair(k, a)) ? k.why(old) : 'marked ' + missing(old))) + '</p>' +
         button(old.map(a => a.id), n ? 'Finish marking' : 'Mark ' + (one ? 'it' : 'them') + ' again' + k.from) : '');
   }
 
@@ -85,7 +87,7 @@
       if (!k || !marked(a)) return '';
       if (App.remark.now(a.id)) return '<p class="small whole-note">' + (queue.ids[queue.at] === a.id ? status() : '<span class="spinner"></span> Waiting to be marked again…') + '</p>';
       const why = l && l.why && l.ids.includes(a.id) ? '<p class="small whole-note warnc">' + esc(l.why) + '</p>' : '', n = left(a);
-      if (isOld(a) && App.ai.url()) return why + '<p class="small whole-note"><span>' + (n ? still(n) : unfair(k, a) ? k.line(a) : 'These marks were made ' + UNCOUNTED) + '</span> ' + button([a.id], n ? 'Finish marking' : 'Mark it again' + k.from) + '</p>';
+      if (isOld(a) && App.ai.url()) return why + '<p class="small whole-note"><span>' + (n ? still(n) : unfair(k, a) ? k.line(a) : 'These marks were made ' + missing([a])) + '</span> ' + button([a.id], n ? 'Finish marking' : 'Mark it again' + k.from) + '</p>';
       const was = a.remarkedAt && a.oldBand ? 'Marked again on ' + new Date(a.remarkedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + '. Before it was ' + App.bandText(a.oldBand) + '.' : '';
       const again = k.always && App.ai.url() ? button([a.id], 'Mark it again', true) : '';
       return why + (was || again ? '<p class="small whole-note muted">' + (was ? '<span>' + was + '</span> ' : '') + again + '</p>' : '');

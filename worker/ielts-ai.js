@@ -5,8 +5,11 @@
 //                 below); the worker counts the words and works out the overall band itself.
 //                 In both skills the AI also lists the less common words and the kinds of grammar it finds in the answer.
 //                 They come back in criteria.lexical.used [{ text, level }] and criteria.grammar.used [{ name, text }], and
-//                 criteria.grammar.clean [11, 13] = no grammar mistake in 11 of 13 sentences. A band is never lower than
-//                 what they earn by the descriptors (see "What the answer shows").
+//                 criteria.grammar.clean [10, 13, 1] = no grammar mistake in 10 of 13 sentences and a big one in 1. A band is
+//                 never lower than what they earn by the descriptors (see "What the answer shows").
+//                 Every mistake has a size: "small" (understood at once: an article, an ending, a spelling slip) or "big"
+//                 (the meaning is lost or the sentence falls apart). A big one costs much more, so 4 or 5 small slips never
+//                 give a lower band than 2 or 3 big mistakes.
 //   - "speaking": { part: 1|2|3, questions: [..], answers: [{ question, transcript, seconds, part }] } → { result }
 //                 The four official criteria with the official Speaking band descriptors: Fluency and Coherence, Lexical
 //                 Resource, Grammatical Range and Accuracy, Pronunciation. One answer → feedback on that answer;
@@ -49,9 +52,9 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-26b';
+const VERSION = '2026-12-26c';
 const HEARS = 2;                 // it listens to recordings (1 = the first try, whose "heard" could be a copy of the browser's text)
-const COUNTS = 1;                // it counts the good words and the grammar in an answer
+const COUNTS = 2;                // it counts the good words and the grammar in an answer (2 = and weighs the mistakes, small or big)
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
 const LISTEN_HEDGE_SECONDS = 12; // feedback on a spoken answer: you wait for it during the test
@@ -281,8 +284,42 @@ async function askMarks(env, system, prompt, keys, opts) {
   return { ok: false, status: 502, useless: true, error: 'The AI did not give a band for every part of the mark — try again' };
 }
 const fixList = (a, n, len) => list(a, n).map(t => clip(t, len)).filter(Boolean);
-const fixMistakes = a => list(a, 10).map(m => ({ wrong: clip(m && m.wrong, 500), right: clip(m && m.right, 500), why: clip(m && m.why, 300) }))
-  .filter(m => m.wrong && m.right && squash(m.wrong) !== squash(m.right));
+// The mistakes, the big ones first
+const fixMistakes = (a, n) => list(a, n).filter(m => m && m.wrong && m.right && squash(m.wrong) !== squash(m.right))
+  .map(m => ({ wrong: clip(m.wrong, 500), right: clip(m.right, 500), why: clip(m.why, 300), size: sizeOf(m), kind: !m.kind || /gramm|punct/i.test(m.kind) ? 'grammar' : 'lexical' }))
+  .sort((x, y) => (y.size === 'big') - (x.size === 'big'));
+// The words that a correction changes: "They was asking" → "They were asking": was → were, 5 letters from the start
+function difference(m) {
+  const a = plain(m.wrong).trim().split(' '), b = plain(m.right).trim().split(' ');
+  let from = 0;
+  while (a.length && a[0] === b[0]) { from += a.shift().length + 1; b.shift(); }
+  while (a.length && a[a.length - 1] === b[b.length - 1]) { a.pop(); b.pop(); }
+  return { a, b, from };
+}
+// The AI says how big a mistake is. But a little word, another form of the same word or a letter is always small: a careless
+// model calls those big too. (without a size from the AI: big when it changes three words or more)
+const LITTLE = /^(an?|the|in|on|at|to|of|for|from|with|by|about|into|as|that|and|is|are|was|were|am|be|been|being|has|have|had|do|does|did|will|would|can|could|this|these|those|it|its|much|many|some|any|(is|are|was|were|has|have|had|do|does|did)n't|i'm|it's)$/;
+const stem = w => root(w).replace(/y$/, 'i');
+const near = (x, y) => {      // one letter too many, missing, wrong or swapped
+  let i = 0;
+  while (i < x.length && x[i] === y[i]) i++;
+  const a = x.slice(i), b = y.slice(i);
+  return i > 0 && x.length > 3 && (a.slice(1) === b || a === b.slice(1) || a.slice(1) === b.slice(1) || (a[0] === b[1] && a[1] === b[0] && a.slice(2) === b.slice(2)));
+};
+// forms of one word that the endings don't show
+const FORMS = ('go went gone|buy bought|bring brought|think thought|teach taught|catch caught|fight fought|tell told|sell sold|say said|pay paid|get got gotten|forget forgot forgotten|give gave given|take took taken|' +
+  'make made|come came|become became|know knew known|grow grew grown|throw threw thrown|fly flew flown|draw drew drawn|see saw seen|eat ate eaten|write wrote written|ride rode ridden|drive drove driven|' +
+  'speak spoke spoken|break broke broken|choose chose chosen|wake woke woken|wear wore worn|steal stole stolen|find found|meet met|feel felt|keep kept|sleep slept|leave left|lose lost|spend spent|send sent|build built|' +
+  'lend lent|hear heard|hold held|stand stood|understand understood|win won|run ran|begin began begun|drink drank drunk|swim swam swum|sing sang sung|sit sat|fall fell fallen|do does did done|mean meant|learn learnt|' +
+  'child children childs|man men mans|woman women womans|person people persons|life lives|wife wives|foot feet|tooth teeth|good better best|bad worse worst').split('|').map(g => g.split(' '));
+const alike = (x, y) => stem(x) === stem(y) || near(x, y) || FORMS.some(g => [x, y].every(w => g.includes(w) || g.includes(stem(w))));
+const denies = words => words.some(w => /n't$|^(not|no|never)$/.test(w));      // (a "not" too many turns the meaning round)
+function sizeOf(m) {
+  const { a, b } = difference(m), x = a.filter(w => !LITTLE.test(w)), y = b.filter(w => !LITTLE.test(w)), said = String(m.size || '');
+  if (a.length < 5 && b.length < 5 && x.length < 3 && x.length === y.length && denies(a) === denies(b) && x.every((w, i) => alike(w, y[i]))) return 'small';
+  return /big|major|serious/i.test(said) ? 'big' : /small|minor|slip/i.test(said) || (a.length < 3 && b.length < 3) ? 'small' : 'big';
+}
+const ASK_SIZE = 'and its size: "small" or "big", as explained above';
 // Better words are for the simple ones: left to itself the AI likes to change the student's best words. (good: the words counted)
 const askBetter = (n, what, did) => 'suggest up to ' + n + ' better ' + what + ' where the vocabulary is basic, repeated or unnatural, never for one of ' +
   'the good words ("word" is what the student ' + did + ', "instead" is the better one); ';
@@ -379,7 +416,12 @@ const HOW_TO_MARK = 'How to mark: for each criterion, go through its descriptors
   'positive features the answer FULLY fits (an answer must fully fit the positive features of a band to get it; a feature ' +
   'marked "(limits)" keeps the band down). Give a WHOLE band for each criterion (as examiners do). Judge each criterion ONLY on ' +
   'its own features in the descriptors: a mistake counts in the one criterion it belongs to and never lowers the others, so ' +
-  'many small mistakes lower the language bands while strong ideas and organisation still get their own, higher bands. The ' +
+  'strong ideas and organisation still get their own, higher bands. Weigh the mistakes, do not just count them. A mistake is ' +
+  '"small" when everybody understands the sentence at once: an article, a plural or third-person -s, a preposition, an ending, ' +
+  'a comma, a spelling slip, a word that is only a little unnatural. It is "big" when the reader or listener has to stop, or ' +
+  'understands something else: words missing or in the wrong order so that the sentence falls apart, or a tense, a form or a ' +
+  'word that changes or hides the meaning. Small slips cost little and big mistakes cost much: an answer with four or five ' +
+  'small slips never gets a lower band than a similar one with two or three big mistakes. The ' +
   'bands are often different — never give the same band to all of them by habit, and never let one weak criterion pull the ' +
   'others down. Be realistic: the band a trained IELTS examiner would give, neither kinder nor harsher. Write each ' +
   'criterion\'s "comment" first, then its "band": in the comment (2–3 short sentences, simple English) say which features of ' +
@@ -523,18 +565,15 @@ function place(said, quote, start) {
   }
   return from < 0 ? null : [from, at];
 }
-// the words that a correction changes ("They was asking" → "They were asking": "was"), as a place in the text, or null
+// the words that a correction changes, as a place in the text, or null
 function changed(said, m) {
-  const p = place(said, m.wrong), a = plain(m.wrong).trim().split(' '), b = plain(m.right).trim().split(' ');
-  let from = p ? p[0] + 1 : 0;
-  while (a.length && a[0] === b[0]) { from += a.shift().length + 1; b.shift(); }
-  while (a.length && a[a.length - 1] === b[b.length - 1]) { a.pop(); b.pop(); }
-  return p && a.length ? [from, from + a.join(' ').length] : null;
+  const p = place(said, m.wrong), d = difference(m), from = p ? p[0] + 1 + d.from : 0;
+  return p && d.a.length ? [from, from + d.a.join(' ').length] : null;
 }
 // What the AI listed, looked for again in the student's own words. rows: the answers [{ text, question, used }]; used: what
 // was counted in that answer before (a whole test). most: how many mistakes the AI was asked for at most.
 function evidence(o, rows, most, whole) {
-  const slips = list(o.mistakes, most).filter(m => m && m.wrong && m.right && squash(m.wrong) !== squash(m.right)), earlier = rows.map(r => r.used || {});
+  const slips = fixMistakes(o.mistakes, most), full = slips.length >= most, earlier = rows.map(r => r.used || {});
   const texts = rows.map(r => { const said = plain(r.text); return { said, asked: plain(r.question), broken: slips.map(m => changed(said, m)).filter(Boolean) }; });
   // it is there, and not only where a mistake was made
   const there = (t, quote) => {
@@ -559,44 +598,63 @@ function evidence(o, rows, most, whole) {
     const m = re.exec(plain(s));
     if (m && there(texts[i], m[0])) grammar.push({ name, text: asWritten(s, m[0]) });
   } });
-  return { words: good.map(({ text, level }) => ({ text, level })), grammar, clean: whole ? cleanTest(earlier) : cleanSentences(rows, slips.filter(m => !m.kind || /gramm|punct/i.test(m.kind)), slips.length < most) };
+  const of = kind => slips.filter(m => m.kind === kind), sizes = xs => [xs.length, xs.filter(m => m.size === 'big').length];
+  return { words: good.map(({ text, level }) => ({ text, level })), grammar, clean: whole ? cleanTest(earlier) : cleanSentences(rows, of('grammar'), !full),
+    slips: { grammar: sizes(of('grammar')), lexical: sizes(of('lexical')) }, full, mistakes: slips.map(({ kind, ...m }) => m) };
 }
-// How many sentences have no grammar mistake → [11, 13], or null when it can't be told: the browser's own text has no full
-// stops, and an AI that lists as many mistakes as it may leaves some out.
+// How many sentences have no grammar mistake, and how many have a big one → [10, 13, 1] (10 and 1 of 13), or null when it
+// can't be told: the browser's own text has no full stops, and an AI that lists as many mistakes as it may leaves some out.
 function cleanSentences(rows, slips, all) {
   const text = rows.map(r => r.text).join('\n'), sentences = sentencesOf(text).map(plain).filter(s => words(s) > 1);
   if (!sentences.length || words(text) / sentences.length > 40) return null;
-  const bad = new Set();
-  slips.forEach((m, i) => { const at = sentences.findIndex(s => place(s, m.wrong)); bad.add(at < 0 ? 'x' + i : at); });
-  const clean = [Math.max(0, sentences.length - bad.size), sentences.length];
+  const bad = new Set(), big = new Set();
+  slips.forEach((m, i) => { const at = sentences.findIndex(s => place(s, m.wrong)), key = at < 0 ? 'x' + i : at; bad.add(key); if (m.size === 'big') big.add(key); });
+  const n = sentences.length, clean = [Math.max(0, n - bad.size), n, Math.min(n, big.size)];
   return all || clean[0] < clean[1] / 2 ? clean : null;
 }
 // The same for a whole test: added up from what was counted in its answers, when most of them have it
 function cleanTest(earlier) {
-  const known = earlier.map(u => list(u.clean, 2).map(Number)).filter(c => c.length === 2 && c[0] >= 0 && c[1] >= c[0]);
-  const sum = known.reduce((s, c) => [s[0] + c[0], s[1] + c[1]], [0, 0]);
+  const known = earlier.map(u => list(u.clean, 3).map(Number)).filter(c => c.length > 1 && c[0] >= 0 && c[1] >= c[0]);
+  const sum = known.reduce((s, c) => s.map((x, i) => x + (c[i] || 0)), [0, 0, 0]);
   return known.length >= earlier.length * 0.6 && sum[1] ? sum : null;
 }
-// The band that the facts and the lists earn for one criterion, in an answer of n words (0: nothing to say about it)
-function earned(key, facts, s, n) {
-  const yes = f => isTrue((facts || {})[f]), q = need(n), top = s.words.filter(w => w.level !== 'B2').length, points = s.words.length + top, kinds = s.grammar.length;
+// How much the mistakes of one criterion cost, in an answer of n words: a big one costs its whole sentence and a small slip
+// half of it. → t: sentences, big: with a big mistake, bad: with any, known: false when the AI's list is not complete
+function weigh(key, s, n) {
+  const c = s.clean, [all, big] = s.slips[key] || [0, 0], t = c ? c[1] : Math.max(1, Math.round(n / 15));
+  return c && key === 'grammar' ? { t, all, big: c[2], bad: t - c[0], known: true } : { t, all, big, bad: all, known: !s.full };
+}
+// The band that the facts and the lists earn for one criterion, in an answer of n words (0: nothing to say about it).
+// mild: as if its big mistakes were small slips
+function earned(key, facts, s, n, mild) {
+  const w = weigh(key, s, n), big = mild ? 0 : w.big, cost = big + (w.bad - big) / 2;
+  // (with only small slips the meaning is clear, whatever the AI says: that is what small means)
+  const yes = f => isTrue((facts || {})[f]) || (/^(mistakesRarelyConfuse|meaningClear)$/.test(f) && w.all > 0 && !big);
+  const q = need(n), top = s.words.filter(w => w.level !== 'B2').length, points = s.words.length + top, kinds = s.grammar.length;
   if (n < 20 || !(FACTS[key] || []).length || !FACTS[key].every(yes)) return 0;      // (a few words show nothing)
   if (key === 'lexical') return points >= q.words[1] && top >= q.top[1] && yes('preciseWords') ? 8 : points >= q.words[0] && top >= q.top[0] ? 7 : 6;
   if (key !== 'grammar') return 6;
-  // the listed mistakes say how many sentences are right; when the AI itself says "few", they have to say it clearly
-  const share = s.clean ? s.clean[0] / s.clean[1] : -1, often = yes('errorFreeOften'), strong = s.grammar.filter(g => !BASIC.includes(g.name)).length;
-  const range = i => kinds >= q.kinds[i] && strong >= q.strong[i];
-  return range(1) && yes('errorFreeMost') && (share < 0 || share >= 0.75) ? 8 : range(0) && (share < 0 ? often : share >= (often ? 0.5 : 0.7)) ? 7 : 6;
+  // an 8 when the mistakes cost no more than a fifth of the sentences, a 7 when no more than a quarter (with only small slips:
+  // 60% and 50% of the sentences are right)
+  const strong = s.grammar.filter(g => !BASIC.includes(g.name)).length, range = i => kinds >= q.kinds[i] && strong >= q.strong[i];
+  return range(1) && yes('errorFreeMost') && (!w.known || cost <= w.t / 5) ? 8 : range(0) && (w.known ? cost <= w.t / 4 : yes('errorFreeOften')) ? 7 : 6;
 }
-// The AI's mark of one criterion with what was counted, and lifted to what it earns: then its comment no longer names the
-// lower bands
+// The most that one criterion can get when there are two big mistakes or more. In over a tenth of the sentences they are not
+// the "occasional errors" of an 8, and in over a fifth not a 7 either; and they never get more than small slips would earn.
+function limit(key, facts, s, n) {
+  const w = weigh(key, s, n);
+  if (w.big < 2) return 9;
+  const mild = earned(key, facts, s, n, true);
+  return w.big > w.t / 5 ? 6 : w.big > w.t / 10 ? Math.min(7, Math.max(6, mild)) : mild > 7 ? 9 : 7;
+}
+// The AI's mark of one criterion with what was counted, lifted to what it earns, or lowered when big mistakes don't allow it:
+// then its comment no longer names the other bands
 const EARNED = { lexical: 'You use less common words and phrases well.', grammar: 'You use a range of grammar, and many sentences have no mistake.' };
 function markOf(key, c, facts, s, n) {
-  const m = fixCriterion(c), to = earned(key, facts, s, n);
-  if (m.band < to) {
-    m.band = to;
-    m.comment = m.comment.replace(new RegExp('[^.!?]*\\bband\\s*[1-' + to + ']\\b[^.!?]*[.!?]+', 'gi'), '').replace(/\s+/g, ' ').trim() || EARNED[key] || '';
-  }
+  const m = fixCriterion(c), most = limit(key, facts, s, n), to = Math.min(earned(key, facts, s, n), most);
+  const without = bands => m.comment.replace(new RegExp('[^.!?]*\\bband\\s*[' + bands + ']\\b[^.!?]*[.!?]+', 'gi'), '').replace(/\s+/g, ' ').trim();
+  if (m.band < to) { m.band = to; m.comment = without('1-' + to) || EARNED[key] || ''; }
+  else if (m.band > most) { m.band = most; m.comment = (without(most + 1 + '-9') + ' It is not higher because of the big mistakes: they make the meaning hard to follow.').trim(); }
   if (key === 'lexical') m.used = s.words.slice(0, 40);
   if (key === 'grammar') { m.used = s.grammar; if (s.clean) m.clean = s.clean; }
   return m;
@@ -626,21 +684,22 @@ async function checkWriting(q, env) {
     'or a wrong verb form is grammar, never word formation). Grammatical Range and Accuracy: the ' +
     'range of structures and their accuracy — this is where grammar mistakes (verb forms, tenses, agreement, articles, ' +
     'plurals, sentence structure, punctuation) count: see how many sentences are error-free (8: "the majority of sentences are ' +
-    'error-free", 7: "error-free sentences are frequent") and whether the mistakes make the meaning hard to follow (6: "rarely ' +
+    'error-free", 7: "error-free sentences are frequent"; a sentence with only a small slip is half right) and whether the ' +
+    'mistakes make the meaning hard to follow (6: "rarely ' +
     'impede communication", 5: "cause some difficulty for the reader"). ' +
     (task === 1 ? 'Task 1: without a clear overview of the main trends or differences ' + first + ' is 6 at most, and with no overview ' +
       'at all usually 5; numbers must match the chart; no opinions or reasons that are not in the data. '
       : 'Task 2: every part of the question must be answered; the position must be clear from the introduction to the conclusion; ' +
       'main ideas must be extended and supported. ') +
     'Never invent mistakes and never "correct" natural English. ' + ask.text +
-    'Then help the student: list every language mistake, the most important first (at most ' + most + ') — the student\'s words ' +
-    'exactly as written, the correction, a short reason, and its kind: "grammar" (also punctuation) or "words" (word choice, ' +
-    'word formation, spelling); ' + askBetter(8, 'words or phrases', 'wrote') +
+    'Then help the student: list every language mistake, the big ones first (at most ' + most + ') — the student\'s words ' +
+    'exactly as written, the correction, a short reason, its kind: "grammar" (also punctuation) or "words" (word choice, ' +
+    'word formation, spelling), ' + ASK_SIZE + '; ' + askBetter(8, 'words or phrases', 'wrote') +
     'give 2–3 specific strengths and exactly 3 tips for the next essay, each one concrete action; and write ' +
     '"improved": the student\'s own essay rewritten about one band higher — keep their ideas, position and paragraph order. ' +
     'Reply with JSON only, exactly: {' + ask.json + '"criteria":{"task":{"comment":"","band":0},"coherence":{"comment":"","band":0},' +
     '"lexical":{"comment":"","band":0},"grammar":{"comment":"","band":0}},"strengths":["",""],' +
-    '"mistakes":[{"wrong":"","right":"","why":"","kind":""}],"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
+    '"mistakes":[{"wrong":"","right":"","why":"","kind":"","size":""}],"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
   const prompt = 'IELTS Academic Writing Task ' + task + '\nQuestion:\n' + clip(q.prompt, 2000) +
     (q.chart ? '\n\nThe chart/diagram data (what the student sees):\n' + clip(q.chart, 3000) : '') +
     '\n\nThe student\'s answer (' + count + ' words; the minimum is ' + minWords + '):\n"""\n' + text + '\n"""';
@@ -651,7 +710,7 @@ async function checkWriting(q, env) {
     grammar: markOf('grammar', c.grammar, o.facts, shows, count) };
   return { result: {
     model: r.model, criteria, band: overall([criteria.task.band, criteria.coherence.band, criteria.lexical.band, criteria.grammar.band]),
-    words: count, minWords, strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better, text, shows.words),
+    words: count, minWords, strengths: fixList(o.strengths, 3, 300), mistakes: shows.mistakes, better: fixBetter(o.better, text, shows.words),
     tips: fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
   } };
 }
@@ -717,16 +776,16 @@ async function checkSpeaking(q, env, sound) {
     (pron ? '; how words sound counts only in Pronunciation' : '') + '. ' + ask.text +
     parts.map(p => PART_AIM[p]).join(' ') + ' ' +
     (research ? 'For Part 2 the student used a 10-minute "research mode" to prepare instead of the exam\'s 1 minute: mark the talk as it is, and say in the tips how it would sound with 1 minute. ' : '') +
-    'Then help the student: list ' + (whole ? 'the most important grammar and word-choice mistakes' : 'every grammar and word-choice mistake, the most important first') +
-    ' (at most ' + most + '), only what the student really said, word for word, corrected, with a short reason and its kind: "grammar" or ' +
-    '"words"; ' + askBetter(whole ? 8 : 5, 'words or idiomatic phrases', 'said') +
+    'Then help the student: list ' + (whole ? 'the most important grammar and word-choice mistakes' : 'every grammar and word-choice mistake, the big ones first') +
+    ' (at most ' + most + '), only what the student really said, word for word, corrected, with a short reason, its kind: "grammar" or ' +
+    '"words", ' + ASK_SIZE + '; ' + askBetter(whole ? 8 : 5, 'words or idiomatic phrases', 'said') +
     'give 2–3 strengths and exactly 3 tips' + (whole ? ' for the next test' : '') + ', each a concrete action. ' +
     (whole ? 'Leave "improved" empty. '
       : 'Write "improved": a band-7.5 version of the student\'s own ' + (one ? 'answer' : 'answers, one after another, each starting with its question number') +
         ', keeping their ideas and natural spoken style; make a very short answer as long as a good answer to that part should be. ') +
     'Reply with JSON only, exactly: {' + (listens ? '"heard":["' + (one ? '' : '","') + '"],' : '') +
     ask.json + '"criteria":{' + keys.map(k => '"' + k + '":{"comment":"","band":0}').join(',') + '},"strengths":["",""],' +
-    '"mistakes":[{"wrong":"","right":"","why":"","kind":""}],"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
+    '"mistakes":[{"wrong":"","right":"","why":"","kind":"","size":""}],"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
   const found = (xs, k) => list(xs, 30).map(x => squash(clip(x && x[k], 80))).filter(Boolean).join(', ') || 'none';
   const wpm = a => a.seconds > 3 ? Math.round(words(a.transcript) / a.seconds * 60) : 0;
   // With the recording, the browser's text is not even shown: in tests the smaller models copied it into "heard", mistakes
@@ -755,7 +814,7 @@ async function checkSpeaking(q, env, sound) {
   keys.forEach(k => { criteria[k] = markOf(k, o.criteria[k], o.facts, shows, heard ? words(heard.join(' ')) : total); });
   const result = {
     model: r.model, whole, criteria, band: overall(keys.map(k => criteria[k].band)),
-    strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better, said.map(x => x.text).join(' '), shows.words),
+    strengths: fixList(o.strengths, 3, 300), mistakes: shows.mistakes, better: fixBetter(o.better, said.map(x => x.text).join(' '), shows.words),
     tips: fixList(o.tips, 3, 300), improved: whole ? '' : clip(o.improved, 6000).trim()
   };
   if (heard && heard.length === answers.length) result.heard = heard;
@@ -959,8 +1018,9 @@ async function readRequest(request) {
 (() => {
   for (const re of FIND.map(k => k[1]).concat(...Object.values(KINDS))) for (const s of [' a ', ' b ']) re.test(s);
   const text = 'Last year she used to go there with her friend, and I said that it was a really good idea. We was happy because we could not do it any other way.';
-  const s = evidence({ goodWords: [{ text: 'good idea', level: 'B2' }], structures: [{ name: 'used to', text: 'she used to go' }], mistakes: [{ wrong: 'We was', right: 'We were', kind: 'grammar' }] }, [{ text, question: 'Why?' }], 8);
-  for (const k of ['lexical', 'grammar']) markOf(k, { band: 5, comment: 'It fits band 5.' }, { enoughWords: true, meaningClear: true, simpleAndComplex: true, mistakesRarelyConfuse: true }, s, 30);
+  const s = evidence({ goodWords: [{ text: 'good idea', level: 'B2' }], structures: [{ name: 'used to', text: 'she used to go' }], mistakes: [{ wrong: 'We was', right: 'We were', kind: 'grammar' }, { wrong: 'could not do it any other way', right: 'had no choice left', kind: 'words', size: 'big' }] }, [{ text, question: 'Why?' }], 8);
+  s.slips = { lexical: [2, 2], grammar: [2, 2] };
+  for (const k of ['lexical', 'grammar']) for (const band of [5, 9]) markOf(k, { band, comment: 'It fits band ' + band + '.' }, { enoughWords: true, meaningClear: true, simpleAndComplex: true, mistakesRarelyConfuse: true }, s, 30);
 })();
 
 const JOBS = ['writing', 'speaking', 'analyse', 'translate', 'topic', 'usage', 'save', 'load', 'diag'];

@@ -519,6 +519,11 @@ select.gapsel { width: auto; max-width: 230px; padding-inline-end: 34px; backgro
 .fixes del { color: var(--color-error); text-decoration-thickness: 1px; }
 .fixes ins { color: var(--color-success); font-weight: 500; text-decoration: none; }
 .fixes small, .better small { color: var(--color-ink-2); }
+.fixes small b { color: var(--color-ink); font-weight: 500; }
+.fix-group { display: grid; gap: var(--space-2xs); }
+.fix-group + .fix-group { margin-top: var(--space-lg); }
+.fix-group h3 { font: 500 var(--text-md)/1.4 var(--font-body); letter-spacing: 0; }
+.fix-group p { color: var(--color-ink-2); font-size: var(--text-sm); }
 .better li, .phrases li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-md); }
 .better s { color: var(--color-muted); text-decoration-thickness: 1px; }
 .better s::after { content: ""; display: inline-block; width: var(--space-xs); }
