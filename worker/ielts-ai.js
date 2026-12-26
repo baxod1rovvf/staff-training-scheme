@@ -271,6 +271,8 @@ async function askJson(env, system, prompt, temperature, opts) {
 // For marking: the answer must give a band for every criterion (and, with a recording, prove that it listened). A broken or
 // half answer is asked for once more, quietly, from another model (Google failing is not asked again: every model was tried
 // already).
+// "Say *how much* you **agree**" → without the stars: the site shows the texts as they are
+const noStars = v => typeof v === 'string' ? (v.includes('*') ? v.replace(/\*+([^*\n]+)\*+/g, '$1') : v) : Array.isArray(v) ? v.map(noStars) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, noStars(x)])) : v;
 async function askMarks(env, system, prompt, keys, opts) {
   opts = opts || {};
   const good = o => o && o.criteria && keys.every(k => band(o.criteria[k] && o.criteria[k].band) > 0) && (!opts.proof || opts.proof(o));
@@ -278,7 +280,7 @@ async function askMarks(env, system, prompt, keys, opts) {
   let r;
   for (let i = 0; i < 2 && Date.now() - t0 < 60000; i++) {
     r = await askJson(env, system, prompt, 0.2, { tokens: 12000, hedge: opts.hedge || MARK_HEDGE_SECONDS, marking: true, sound: opts.sound, avoid });
-    if (r.ok && good(r.json)) return r;
+    if (r.ok && good(r.json)) { r.json = noStars(r.json); return r; }
     if (!r.ok && !r.shape) return r;
     avoid.push(r.model);
   }
@@ -807,9 +809,9 @@ const COST = [0, 0.4, 0.5, 1, 1];
 // all, mild: the cost if the major ones were minor, known: false when the AI's list is not complete
 function weigh(key, s, n) {
   const c = key === 'grammar' && s.clean, { all, big, cost } = s.slips[key] || { all: 0, big: 0, cost: 0 }, t = c ? c[1] : Math.max(1, n / (key === 'grammar' ? 15 : 20));
-  if (!c) return { t, all, big, cost, mild: cost - big * (1 - COST[1]), known: !s.full };
+  if (!c) return { t, all, big, cost, mild: cost - big * (1 - COST[1]), mid: 0, known: !s.full };
   const mid = c[3] || 0, now = c[2] + mid * COST[2] + (t - c[0] - c[2] - mid) * COST[1];
-  return { t, all, big: c[2], cost: now, mild: now - c[2] * (1 - COST[1]), known: true };
+  return { t, all, big: c[2], cost: now, mild: now - c[2] * (1 - COST[1]), mid, known: true };
 }
 // The band that the facts and the lists earn for one criterion, in an answer of n words (0: nothing to say about it).
 // mild: as if its major mistakes were minor ones
@@ -819,6 +821,9 @@ function earned(key, facts, s, n, mild) {
   const yes = f => isTrue((facts || {})[f]) || (/^(mistakesRarelyConfuse|meaningClear)$/.test(f) && w.all > 0 && !big);
   const q = need(n), top = s.words.filter(w => w.level !== 'B2').length, points = s.words.length + top, kinds = s.grammar.length;
   if (n < 20 || !(FACTS[key] || []).length || !FACTS[key].every(yes)) return 0;      // (a few words show nothing)
+  // (two major mistakes or more, and with the moderate ones a quarter of the sentences: that is not "rarely", so the AI's own 5
+  // stays, whatever it answered)
+  if (big > 1 && big + w.mid >= w.t / 4) return 0;
   // (more than five word mistakes that cost over half of the sentences are "noticeable" or "frequent": that is the 5, if the AI says so)
   if (key === 'lexical' && w.all > 5 && cost > w.t / 2) return 0;
   // the 7 allows "only a few" spelling and word mistakes, the 8 "occasional" ones: in 250 words about six minor ones, or three
@@ -885,14 +890,18 @@ function fixProblems(a, task, text, share) {
   const add = (type, level, why, fix, where) => out.push({ type, criterion: type === 'Too short' ? 'task' : PROBLEMS[type][0], level, where: where || '', why, fix });
   if (share < 1) add('Too short', share >= 0.85 ? 2 : share >= 0.6 ? 3 : 4, 'Your answer has ' + words(text) + ' words. The minimum is ' + Math.round(words(text) / share) + '.', 'Plan enough ideas, and count your words before you finish.');
   if (task === 2 && paragraphs < 2 && words(text) > 120) add('Paragraphs', 3, 'The whole essay is one paragraph.', 'Write an introduction, one paragraph for each main idea and a conclusion, with an empty line between them.');
+  const whole = 'Question not answered', part = 'Part not answered';
   for (const p of list(a, 8)) {
-    const name = plain(p && p.type).trim(), type = name && (PROBLEM_NAMES.find(([, t]) => t === name) || PROBLEM_NAMES.find(([, t]) => name.length > 5 && (name.includes(t) || t.includes(name))) || [])[0], why = clip(p && p.why, 300).trim();
+    const name = plain(p && p.type).trim();
+    let type = name && (PROBLEM_NAMES.find(([, t]) => t === name) || PROBLEM_NAMES.find(([, t]) => name.length > 5 && (name.includes(t) || t.includes(name))) || [])[0], why = clip(p && p.why, 300).trim(), graded = /\d/.test(p && p.severity);
+    if (type === whole && !graded) type = part;      // (a careless model says it of any gap; the real thing comes with its severity)
     if (!type || !why || (PROBLEMS[type][1] && PROBLEMS[type][1] !== task)) continue;
     const quote = squash(clip(p.where, 200)).replace(/^["“]|["”]$/g, ''), where = quote && place(said, quote) ? quote : '';
-    if (out.some(x => x.type === type && (x.where === where || type === 'Paragraphs'))) continue;
+    if (out.some(x => x.type === type && (x.where === where || type === 'Paragraphs')) || (type === part && out.some(x => x.type === whole))) continue;
+    if (type === whole) for (let i = out.length; i--;) if (out[i].type === part) out.splice(i, 1);      // the same gap counts once
     let [, , low, high] = PROBLEMS[type];
     if ((type === 'Paragraphs' && paragraphs > 2) || (type === 'No clear overview' && / (overall|in general|generally|in summary|to summari[sz]e|to sum up|it (is|can be) (clear|evident|noticeable|clearly|seen)) /.test(said))) high = 2;
-    const n = /\d/.test(p.severity) ? Number(String(p.severity).match(/\d/)[0]) : low;
+    const n = graded ? Number(String(p.severity).match(/\d/)[0]) : low;
     add(type, Math.max(low, Math.min(high, n)), why, clip(p.fix, 300).trim(), where);
   }
   return out.sort((x, y) => y.level - x.level).slice(0, 8);

@@ -108,7 +108,8 @@ follow, or it says something else), *critical* (the meaning is lost, or the task
 highest severity, so an article is never major. No mistake has a fixed price: the worker compares what the mistakes cost with
 the length of the answer. A minor one costs 0.4 of a sentence, a moderate one half, a major one a whole sentence, so four or
 five minor ones never give a lower band than two or three major ones. Two or more major ones also set a top: 7 when they are
-in more than a tenth of the sentences, 6 when they are in a fifth (they never push a band below 6).
+in more than a tenth of the sentences, 6 when they are in a fifth (they never push a band below 6; but when a quarter of the
+sentences are hard to follow or unclear, the AI's own 5 is not lifted).
 
 What is not a mistake: British or American spelling, a natural repetition, a simple but right word, a matter of style (that
 goes to *Better words*), and anything the AI quotes that isn't in your essay. The same misspelling is listed once, with how
