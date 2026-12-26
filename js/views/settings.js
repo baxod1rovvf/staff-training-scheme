@@ -62,7 +62,7 @@
           const data = JSON.parse(r.result);
           if (!data || !data.attempts || !data.settings) throw new Error();
           if (!confirm('Replace your progress on this device with the backup?')) return;
-          data.settings.syncCode = s.syncCode; data.settings.aiUrl = s.aiUrl;
+          Object.assign(data.settings, { syncCode: s.syncCode, aiUrl: s.aiUrl, device: s.device });
           App.replaceState(data); App.save(); App.toast('Backup restored'); App.render();
         } catch (err) { App.toast('That is not a backup file'); }
       };

@@ -53,7 +53,33 @@
   };
 
   // ---------- sync: your whole progress (not voice recordings) saved under your private sync code ----------
-  let timer = null, busy = false;
+  // The main record is what the browser keeps in its main item (js/core.js), packed. Each box is a record of its own, sent
+  // once, before the main record that names it. (The free worker has 10 ms for a request. For progress as it is, that ends at
+  // about 1 million letters, a few weeks of practice. Like this a request needs about 1 ms, however much there is.)
+  // An older page can't read a packed record: it stops with an error, so it never saves its own copy over it.
+  const Pack = window.Pack, S = () => App.state.settings;
+  const recordOf = (code, name) => code.slice(0, 48) + 'x' + name;          // (the worker takes codes of up to 64 letters)
+  const sent = new Set();                                                  // the boxes sent since the page was opened
+  // S().knows says which saves are in a copy of your progress, { device: the time of its last one }. So two copies can be
+  // compared whatever the clocks say: one has all that the other has, or both have something of their own.
+  const has = (a, b) => Object.keys(b).every(d => (a[d] || 0) >= b[d]);
+  const knows = () => S().knows || { old: S().syncBase || 0 };             // (syncBase: older pages had one time for all)
+  const changed = () => (App.state.updatedAt || 0) > (S().synced || S().syncBase || 0);
+  const me = () => S().device || (S().device = 'd' + Math.random().toString(36).slice(2, 8));
+  async function read(code) {
+    const r = await App.ai.call({ job: 'load', code }, 30);
+    if (!r.data) return null;
+    const kind = (/^(gz|js):/.exec(r.data) || [])[1], main = JSON.parse(kind === 'gz' ? Pack.unzip(Pack.fromBase64(r.data.slice(3))) : kind ? r.data.slice(3) : r.data), its = (main.settings || {}).knows;
+    return { at: r.updatedAt, main, boxes: main.boxes || [], knows: kind && its ? its : Object.assign({}, its, { old: r.updatedAt }) };
+  }
+  // one after the other: a pull never comes in the middle of a push
+  let line = Promise.resolve();
+  const inLine = job => {
+    const p = line.then(() => App.sync.on() ? job(S().syncCode) : false).then(x => { App.sync.error = ''; return x; }, e => { App.sync.error = e.message; throw e; });
+    line = p.catch(() => {});
+    return p;
+  };
+  let timer = null;
   App.sync = {
     on() { return !!(App.state.settings.syncCode && App.ai.url()); },
     newCode() {
@@ -66,55 +92,65 @@
       clearTimeout(timer);
       timer = setTimeout(() => App.sync.push().catch(() => {}), 3000);
     },
-    // Saves this device's copy. If the other device saved since this one last synced (syncBase), its new things are
-    // taken in first — so a device that was left open on an old copy never wipes out what the other one did.
-    async push() {
-      if (!App.sync.on() || busy) return;
-      busy = true;
-      try {
-        const code = App.state.settings.syncCode;
-        const r = await App.ai.call({ job: 'load', code }, 30);
-        if (r.data && r.updatedAt > (App.state.settings.syncBase || 0)) take(r, true);
-        const at = Math.max(Date.now(), (r.updatedAt || 0) + 1);
-        App.state.updatedAt = at;
-        await App.ai.call({ job: 'save', code, updatedAt: at, data: JSON.stringify(App.state) }, 30);
-        Object.assign(App.state.settings, { lastSync: Date.now(), syncBase: at });
-        App.save(true);
-        App.sync.error = '';
-      } catch (e) { App.sync.error = e.message; throw e; }
-      finally { busy = false; }
-    },
-    // Takes the saved copy when the other device saved since this one last synced: as it is when this device has
-    // nothing new, merged with this device's copy when both have. force = take it as it is. → true when something changed
-    async pull(force) {
-      if (!App.sync.on()) return false;
-      try {
-        const r = await App.ai.call({ job: 'load', code: App.state.settings.syncCode }, 30);
-        App.sync.error = '';
-        const base = App.state.settings.syncBase || 0, mineNew = (App.state.updatedAt || 0) > base;
-        if (r.data && (force || r.updatedAt > base)) {
-          take(r, !force && mineNew);
-          if (!force && mineNew) App.sync.schedule();
-          return true;
-        }
-        if (!r.data || mineNew) App.sync.schedule();
-        return false;
-      } catch (e) { App.sync.error = e.message; throw e; }
-    }
+    // Saves this device's copy. What the other device saved since the last sync is taken in first, so a device that was
+    // left open on an old copy never wipes out what the other one did.
+    push: () => inLine(async code => {
+      await App.tidy();
+      const t = await read(code), there = new Set(t ? t.boxes : []);
+      if (t && news(t)) { await take(t, code); await App.tidy(); }
+      if (t && !unsaved(t)) { S().lastSync = Date.now(); App.save(true); return; }      // it has everything already
+      // (a copy with a hole in it must not replace the synced one)
+      if (App.boxes.lost().length) throw new Error('Some older results can’t be read here, so this device doesn’t save its copy. Replace it with the synced copy');
+      for (let name; (name = App.boxes.names().find(n => !there.has(n) && !sent.has(recordOf(code, n))));) {
+        await App.ai.call({ job: 'save', code: recordOf(code, name), updatedAt: Date.now(), data: 'gz:' + App.boxes.base64(name) }, 60);
+        sent.add(recordOf(code, name));
+      }
+      if (S().syncCode !== code) return;
+      const was = App.state.updatedAt || 0, at = App.state.updatedAt = Math.max(Date.now(), (t ? t.at : 0) + 1, was);
+      const now = { synced: at, knows: Object.assign({}, knows(), { [me()]: at }), syncBase: undefined }, text = App.boxes.text(Object.assign({}, S(), now));
+      await App.ai.call({ job: 'save', code, updatedAt: at, data: Pack.can ? 'gz:' + Pack.toBase64(await Pack.zip(text)) : 'js:' + text }, 60);
+      Object.assign(S(), now, { lastSync: Date.now() });
+      // (Another window may have saved meanwhile, and its copy came in here with an older time. A change that came with it is
+      // not in what was sent, so it still has to go.)
+      const more = App.boxes.arrived() > was;
+      App.state.updatedAt = Math.max(at, App.state.updatedAt || 0) + (more ? 1 : 0);
+      if (more) App.sync.schedule();
+      App.save(true);
+    }),
+    // Takes the saved copy when it has something this device doesn't know: as it is when this device has nothing of its
+    // own, merged with this device's copy when it has. force = take it as it is. → true when something was taken
+    pull: force => inLine(async code => {
+      const t = await read(code), some = !!t && (!!force || news(t));
+      if (some) await take(t, code, force);
+      if (!t || unsaved(t)) App.sync.schedule();
+      return some;
+    })
   };
-  // the synced copy r → this device (merged with this device's copy, or as it is); this device keeps its AI address,
-  // its sync code and any test it has not finished yet
-  function take(r, merge) {
-    const theirs = JSON.parse(r.data), mine = App.state, keep = { aiUrl: mine.settings.aiUrl, syncCode: mine.settings.syncCode, lastSync: Date.now(), syncBase: r.updatedAt };
-    let next;
-    if (merge) next = App.mergeStates(mine, theirs);
-    else {
-      next = theirs;
+  // is there something in the synced copy t that this device doesn't have? (also: a box that can't be read here)
+  const news = t => !has(knows(), t.knows) || App.boxes.lost().some(n => t.boxes.includes(n));
+  // and the other way round? (also: a save of this device that another one, made at the same moment, has replaced)
+  const unsaved = t => changed() || !has(t.knows, knows());
+  // the synced copy t → this device (as it is, or merged with this device's copy); this device keeps its AI address, its
+  // sync code and any test it has not finished yet
+  async function take(t, code, force) {
+    for (const name of App.boxes.lacks(t.boxes)) {
+      const r = await App.ai.call({ job: 'load', code: recordOf(code, name) }, 60);
+      if (!r.data || !App.boxes.put(name, r.data.slice(3))) throw new Error('Not all of the other device’s progress is there yet. It is tried again in two minutes');
+    }
+    if (S().syncCode !== code) return;
+    const merge = !force && unsaved(t), from = App.boxes.open(t.main), mine = App.state, theirs = from.state;
+    let next = theirs, all = t.knows;
+    if (merge) {
+      next = App.mergeStates(mine, theirs);
+      next.updatedAt++;                                                    // (it has to be saved in the sync)
+      all = App.newest(knows(), t.knows);
+    } else {
       next.attempts = next.attempts || {};
       Object.values(mine.attempts || {}).forEach(a => { if (!a.finishedAt && !next.attempts[a.id]) next.attempts[a.id] = a; });
     }
-    next.settings = Object.assign({}, merge ? mine.settings : theirs.settings, keep);
-    App.replaceState(next);
+    next.settings = Object.assign({}, merge ? mine.settings : theirs.settings, { aiUrl: mine.settings.aiUrl, syncCode: code, device: me(), lastSync: Date.now(), synced: t.at, knows: all });
+    delete next.settings.syncBase;
+    App.replaceState(next, from);
   }
   // coming back to the tab or window, and every 2 minutes while it is open: fetch what the other device saved
   let lastPull = 0;

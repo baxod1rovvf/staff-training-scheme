@@ -169,6 +169,7 @@ Speaking: `part`, `questions` (Part 2: `cueCard: { topic, points }`), `sample`, 
 |---|---|
 | `js/core.js` | helpers, saved progress, page switcher, band tables |
 | `js/plan.js` | the daily plan, streak, your synonyms from the tests (spaced review), quiz builder |
+| `js/pack.js` | packs and unpacks progress, and finds what is new in it |
 | `js/ai.js` | calls to the worker; sync |
 | `js/uzbek.js` | Uzbek translations: the select-a-word box and the Uzbek lines under words |
 | `js/ui.js` | passage highlighting, question inputs, charts, AI feedback, voice storage |
@@ -182,4 +183,13 @@ recordings is also kept under your private sync code in the worker's KV storage.
 since they last met, the two copies are merged (tests, days, words, articles read and the words you collected from both), so a
 device that was offline for a while never wipes what the other did; *Download from cloud* in Settings still takes the
 cloud copy as it is. Two windows open at once (the installed
-app and a browser tab) stay in step: when one saves, the other takes the new copy and redraws when you come back to it.
+app and a browser tab) stay in step: when one saves, the other takes the new copy and redraws when you come back to it. When
+both save at the same moment, the two copies are merged.
+
+Neither place has much room: a browser keeps about 5 million letters for a site, and the free worker has 10 ms for a request,
+which is used up at about 1 million. So when the main item (`ielts-daily.v1`) passes 400,000 letters, its older things are
+packed into a *box* of their own (`ielts-daily.box.<name>`), which never changes again; the main item names its boxes and has
+only what is new since. Half a year of heavy practice (10 million letters) takes about 2 million like this. The sync sends each
+box once, under a record of its own, and after that only the small main record, packed too. A backup file from Settings always
+has everything, unpacked. A page from before this change can't read the packed record: it says that syncing failed and changes
+nothing until it is reloaded.

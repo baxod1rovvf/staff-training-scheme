@@ -182,7 +182,7 @@
   };
 
   // ---------- saved progress ----------
-  const KEY = 'ielts-daily.v1';
+  const KEY = 'ielts-daily.v1', BOX = 'ielts-daily.box.';
   const fresh = () => ({
     version: 1, updatedAt: 0,
     settings: { examDate: '', targetBand: 7, aiUrl: '', syncCode: '', onboarded: false },
@@ -212,19 +212,161 @@
     s.settings = Object.assign(base.settings, s.settings);
     return s;
   };
+  // App.state always has all of your progress. What is written down is less: what has gathered is packed into boxes
+  // (js/pack.js), each an item of its own in the browser's storage, named by what is in it and never changed again. The
+  // main item (KEY) has what is new or different since then, `boxes` (their names, in order) and `gone` (what a box still
+  // has, but your progress no longer).
+  const Pack = window.Pack, FULL = 400000;      // letters: when the main item has more, its older things go into a box
+  let boxes = [], inBoxes = {}, lost = [];      // the names; all that is in them, put together; the ones that can't be read
+  const shelf = {};                             // name → the box as it is stored
+  // Two windows can save at the same moment. So the main item says which changes are in it (`windows`: the time of the last
+  // one of each window, for a day), and each window knows the same of what it has itself (marks). A copy that lacks something
+  // this window has is merged with it, never just taken.
+  const win = Math.random().toString(36).slice(2, 8);
+  let marks = {}, kept = 0;                     // (kept: this window's own mark when it last wrote its progress down)
+  const change = () => { marks = Object.assign({}, marks, { [win]: Math.max(Date.now(), (marks[win] || 0) + 1) }); };
+  const recent = m => Object.fromEntries(Object.entries(m).filter(([, t]) => t > Date.now() - 864e5));
+  const lacks = (a, b) => Object.entries(recent(b)).some(([w, t]) => (a[w] || 0) < t);        // is there something in b that isn't in a?
+  // the newer time of each
+  App.newest = (a, b) => { const o = Object.assign({}, a); Object.keys(b || {}).forEach(k => { o[k] = Math.max(o[k] || 0, b[k]); }); return o; };
+  const growing = s => { const o = {}; Pack.PARTS.forEach(k => { if (s[k]) o[k] = s[k]; }); return o; };
+  // the text in a box, or null when it isn't here or can't be read
+  const boxText = name => {
+    try {
+      const p = shelf[name] || localStorage.getItem(BOX + name), t = p ? Pack.unzip(Pack.fromLetters(p)) : '';
+      if (!t || Pack.nameOf(t) !== name) return null;
+      shelf[name] = p;
+      return t;
+    } catch (e) { return null; }
+  };
+  // your progress as it is written down (more: `windows`, or other settings for the synced copy)
+  const written = more => {
+    const out = Object.assign({}, App.state, more), gone = [];
+    if (boxes.length) {
+      Pack.PARTS.forEach(k => { delete out[k]; });
+      Object.assign(out, Pack.news(growing(App.state), inBoxes, gone), { boxes });
+      if (gone.length) out.gone = gone;
+    }
+    return JSON.stringify(out);
+  };
+  // the other way: what was written down, with its boxes → { state, boxes, inBoxes, lost, windows }
+  const putTogether = main => {
+    const names = Array.isArray(main.boxes) ? main.boxes : [], gone = main.gone, windows = main.windows || {};
+    delete main.boxes; delete main.gone; delete main.windows;
+    if (!names.length) return { state: main, boxes: [], inBoxes: {}, lost: [], windows };
+    const mine = !lost.length && boxes.length <= names.length && boxes.every((n, i) => n === names[i]) ? boxes.length : 0;   // open already
+    const more = names.slice(mine), gap = [], all = more.length ? Pack.copy(mine ? inBoxes : {}) : inBoxes;
+    more.forEach(n => { const t = boxText(n); if (t) Pack.add(all, JSON.parse(t)); else gap.push(n); });
+    return { state: Object.assign(main, Pack.add(Pack.copy(all), growing(main), gone)), boxes: more.length ? names : boxes, inBoxes: all, lost: gap, windows };
+  };
+  const use = w => { boxes = w.boxes; inBoxes = w.inBoxes; lost = w.lost; return w.state; };
   App.load = () => {
     let s = null;
     try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { s = null; }
-    return normal(s);
+    if (!s || typeof s !== 'object') return normal(null);
+    s = putTogether(s); marks = s.windows;
+    return normal(use(s));
   };
   App.state = App.load();
   let seen = localStorage.getItem(KEY);   // the copy of your progress this window last wrote or took in
+  let took = 0, later = 0, soon = 0, tidying = null, behind = false, arrived = 0;
+  // Takes in what another window has written (again: also when this window has seen it).
+  // → what became of it: '' (nothing new), 'older' (it only lacks something), 'taken' or 'merged'
+  const others = (text, again) => {
+    if (!text || (text === seen && !again)) return '';
+    let o; try { o = JSON.parse(text); } catch (e) { return ''; }
+    if (!o || typeof o !== 'object') return '';
+    const merge = lacks(o.windows || {}, marks);
+    if (merge && o.windows && !lacks(marks, o.windows)) return 'older';
+    o = putTogether(o);
+    let state = use(o);
+    if (merge) {
+      const knows = (state.settings || {}).knows;
+      state = App.mergeStates(App.state, state);
+      if (knows) state.settings = Object.assign({}, state.settings, { knows: App.newest(state.settings.knows, knows) });
+      state.updatedAt = Math.max(Date.now(), state.updatedAt + 1);         // (neither window has sent all of this to the sync)
+      if (App.sync) App.sync.schedule();
+    }
+    App.adoptState(state);
+    seen = text; marks = merge ? App.newest(marks, o.windows) : o.windows; behind = true;
+    arrived = Math.max(arrived, App.state.updatedAt || 0);
+    return merge ? 'merged' : 'taken';
+  };
+  const write = () => {
+    clearTimeout(later); later = 0;
+    const t = performance.now();
+    others(localStorage.getItem(KEY));    // (the other window saved at the same moment, or this one was asleep: nothing is written over)
+    const windows = recent(marks), text = written({ windows });
+    const put = () => {
+      boxes.forEach(n => { if (shelf[n] && !(BOX + n in localStorage)) localStorage.setItem(BOX + n, shelf[n]); });
+      localStorage.setItem(KEY, text);
+    };
+    try { put(); } catch (e) { sweep(true); put(); }        // (no room: boxes that nothing uses any more go at once)
+    seen = text; kept = marks[win] || 0;  // (only now: when there is no room, the older copy must not look like news)
+    took = performance.now() - t;
+  };
+  const store = () => {
+    try { write(); } catch (e) { App.tidy(); return; }       // no room for it as it is: packed it may fit
+    if (seen.length > FULL && !soon && !App.guardText()) soon = setTimeout(() => { soon = 0; App.tidy(); }, 3000);
+  };
   // quiet = a small automatic change (e.g. today's plan was made): saved here, but doesn't count as "newer" for sync.
   App.save = (quiet) => {
-    if (!quiet) App.state.updatedAt = Date.now();
-    try { seen = JSON.stringify(App.state); localStorage.setItem(KEY, seen); }
-    catch (e) { App.toast('Could not save: the browser storage is full'); }
+    // (the time only goes up: this device's clock may be behind, and something new must never look older than the last sync)
+    if (!quiet) App.state.updatedAt = Math.max(Date.now(), (App.state.updatedAt || 0) + 1);
+    change();
+    // where writing it down takes long, it isn't done at every letter you type but now and then, and when you leave
+    if (quiet && took > 12) later = later || setTimeout(store, took * 20); else store();
     if (!quiet && App.sync) App.sync.schedule();
+  };
+  const atOnce = () => { if (later) store(); };
+  window.addEventListener('pagehide', atOnce);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') atOnce(); });
+
+  // Puts what has gathered into boxes, one after the other, until the main item is small. What you did in the last day waits,
+  // because it still changes (its analysis, your notes). A box is only used when it opens again to exactly the same text.
+  const fillBoxes = async () => {
+    for (let most = 60; Pack.can && most; most--) {
+      const names = boxes, size = written().length, day = Date.now() - 864e5;
+      if (size < FULL) return;
+      const more = Object.assign({}, Pack.news(growing(App.state), inBoxes, []));
+      if (more.attempts && size < 3 * FULL) more.attempts = Object.fromEntries(Object.entries(more.attempts).filter(([, a]) => ((a && (a.finishedAt || a.startedAt)) || 0) < day));
+      const piece = Pack.copy(Pack.split(more, FULL)[0]), text = JSON.stringify(piece) || '';
+      if (text.length < FULL / 4) return;
+      const name = Pack.nameOf(text), box = Pack.toLetters(await Pack.zip(text));
+      if (boxes !== names) continue;                        // another copy of your progress came in meanwhile: look again
+      shelf[name] = box;
+      if (boxText(name) !== text) { delete shelf[name]; throw new Error('A box did not open again'); }
+      boxes = names.concat(name); inBoxes = Pack.add(Pack.copy(inBoxes), piece);
+      try { write(); } catch (e) { /* still too much: the next box makes it smaller */ }
+    }
+  };
+  App.tidy = () => tidying || (tidying = fillBoxes().catch(e => console.warn(e)).then(() => {
+    tidying = null;
+    if ((marks[win] || 0) > kept) try { write(); } catch (e) { App.toast('Could not save: the browser storage is full'); }
+  }));
+  // Boxes that nothing uses any more are thrown away, but only when they were unused five minutes ago too: another window
+  // may just be making or opening them.
+  let unused = [];
+  const sweep = all => {
+    let main; try { main = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return; }
+    const used = new Set(boxes.concat(main.boxes || [])), now = Object.keys(localStorage).filter(k => k.startsWith(BOX) && !used.has(k.slice(BOX.length)));
+    now.filter(k => all || unused.includes(k)).forEach(k => localStorage.removeItem(k));
+    unused = now;
+  };
+  setInterval(() => sweep(), 300000);
+  // for the sync (js/ai.js)
+  App.boxes = {
+    names: () => boxes, lost: () => lost, open: putTogether, text: settings => written({ settings }),
+    arrived: () => arrived,               // (the newest updatedAt that came in from another window)
+    lacks: names => (names || []).filter(n => !shelf[n] && !boxText(n)),
+    base64: name => Pack.toBase64(Pack.fromLetters(shelf[name])),
+    // a box that came from the sync → true when it is the right one
+    put(name, base64) {
+      shelf[name] = Pack.toLetters(Pack.fromBase64(base64));
+      if (!boxText(name)) { delete shelf[name]; return false; }
+      if (BOX + name in localStorage) try { localStorage.setItem(BOX + name, shelf[name]); } catch (e) { /* (the one here could not be read) */ }
+      return true;
+    }
   };
   // Takes in a whole other copy of your progress (another window, the other device, a backup) *in place*: the objects the
   // page you are on is using stay the same objects, so nothing it does afterwards is lost. A test you are in the middle of
@@ -244,7 +386,8 @@
     }
     intoPlace(App.state, s);
   };
-  App.replaceState = s => { App.adoptState(s); seen = JSON.stringify(App.state); localStorage.setItem(KEY, seen); };
+  // from: the boxes it was put together from (none: a whole copy, like a backup; it starts without boxes)
+  App.replaceState = (s, from) => { if (from) use(from); else s = use(putTogether(s)); App.adoptState(s); change(); store(); };
 
   // Two copies of your progress that BOTH changed since the devices last synced → one copy with everything from both:
   // every test, day, synonym, article read and its words. (A thing removed on one device while the other changed
@@ -254,7 +397,7 @@
   const tried = x => (x.finishedAt ? 100 : 0) + (x.review ? (x.review.done ? 10 : 0) + (x.review.maxStep || 0) : 0) + (x.ai ? 5 : 0) +
     (Array.isArray(x.answers) ? x.answers.filter(y => y && y.fb).length : 0);
   App.mergeStates = (mine, theirs) => {
-    mine = normal(JSON.parse(JSON.stringify(mine))); theirs = normal(JSON.parse(JSON.stringify(theirs)));
+    mine = normal(Pack.copy(mine)); theirs = normal(Pack.copy(theirs));
     const out = Object.assign({}, theirs, mine);
     // (the notepad of an analysis: the notes written last, whichever device got further with the rest)
     const wrote = x => (x.review && x.review.notesAt) || 0;
@@ -296,9 +439,8 @@
 
   // Two windows of the site at once (the installed app and a browser tab) each hold a copy of your progress. When the
   // other one saves, this one takes its copy at once, so it never shows an old day (yesterday's article on today's
-  // writing) or writes its old copy over the new one. The page is drawn again when you come back to this window.
-  let behind = false;
-  // the article you are reading keeps its place, and a video must not start again from the beginning
+  // writing) or writes its old copy over the new one. The page is drawn again when you come back to this window, but
+  // the article you are reading keeps its place, and a video must not start again from the beginning.
   const playing = () => !!App.$('.pod-player iframe');
   App.stays = () => /^#\/articles\/./.test(App.currentHash) || playing();
   const catchUp = () => {
@@ -306,20 +448,20 @@
     behind = false;
     App.render();
   };
+  // text: what the message about it says. When both windows save at the same moment, only one of the two copies stays in the
+  // storage, but each window still gets the message about the other one's.
   const takeOther = text => {
-    let s; try { s = JSON.parse(text); } catch (e) { return; }
-    if (!s || typeof s !== 'object') return;
-    App.adoptState(s);
-    seen = text; behind = true;
-    if (document.visibilityState === 'hidden' || !document.hasFocus()) catchUp();
+    const how = [others(text), others(localStorage.getItem(KEY), lost.length)];
+    if (how.includes('merged') || how[1] === 'older') store();
+    if (behind && (document.visibilityState === 'hidden' || !document.hasFocus())) catchUp();
   };
-  window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) takeOther(e.newValue); });
+  window.addEventListener('storage', e => { if (e.key === KEY) takeOther(e.newValue); });
   // a window put to sleep by the browser may have missed a save: compare when it wakes up
-  const check = () => { const t = localStorage.getItem(KEY); if (t && t !== seen) takeOther(t); catchUp(); };
+  const check = () => { takeOther(); catchUp(); };
   window.addEventListener('focus', check);
   window.addEventListener('pageshow', e => { if (e.persisted) check(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
-  App.resetState = () => { const keep = App.state.settings; App.state = fresh(); App.state.settings = Object.assign(App.state.settings, { aiUrl: keep.aiUrl }); App.save(); };
+  App.resetState = () => { const keep = App.state.settings; App.state = fresh(); App.state.settings = Object.assign(App.state.settings, { aiUrl: keep.aiUrl }); use(putTogether({})); App.save(); sweep(true); };
   App.attemptsOf = (testId, finishedOnly) => Object.values(App.state.attempts)
     .filter(a => a.testId === testId && (!finishedOnly || a.finishedAt)).sort((a, b) => a.startedAt - b.startedAt);
   App.attemptsBySkill = skill => Object.values(App.state.attempts)
@@ -402,9 +544,11 @@
     let left = files.length;
     const done = () => {
       if (App.words && App.words.prune) App.words.prune();
-      if (App.sync) App.sync.pull().then(changed => { if (changed) App.words.prune(); if (changed && !App.guardText() && !playing()) App.render(); }).catch(() => {});
+      if (App.sync) App.sync.pull().then(changed => { if (changed) App.words.prune(); if (changed && !App.guardText() && !playing()) App.render(); }).catch(() => {})
+        .then(() => { if (lost.length) App.toast('Some older results can’t be read here. Restore your last backup in Settings'); });
       window.addEventListener('hashchange', App.render);
       App.render();
+      if (seen && seen.length > FULL) setTimeout(App.tidy, 3000);
     };
     if (!left) return done();
     files.forEach(f => {
