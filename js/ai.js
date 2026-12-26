@@ -21,10 +21,13 @@
     // Can the worker listen to a recording? (one from before 2026-12-22b only reads the transcript)
     hears: able(status => App.ai.listens(status)),
     // Does it count the good words and the kinds of grammar in an answer? (since 2026-12-26a) Does it also tell small slips
-    // from big mistakes, so that its marks are fair? (since 2026-12-26c)
+    // from big mistakes, so that its marks are fair? (since 2026-12-26c) Does it sort the mistakes of an essay into the four
+    // criteria (spelling: Lexical Resource), each with its severity? (since 2026-12-26d)
     tallies: status => !!status && Number(status.counts) >= 1,
     weighs: status => !!status && Number(status.counts) >= 2,
+    sorts: status => !!status && Number(status.counts) >= 3,
     fair: able(status => App.ai.weighs(status)),
+    exact: able(status => App.ai.sorts(status)),
     // sound: a recording to listen to (base64 of a WAV). It goes after the JSON, on its own line, so the worker can pass it
     // on without unpacking it.
     async call(body, seconds, sound) {

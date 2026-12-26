@@ -98,7 +98,7 @@
   const FAIR = { ready: Date.UTC(2026, 11, 21, 13, 34), since: Date.UTC(2026, 11, 22, 16, 10) };
   const RULE = 'It let grammar mistakes pull down all four marks, even when the ideas were good.';
   App.remark.kinds.writing = {
-    noun: 'essay', unit: 'essay', from: '', always: true,
+    noun: 'essay', unit: 'essay', from: '', always: true, sorts: true,
     doing: 'reading your essay again',
     old: a => a.finishedAt < FAIR.since,
     why: list => (list.some(a => a.finishedAt < FAIR.ready) ? 'marked by the old checker. ' : 'perhaps marked by the old checker. ') + RULE,

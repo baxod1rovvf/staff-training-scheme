@@ -2,7 +2,8 @@
 //  - Speaking (until 22 December 2026): it read only the browser's text, which is often misheard;
 //  - Writing (until 21 December 2026): grammar mistakes pulled down all four criteria;
 //  - both (until 26 December 2026): the less common words and the kinds of grammar in an answer were not counted, and a small
-//    slip cost as much as a big mistake.
+//    slip cost as much as a big mistake;
+//  - Writing (until 26 December 2026): a spelling mistake could count in Grammar, and nothing said where a mistake counts.
 // The Progress page offers the old ones that count in an estimate (the last 3); each test and essay has a button of its own.
 // One marking runs at a time, and it goes on while you look at other pages. The old marks stay until the new ones are there.
 //
@@ -12,6 +13,7 @@
 //   left(a)       how many answers of a half-done marking are left (0 = not started)
 //   ready(ids)    → the ids that can be marked on this device; notReady: what to say when there are none
 //   always        its button is there for new marks too
+//   sorts         its mistakes are sorted into the four criteria
 //   and the words: noun, unit, doing, from, why(list), line(a)
 (function () {
   const App = window.App, esc = App.esc;
@@ -23,12 +25,12 @@
   const marked = a => !!a.finishedAt && !!a.ai && a.ai.band > 0;
   const kindOf = a => a && App.getTest(a.testId) ? kinds[a.skill] : null;
   // the first two reasons are gone once it was marked again; the others are seen in the marks: they don't say what was
-  // counted, or how big the mistakes are
+  // counted, how big the mistakes are, or in which criterion they count
   const unfair = (k, a) => !a.remarkedAt && k.old(a);
-  const counted = a => Array.isArray(((a.ai.criteria || {}).lexical || {}).used), weighed = a => (a.ai.mistakes || []).every(m => m.size);
-  const isOld = a => { const k = kindOf(a); return !!k && marked(a) && (unfair(k, a) || !counted(a) || !weighed(a)); };
-  const missing = list => list.every(counted) ? 'before the AI looked at how big each mistake is.' : 'before the AI counted your less common words and your grammar.';
-  const OUTDATED = 'Your AI checker is an older version: it doesn’t look at how big a mistake is. Redeploy it (paste the new worker file in Cloudflare and press Deploy), then try again.';
+  const counted = a => Array.isArray(((a.ai.criteria || {}).lexical || {}).used), weighed = a => (a.ai.mistakes || []).every(m => m.size), sorted = a => (a.ai.mistakes || []).every(m => m.criterion);
+  const isOld = a => { const k = kindOf(a); return !!k && marked(a) && (unfair(k, a) || !counted(a) || !weighed(a) || (!!k.sorts && !sorted(a))); };
+  const missing = list => !list.every(counted) ? 'before the AI counted your less common words and your grammar.' : !list.every(weighed) ? 'before the AI looked at how big each mistake is.' : 'before each mistake was counted in the right criterion (spelling belongs to Lexical Resource).';
+  const outdated = k => 'Your AI checker is an older version: it doesn’t ' + (k.sorts ? 'sort your mistakes into the four criteria' : 'look at how big a mistake is') + '. Redeploy it (paste the new worker file in Cloudflare and press Deploy), then try again.';
   const left = a => { const k = kindOf(a); return k && k.left ? k.left(a) : 0; };
   const still = n => count(n, 'answer') + ' still ' + (n === 1 ? 'has' : 'have') + ' the old marks.';
   const button = (ids, text, quiet) => '<button class="btn small' + (quiet ? ' ghost' : '') + '" data-remark="' + esc(ids.join(',')) + '"' + (queue ? ' disabled' : '') + '>' + text + '</button>';
@@ -42,8 +44,8 @@
     tell();
     let n = 0;
     try {
-      const good = await App.ai.fair(true);      // (a worker that weighs mistakes also hears recordings and counts good words)
-      if (!good) return end({ why: good === null ? 'The AI checker could not be reached. Check the internet and try again.' : OUTDATED });
+      const good = await (k.sorts ? App.ai.exact : App.ai.fair)(true);      // (a worker that weighs or sorts mistakes also hears recordings and counts good words)
+      if (!good) return end({ why: good === null ? 'The AI checker could not be reached. Check the internet and try again.' : outdated(k) });
       const go = k.ready ? await k.ready(ids) : ids;
       if (!go.length) return end({ why: k.notReady });
       q.ids = go;

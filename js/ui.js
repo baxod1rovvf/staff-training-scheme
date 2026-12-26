@@ -236,7 +236,7 @@
   };
 
   // ---------- AI feedback (writing and speaking) ----------
-  const CRIT = { task: 'Task achievement / response', coherence: 'Coherence & cohesion', lexical: 'Lexical resource', grammar: 'Grammatical range & accuracy' };
+  const CRIT = { task: 'Task Response', coherence: 'Coherence and Cohesion', lexical: 'Lexical Resource', grammar: 'Grammatical Range and Accuracy' };
   // Speaking: always the four official criteria, in the official order, each with its band and the reason. Pronunciation can
   // only be marked from the recording; without it the card says why there is no band.
   const SPOKEN = { fluency: 'Fluency and Coherence', lexical: 'Lexical Resource', grammar: 'Grammatical Range and Accuracy', pronunciation: 'Pronunciation' };
@@ -252,39 +252,66 @@
       : bare ? '<p><b>Good words:</b> ' + esc(used.map(w => w.text).join(', ')) + '</p>'
       : '<div class="counted"><p><b>Good words counted: ' + used.length + '</b></p><ul class="counted-words">' + used.map(w => '<li>' + esc(w.text) + '</li>').join('') + '</ul></div>',
     grammar: (used, c, bare) => {
-      // [10, 13, 1]: 10 of 13 sentences are right and 1 has a big mistake (older marks have only the first two numbers)
-      const [right, all, big] = c.clean || [], have = (n, what) => n > 0 ? n + (n === 1 ? ' has ' : ' have ') + what : '';
-      const rest = [have(all - right - big, 'only a small slip'), have(big, 'a big mistake')].filter(Boolean);
-      const clean = all ? right + ' of ' + all + ' sentences have no grammar mistake' + (rest.length ? (rest.length > 1 ? ', ' : ' and ') + rest.join(' and ') : '') + '.' : '';
+      // [10, 13, 1, 0]: 10 of 13 sentences are right, 1 has a major mistake and 0 a moderate one (older marks: only small and
+      // big ones, and before that only the first two numbers)
+      const [right, all, big, mid] = c.clean || [], have = (n, what) => n > 0 ? n + (n === 1 ? ' has ' : ' have ') + what : '', now = mid != null;
+      const rest = [have(all - right - big - (mid || 0), now ? 'only a minor one' : 'only a small slip'), have(mid, 'a moderate one'), have(big, now ? 'a major one' : 'a big mistake')].filter(Boolean);
+      const clean = all ? right + ' of ' + all + ' sentences have no grammar mistake' + (rest.length > 1 ? ', ' + rest.slice(0, -1).join(', ') : '') + (rest.length ? ' and ' + rest[rest.length - 1] : '') + '.' : '';
       return bare ? (used.length ? '<p><b>Good grammar:</b> ' + esc(used.map(g => g.name).join(', ')) + '</p>' : '')
         : '<div class="counted"><p><b>Kinds of grammar counted: ' + used.length + '</b></p>' + (used.length ? '<ul class="counted-grammar">' + used.map(g => '<li><b>' + esc(g.name) + '</b> <span>“' + esc(start(g.text)) + '”</span></li>').join('') + '</ul>' : '') + (clean ? '<p>' + clean + '</p>' : '') + '</div>';
     }
   };
   const counted = (k, c, bare) => c && COUNTED[k] && Array.isArray(c.used) ? COUNTED[k](c.used, c, bare) : '';
+  // Which mistakes lowered this criterion: every one counts in one criterion only (a worker from 26 December 2026d or later;
+  // older marks don't say it)
+  const sorted = r => (r.mistakes || []).every(m => m.criterion) && (!!r.problems || (r.mistakes || []).length > 0);
+  const countedHere = (r, k) => {
+    if (!sorted(r) || k === 'pronunciation' || (r.checked && !r.whole)) return '';      // (an average of some answers has only its worst mistakes)
+    const all = (r.problems || []).concat(r.mistakes || []).filter(m => m.criterion === k), kinds = {};
+    if (!all.length) return '<p>No mistakes were counted here.</p>';
+    all.forEach(m => { kinds[m.type] = (kinds[m.type] || 0) + (m.times || 1); });
+    const n = Object.values(kinds).reduce((s, x) => s + x, 0), worst = all.slice().sort((x, y) => y.level - x.level)[0], quote = worst.wrong || worst.where;
+    return '<p><b>Mistakes counted here: ' + n + '.</b> ' + Object.keys(kinds).sort((x, y) => kinds[y] - kinds[x]).map(t => esc(t) + (kinds[t] > 1 ? ' (' + kinds[t] + ')' : '')).join(', ') + '.' + (all.length > 1 && worst.level > 1 ? ' The most serious: ' + (quote ? '“' + esc(start(quote)) + '”' : esc(worst.type.toLowerCase())) + '.' : '') + '</p>';
+  };
   App.spokenCrits = (r, bare) => '<div class="crits">' + Object.keys(SPOKEN).map((k, i) => {
     const c = (r.criteria || {})[k];
     if (!c && k !== 'pronunciation') return '';
-    return '<div class="crit' + (c ? '' : ' off') + '"><div class="crit-head"><span>' + (i + 1) + '. ' + SPOKEN[k] + '</span><b>' + App.bandText(c ? c.band : 0) + '</b></div>' + (c ? App.level(c.band) : '') + '<p>' + esc(c ? c.comment : DEAF[r.deaf] || DEAF.text) + '</p>' + counted(k, c, bare) + '</div>';
+    return '<div class="crit' + (c ? '' : ' off') + '"><div class="crit-head"><span>' + (i + 1) + '. ' + SPOKEN[k] + '</span><b>' + App.bandText(c ? c.band : 0) + '</b></div>' + (c ? App.level(c.band) : '') + '<p>' + esc(c ? c.comment : DEAF[r.deaf] || DEAF.text) + '</p>' + counted(k, c, bare) + (bare || !c ? '' : countedHere(r, k)) + '</div>';
   }).join('') + '</div>';
   // (note: a line about the marks themselves, such as "mark it again": it stands right under the band)
   App.feedbackHTML = (r, note) => {
-    const crits = r.criteria && r.criteria.fluency ? App.spokenCrits(r) : '<div class="crits">' + Object.keys(r.criteria || {}).map(k => '<div class="crit"><div class="crit-head"><span>' + esc(CRIT[k] || k) + '</span><b>' + App.bandText(r.criteria[k].band) + '</b></div>' + App.level(r.criteria[k].band) + '<p>' + esc(r.criteria[k].comment) + '</p>' + counted(k, r.criteria[k]) + '</div>').join('') + '</div>';
+    // why this band: one comment, or what is good, what is weak and what the next band needs
+    const why = c => { const parts = [['Good', c.good], ['Weak', c.weak], ['For the next band', c.next]].filter(p => p[1]); return parts.length ? parts.map(p => '<p><b>' + p[0] + ':</b> ' + esc(p[1]) + '</p>').join('') : '<p>' + esc(c.comment) + '</p>'; };
+    const crits = r.criteria && r.criteria.fluency ? App.spokenCrits(r) : '<div class="crits">' + Object.keys(r.criteria || {}).map(k => '<div class="crit"><div class="crit-head"><span>' + esc(critName(k, r)) + '</span><b>' + App.bandText(r.criteria[k].band) + '</b></div>' + App.level(r.criteria[k].band) + why(r.criteria[k]) + counted(k, r.criteria[k]) + countedHere(r, k) + '</div>').join('') + '</div>';
     const li = a => a.map(t => '<li>' + esc(t) + '</li>').join('');
     return '<section class="fb">' +
-      App.bandHead(r.band, 'estimated band', r.words ? r.words + ' words' + (r.minWords && r.words < r.minWords ? ', under ' + r.minWords + '!' : '') : '') + (note || '') +
+      App.bandHead(r.band, 'estimated band', r.words ? r.words + ' words' + (r.minWords && r.words < r.minWords ? ', under ' + r.minWords + '!' : '') : '') + (note || '') + (r.summary ? '<p>' + esc(r.summary) + '</p>' : '') +
       crits +
       (r.strengths && r.strengths.length ? '<h2>What you did well</h2><ul class="good">' + li(r.strengths) + '</ul>' : '') +
-      App.fixesHTML(r.mistakes) + App.betterHTML(r) +
+      App.fixesHTML(r.mistakes, false, r) + App.betterHTML(r) +
       (r.tips && r.tips.length ? '<h2>Next time</h2><ol class="tips">' + li(r.tips) + '</ol>' : '') +
       (r.improved ? '<details class="improved"><summary>Your answer, one band higher</summary><div class="essay">' + esc(r.improved).replace(/\n/g, '<br>') + '</div></details>' : '') +
       '</section>';
   };
   // the mistakes (what you wrote, what is right, why) and the better words, in every kind of feedback
-  // (bare: a short list under one answer). A big mistake costs much more than a small slip, so they stand apart and the big
-  // ones come first; older marks don't say which is which
-  App.fixesHTML = (list, bare) => {
-    if (!list || !list.length) return '';
-    const ul = ms => '<ul class="fixes">' + ms.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + (bare && m.size === 'big' ? '<b>Big mistake.</b> ' : '') + esc(m.why) + '</small></li>').join('') + '</ul>';
+  // (bare: a short list under one answer; r: the whole result, whose problems with the task and the organisation belong here
+  // too). They stand in groups, the most serious first, and each one says what it is and in which criterion it counts. Older
+  // marks know only big mistakes and small slips, and the oldest ones not even those
+  const critName = (k, r) => k === 'task' && r && r.minWords === 150 ? 'Task Achievement' : CRIT[k] || SPOKEN[k] || k;
+  const LEVELS = [['critical', 'The meaning is lost, or the task is not done.'], ['major', 'The meaning is hard to follow, or a part of the task is missing.'], ['moderate', 'We understand you, but it is less clear, exact or natural.'],
+    ['minor', 'Everybody understands you here.'], ['tiny', 'Too small to change a mark.']];
+  App.fixesHTML = (list, bare, r) => {
+    const all = ((r && r.problems) || []).concat(list || []);
+    if (!all.length) return '';
+    const swap = m => '<span class="swap"><del>' + esc(m.wrong) + '</del> <ins>' + esc(m.right) + '</ins></span>';
+    if (all.every(m => m.criterion)) {
+      if (bare) return '<ul class="fixes">' + all.map(m => '<li>' + swap(m) + '<small><b>' + esc(m.type) + (m.level > 2 ? ', a major mistake' : '') + '.</b> ' + esc(m.why) + '</small></li>').join('') + '</ul>';
+      const row = m => '<li><small><b>' + esc(m.type) + '</b> in ' + esc(critName(m.criterion, r)) + (m.times > 1 ? ', ' + m.times + ' times' : '') + '</small>' +
+        (m.fix != null ? (m.where ? '<span>“' + esc(m.where) + '”</span>' : '') + '<span>' + esc(m.why) + '</span>' + (m.fix ? '<ins>' + esc(m.fix) + '</ins>' : '')
+          : swap(m) + '<small>' + esc(m.why) + '</small>') + '</li>';
+      return '<h2>Mistakes to fix</h2>' + LEVELS.map(([name, what], i) => { const ms = all.filter(m => m.level === 4 - i); return ms.length ? '<div class="fix-group"><h3>' + ms.length + ' ' + name + ' mistake' + (ms.length === 1 ? '' : 's') + '</h3><p>' + what + '</p><ul class="fixes">' + ms.map(row).join('') + '</ul></div>' : ''; }).join('');
+    }
+    const ul = ms => '<ul class="fixes">' + ms.map(m => '<li>' + swap(m) + '<small>' + (bare && m.size === 'big' ? '<b>Big mistake.</b> ' : '') + esc(m.why) + '</small></li>').join('') + '</ul>';
     const group = (size, name, one, many) => { const ms = list.filter(m => m.size === size), n = ms.length; return n ? '<div class="fix-group"><h3>' + n + ' ' + name + (n === 1 ? '</h3><p>' + one : 's</h3><p>' + many) + '</p>' + ul(ms) + '</div>' : ''; };
     return bare ? ul(list) : '<h2>Mistakes to fix</h2>' + (list.every(m => m.size)
       ? group('big', 'big mistake', 'It makes the meaning hard to follow, so it costs the most.', 'They make the meaning hard to follow, so they cost the most.') +

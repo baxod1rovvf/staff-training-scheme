@@ -516,6 +516,7 @@ select.gapsel { width: auto; max-width: 230px; padding-inline-end: 34px; backgro
 .fixes, .better, .phrases { padding: 0; list-style: none; }
 .fixes li, .better li, .phrases li { max-width: none; padding-block: var(--space-sm); border-top: 1px solid var(--color-rule); }
 .fixes li { display: grid; gap: var(--space-3xs); }
+.swap { display: flex; flex-wrap: wrap; gap: 0 var(--space-sm); }
 .fixes del { color: var(--color-error); text-decoration-thickness: 1px; }
 .fixes ins { color: var(--color-success); font-weight: 500; text-decoration: none; }
 .fixes small, .better small { color: var(--color-ink-2); }
