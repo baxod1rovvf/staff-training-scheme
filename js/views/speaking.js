@@ -746,7 +746,7 @@
     if (!x.fb || (failed && !x.again)) return failed;
     const r = x.fb;
     return failed + '<div class="fbmini"><div class="fbmini-head"><span class="bandpill">' + App.bandText(r.band) + '</span><span class="small muted">this answer</span></div>' + App.spokenCrits(r, true) +
-      App.fixesHTML((r.mistakes || []).slice(0, 4), true) + App.betterHTML((r.better || []).slice(0, 4), true) +
+      App.fixesHTML((r.mistakes || []).slice(0, 4), true) + App.betterHTML(r, true) +
       (r.tips && r.tips.length ? '<p class="small"><b>Tip:</b> ' + esc(r.tips[0]) + '</p>' : '') +
       (r.improved ? '<details><summary class="small">The same answer, a band higher</summary><p class="essay small">' + esc(r.improved) + '</p></details>' : '') + '</div>';
   }
@@ -981,7 +981,7 @@
         : !(ai && ai.whole) && canAsk && a.answers.length ? '<p class="small whole-note">' + (ai ? 'This band is the average of your answers. ' : '') + '<button class="btn small" id="markWhole">Mark the whole test together</button></p>' : '';
       const head = ai ? '<section class="fb">' + App.bandHead(ai.band, 'estimated speaking band', ai.whole ? 'the whole test marked together, as the examiner does (' + ai.checked + ' answers)' : 'the average of ' + ai.checked + ' checked answer' + (ai.checked === 1 ? '' : 's')) + (App.remark.now(a.id) || (App.remark.isOld(a) && strict(a) && !a.wholeChecking && !a.wholeError) ? '' : wholeLine) + App.remark.line(a) +
         App.spokenCrits(ai) +
-        App.fixesHTML(ai.mistakes) + App.betterHTML(ai.better) +
+        App.fixesHTML(ai.mistakes) + App.betterHTML(ai) +
         (ai.tips.length ? '<h2>Next time</h2><ol class="tips">' + ai.tips.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>' : '') + '</section>'
         : '<div class="card"><h2>AI feedback</h2><p class="muted">' + (pending || a.wholeChecking ? '<span class="spinner"></span> Checking your answers…' : 'No answer could be checked yet. Fix the transcripts below (the browser may have misheard), then check again.') + '</p>' + (a.wholeChecking ? '' : wholeLine) + '</div>';
       const card = x => {

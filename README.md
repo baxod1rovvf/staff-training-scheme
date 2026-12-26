@@ -88,7 +88,8 @@ finds by itself), counts them, and never lets the band be lower than what they e
 | **Lexical Resource** | enough words for the topic, and the meaning is clear | + enough less common words (about 4 of level C1 in a 2-minute talk or an essay; two of B2 count as one) | + twice as many, and nearly every word is exact |
 | **Grammatical Range and Accuracy** | simple and complex sentences, and mistakes rarely confuse | + enough kinds of grammar (5 or 6 in a 2-minute talk or an essay, half of them not basic), and half of the sentences without a mistake | + four more kinds, and three quarters of the sentences without a mistake |
 
-It only lifts a band: when the AI itself gives more, that stays. The result shows what was counted.
+It only lifts a band: when the AI itself gives more, that stays. The result shows what was counted, and *Better words* are
+only for your simple words, never for one that was counted as good.
 
 **Old marks.** The AI's first marks were too strict: until 21 December 2026 grammar mistakes in an essay pulled down all four
 criteria, until 22 December it read only the browser's text of a speaking test, and until 26 December good words and grammar

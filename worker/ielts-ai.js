@@ -49,7 +49,7 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-26a';
+const VERSION = '2026-12-26b';
 const HEARS = 2;                 // it listens to recordings (1 = the first try, whose "heard" could be a copy of the browser's text)
 const COUNTS = 1;                // it counts the good words and the grammar in an answer
 const DEFAULT_MODEL = 'gemini-flash-latest';
@@ -283,8 +283,17 @@ async function askMarks(env, system, prompt, keys, opts) {
 const fixList = (a, n, len) => list(a, n).map(t => clip(t, len)).filter(Boolean);
 const fixMistakes = a => list(a, 10).map(m => ({ wrong: clip(m && m.wrong, 500), right: clip(m && m.right, 500), why: clip(m && m.why, 300) }))
   .filter(m => m.wrong && m.right && squash(m.wrong) !== squash(m.right));
-const fixBetter = a => list(a, 10).map(b => ({ word: clip(b && b.word, 80), instead: clip(b && b.instead, 80), why: clip(b && b.why, 200) }))
-  .filter(b => b.word && b.instead);
+// Better words are for the simple ones: left to itself the AI likes to change the student's best words. (good: the words counted)
+const askBetter = (n, what, did) => 'suggest up to ' + n + ' better ' + what + ' where the vocabulary is basic, repeated or unnatural, never for one of ' +
+  'the good words ("word" is what the student ' + did + ', "instead" is the better one); ';
+const fixBetter = (a, text, good) => {
+  let rows = list(a, 10).map(b => ({ word: clip(b && b.word, 80), instead: clip(b && b.instead, 80), why: clip(b && b.why, 200) }))
+    .filter(b => plain(b.word).trim() && plain(b.instead).trim() && plain(b.word) !== plain(b.instead));
+  // (a small model sometimes swaps the two sides of the whole list: the student's word is the one that is in the answer)
+  const said = plain(text), swapped = b => !place(said, b.word) && !!place(said, b.instead);
+  if (rows.filter(swapped).length > rows.filter(b => place(said, b.word)).length) rows = rows.map(b => swapped(b) ? { word: b.instead, instead: b.word, why: b.why } : b);
+  return rows.filter(b => { const word = plain(b.word), to = plain(b.instead); return !good.some(w => { const g = plain(w.text); return g.includes(word) || (word.includes(g) && !to.includes(g)); }); });
+};
 const fixCriterion = c => ({ band: band(c && c.band), comment: clip(c && c.comment, 600) });
 
 // ---------- The official band descriptors (IELTS Writing, May 2023; IELTS Speaking), written out for the AI ----------
@@ -405,11 +414,12 @@ const DONE = '(?!(?:[a-z]*[^r]eed|breed|hundred|limited|mixed|advanced|skilled|q
   'kept known laid learnt led left lit lost made meant met paid proven ridden risen said seen sent shown shot slept sold sought spent spoken stood stolen struck sung swum taken taught thought thrown ' +
   'told torn understood woken won worn written') + ')';
 const DONE2 = '(?:' + DONE + '|' + any('become come cost cut hit hurt let put read run set shut spread') + ')';
+const DOING = '(?!' + any('interesting amazing boring exciting challenging tiring surprising annoying confusing relaxing frustrating disappointing nothing something anything everything during') + ' )[a-z]{2,}ing';
 // The kinds of grammar that show range, and what a quote must have in it to be one (so a wrong name doesn't count)
 const with2 = s => new RegExp("(?: (?:" + s.split(' ').join('|') + "))(?: [a-z']+){0,2} " + DONE2 + ' ');      // (up to two words between)
 const HAVE = /\b(have|has|haven't|hasn't)\b|'(ve|s)\b/, WOULD = /\b(would|could|might|wouldn't|couldn't)\b|'d\b/, IF_WOULD = /\b(if|would|could|might|wouldn't|couldn't)\b|'d\b/, ING = /\w{2}ing\b/;
 const KINDS = {
-  'used to': [/\bused? to\b/], 'going to': [/\b(going to|gonna)\b/], 'present perfect': [with2("have has haven't hasn't [a-z]+'ve [a-z]+'s")], 'present perfect continuous': [HAVE, /\bbeen\b/, ING],
+  'used to': [/\bused? to\b/], 'going to': [/\b(going to|gonna)\b/], 'present perfect': [with2("have has haven't hasn't [a-z]+'ve [a-z]+'s"), new RegExp('^(?!.* been ' + DOING + ' )')], 'present perfect continuous': [HAVE, /\bbeen\b/, ING],
   'past perfect': [with2("had hadn't [a-z]+'d")], 'past continuous': [/\b(was|were|wasn't|weren't)\b/, ING], 'future perfect or continuous': [/\b(will|won't|have|be)\b|'ll\b/],
   'passive': [with2("am is are was were be been being get gets got isn't aren't wasn't weren't [a-z]+'(?:m|s|re)")], 'relative clause': [], 'first conditional': [/\b(if|unless)\b/], 'second conditional': [WOULD, new RegExp("^(?!.* have(?: [a-z']+)? " + DONE2 + ' )')],
   'third conditional': [IF_WOULD, with2("had hadn't have [a-z]+'d [a-z]+'ve")], 'mixed conditional': [IF_WOULD],
@@ -431,7 +441,6 @@ const FIND = (() => {
     'discuss ask answer call invite believe wait leave come bring keep put turn continue improve develop prepare practise practice participate focus organise organize celebrate graduate happen increase ' +
     'decrease rise fall cost lead cause create replace affect disappear solve face end look wear agree avoid enjoy struggle argue fight cry laugh dream collect draw paint sing dance exercise train');
   const past = 'had(?!' + adv + ' ' + DONE2 + ' )|' + any("were was could didn't weren't wasn't went got knew saw came became took gave made won lost found met spent spoke lived") + '|[a-z]{2,}ed';
-  const ing = "(?!" + any('interesting amazing boring exciting challenging tiring surprising annoying confusing relaxing frustrating disappointing nothing something anything everything during') + ' )[a-z]{2,}ing';
   const have = "(?<! " + any("would could should might must may will to do does did not don't doesn't didn't wouldn't couldn't shouldn't won't can't cannot i'll you'll he'll she'll we'll they'll it'll i'd") +
     adv + ')', has = "(?:have|has|haven't|hasn't|i've|you've|we've|they've)", would = "(?:would|could|might|wouldn't|couldn't|[a-z]+'d)", some = n => "(?:[a-z0-9']+ ){1," + n + '}?';
   // (the parts of a conditional; not "she asked if…", "I'll see if…")
@@ -440,7 +449,7 @@ const FIND = (() => {
   const kinds = {
     'used to': '(?<! ' + any("am is are was were be been being get gets got getting isn't aren't wasn't weren't i'm you're we're they're he's she's it's") + "(?: not| still| also| quite| so| never| already| often| [a-z]+ly)?) (?:used|didn't use|did not use) to (?:" + verb + '|work|sleep) ',
     'going to': " (?:am|is|are|was|were|isn't|aren't|wasn't|weren't|[a-z]+'(?:m|re|s))" + adv + ' (?:going to|gonna) ' + verb + ' ',
-    'present perfect continuous': have + ' (?:' + has + "|[a-z]+'s)" + adv + ' been' + adv + ' ' + ing + ' ',
+    'present perfect continuous': have + ' (?:' + has + "|[a-z]+'s)" + adv + ' been' + adv + ' ' + DOING + ' ',
     'present perfect': have + ' (?:' + has + adv + ' (?!been' + adv + ' [a-z]{2,}ing )' + DONE2 + "|[a-z]+'s" + adv + ' been(?!' + adv + ' [a-z]{2,}ing)) ',
     'past perfect': "(?<! (?:if|wish|wished|only|unless)(?: [a-z']+){1,3}) (?:(?:had|hadn't)" + adv + ' ' + DONE2 + "|(?:i|you|he|she|we|they|it)'d" + adv + ' ' + DONE + ') ',
     'third conditional': ' ' + iff + hadDone + gap + would + ' ' + haveDone + '| ' + would + ' ' + haveDone + gap + iff + hadDone,
@@ -626,8 +635,8 @@ async function checkWriting(q, env) {
     'Never invent mistakes and never "correct" natural English. ' + ask.text +
     'Then help the student: list every language mistake, the most important first (at most ' + most + ') — the student\'s words ' +
     'exactly as written, the correction, a short reason, and its kind: "grammar" (also punctuation) or "words" (word choice, ' +
-    'word formation, spelling); suggest up to 8 better words or phrases where the vocabulary is basic, repeated or ' +
-    'unnatural; give 2–3 specific strengths and exactly 3 tips for the next essay, each one concrete action; and write ' +
+    'word formation, spelling); ' + askBetter(8, 'words or phrases', 'wrote') +
+    'give 2–3 specific strengths and exactly 3 tips for the next essay, each one concrete action; and write ' +
     '"improved": the student\'s own essay rewritten about one band higher — keep their ideas, position and paragraph order. ' +
     'Reply with JSON only, exactly: {' + ask.json + '"criteria":{"task":{"comment":"","band":0},"coherence":{"comment":"","band":0},' +
     '"lexical":{"comment":"","band":0},"grammar":{"comment":"","band":0}},"strengths":["",""],' +
@@ -642,7 +651,7 @@ async function checkWriting(q, env) {
     grammar: markOf('grammar', c.grammar, o.facts, shows, count) };
   return { result: {
     model: r.model, criteria, band: overall([criteria.task.band, criteria.coherence.band, criteria.lexical.band, criteria.grammar.band]),
-    words: count, minWords, strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better),
+    words: count, minWords, strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better, text, shows.words),
     tips: fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
   } };
 }
@@ -710,7 +719,7 @@ async function checkSpeaking(q, env, sound) {
     (research ? 'For Part 2 the student used a 10-minute "research mode" to prepare instead of the exam\'s 1 minute: mark the talk as it is, and say in the tips how it would sound with 1 minute. ' : '') +
     'Then help the student: list ' + (whole ? 'the most important grammar and word-choice mistakes' : 'every grammar and word-choice mistake, the most important first') +
     ' (at most ' + most + '), only what the student really said, word for word, corrected, with a short reason and its kind: "grammar" or ' +
-    '"words"; suggest up to ' + (whole ? 8 : 5) + ' better words or idiomatic phrases; ' +
+    '"words"; ' + askBetter(whole ? 8 : 5, 'words or idiomatic phrases', 'said') +
     'give 2–3 strengths and exactly 3 tips' + (whole ? ' for the next test' : '') + ', each a concrete action. ' +
     (whole ? 'Leave "improved" empty. '
       : 'Write "improved": a band-7.5 version of the student\'s own ' + (one ? 'answer' : 'answers, one after another, each starting with its question number') +
@@ -746,7 +755,7 @@ async function checkSpeaking(q, env, sound) {
   keys.forEach(k => { criteria[k] = markOf(k, o.criteria[k], o.facts, shows, heard ? words(heard.join(' ')) : total); });
   const result = {
     model: r.model, whole, criteria, band: overall(keys.map(k => criteria[k].band)),
-    strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better),
+    strengths: fixList(o.strengths, 3, 300), mistakes: fixMistakes(o.mistakes), better: fixBetter(o.better, said.map(x => x.text).join(' '), shows.words),
     tips: fixList(o.tips, 3, 300), improved: whole ? '' : clip(o.improved, 6000).trim()
   };
   if (heard && heard.length === answers.length) result.heard = heard;

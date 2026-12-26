@@ -271,7 +271,7 @@
       App.bandHead(r.band, 'estimated band', r.words ? r.words + ' words' + (r.minWords && r.words < r.minWords ? ', under ' + r.minWords + '!' : '') : '') + (note || '') +
       crits +
       (r.strengths && r.strengths.length ? '<h2>What you did well</h2><ul class="good">' + li(r.strengths) + '</ul>' : '') +
-      App.fixesHTML(r.mistakes) + App.betterHTML(r.better) +
+      App.fixesHTML(r.mistakes) + App.betterHTML(r) +
       (r.tips && r.tips.length ? '<h2>Next time</h2><ol class="tips">' + li(r.tips) + '</ol>' : '') +
       (r.improved ? '<details class="improved"><summary>Your answer, one band higher</summary><div class="essay">' + esc(r.improved).replace(/\n/g, '<br>') + '</div></details>' : '') +
       '</section>';
@@ -279,7 +279,13 @@
   // the mistakes (what you wrote, what is right, why) and the better words, in every kind of feedback
   // (bare: a short list under one answer)
   App.fixesHTML = (list, bare) => list && list.length ? (bare ? '' : '<h2>Mistakes to fix</h2>') + '<ul class="fixes">' + list.map(m => '<li><del>' + esc(m.wrong) + '</del><ins>' + esc(m.right) + '</ins><small>' + esc(m.why) + '</small></li>').join('') + '</ul>' : '';
-  App.betterHTML = (list, bare) => list && list.length ? (bare ? '' : '<h2>Better words</h2>') + '<ul class="better">' + list.map(b => '<li><span><s>' + esc(b.word) + '</s> <b>' + esc(b.instead) + '</b>' + (bare ? '' : ' <small>' + esc(b.why) + '</small>') + '</span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '';
+  // (r: the whole result. A better word is for a simple one: what would replace a word counted as good is left out)
+  const flat = t => ' ' + App.norm(t).replace(/-/g, ' ') + ' ';
+  App.betterHTML = (r, bare) => {
+    const good = (((r.criteria || {}).lexical || {}).used || []).map(w => flat(w.text));
+    const list = (r.better || []).filter(b => { const word = flat(b.word), to = flat(b.instead); return !good.some(g => g.includes(word) || (word.includes(g) && !to.includes(g))); }).slice(0, bare ? 4 : undefined);
+    return list.length ? (bare ? '' : '<h2>Better words</h2>') + '<ul class="better">' + list.map(b => '<li><span><s>' + esc(b.word) + '</s> <b>' + esc(b.instead) + '</b>' + (bare ? '' : ' <small>' + esc(b.why) + '</small>') + '</span>' + App.saveBtn(b.instead) + '</li>').join('') + '</ul>' : '';
+  };
 
   // "+ Save" under the AI's better words and a test's useful phrases: into your word bank (Progress → Words)
   App.saveBtn = text => '<button type="button" class="link save-word" data-word="' + esc(text) + '" title="Save to my word bank"' +
