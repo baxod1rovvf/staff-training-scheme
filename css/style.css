@@ -591,16 +591,21 @@ select.gapsel { width: auto; max-width: 230px; padding-inline-end: 34px; backgro
 .kit-words li span, .mywords li span { color: var(--color-ink-2); font-size: var(--text-sm); }
 .kit-words .used { background: var(--color-shade) var(--water) 40% 30% / 260px auto; }
 .kit-words .used::before { content: ""; width: 0.95em; height: 0.95em; background: currentColor; -webkit-mask: var(--sign-tick) center / contain no-repeat; mask: var(--sign-tick) center / contain no-repeat; }
-/* recording: the sign, and a pool that fills while you speak */
-.rec { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-lg); font-weight: 500; }
-.rec .dot { flex: none; width: 16px; height: 16px; border-radius: var(--radius-pill); background: var(--color-error); }
-.rec:not(.wait) .dot { animation: recording 1.6s var(--ease-in-out) infinite; }
+/* recording: the sign, and a pool that fills while you speak. The ring around the sign grows with your voice */
+.rec { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-sm); font-size: var(--text-lg); font-weight: 500; }
+.rec .dot { position: relative; flex: none; width: 16px; height: 16px; border-radius: var(--radius-pill); background: var(--color-error); }
+.rec:not(.wait, .ear) .dot { animation: recording 1.6s var(--ease-in-out) infinite; }
+.rec.ear .dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--color-error); opacity: 0.25; scale: calc(1 + 1.1 * var(--loud, 0)); transition: scale var(--dur-micro) linear; }
+.rec.mute { color: var(--color-error); }
 .rec.wait { color: var(--color-ink-2); }
 .rec.wait .dot { border: 2px solid var(--color-edge); background: none; }
 @keyframes recording { 50% { opacity: 0.35; } }
 .talk { height: 84px; border-radius: var(--radius-inner); }
 .talk > i { position: relative; display: block; height: 100%; background: var(--color-paper-2); translate: var(--to, 0%) 0; transition: translate 0.3s linear; }
 .exam.speaking .page > .live { min-height: 1.45em; margin-top: var(--space-sm); }
+.mic-help { display: grid; justify-items: start; gap: var(--space-sm); }
+.mic-help > #micBox, .mic-help .field { width: min(100%, 26rem); }
+.mic-help:empty, #micBox:empty, #micNote:empty { display: none; }
 .redten { display: grid; justify-items: center; gap: var(--space-sm); padding: var(--space-xl) var(--space-lg); border-radius: var(--radius-card); background: var(--color-error); color: var(--color-light); text-align: center; }
 .redten p { font-size: var(--text-lead); }
 .redten b { font: 300 var(--text-figure)/0.9 var(--font-display); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
@@ -889,6 +894,7 @@ section > .row + .muted { margin-top: var(--space-md); }
   .pod-cols { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 40rem) {
+  .btn.big { max-width: 100%; padding-inline: var(--space-lg); }
   /* the first Start button is on the first screen, above the menu */
   .page.today { padding-top: var(--space-md); }
   .today .page-head { gap: var(--space-xs); margin-bottom: var(--space-md); }

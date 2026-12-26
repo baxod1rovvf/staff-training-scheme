@@ -37,11 +37,12 @@ Funnel Display 400 for headings (300 for one very big number a page), Funnel San
 The redesign (December 2026) kept every sentence of the site. Only signs that joined words were written out. Exam texts, articles and the AI's comments were left alone.
 - Arrows left the links and buttons: "Next question →" is "Next question", "← Articles" is "All articles", "Practise them →" is "Practise them". The same for Podcasts, "The article" ("Back to the article"), "Next: synonym quiz", "Go to Part 2", "Finish the test", "Finish this answer", "I've finished", "Open the analysis" and "Practise".
 - Ticks and player signs are drawn, not typed: "I've read it", "I've watched it", "Play", "Play again", "Pause", "Listen to this bit".
-- A dot between two facts became a comma, a colon or a gap: "9 min, 3 pages", "Task 1, title", "Computer voice, 24 lines", "Prep, 1 minute", "Research mode, 10 minutes", "Reading: Matching headings", "Part 1, question 1 of 11", "Speaking full test analysis", "EDUNEST Reading, Day 1".
+- A dot between two facts became a comma, a colon or a gap: "9 min, 3 pages", "Task 1, title", "Computer voice, 24 lines", "Prep, 1 minute", "Research mode, 10 minutes", "Reading: Matching headings", "Part 1, question 1 of 10", "Speaking full test analysis", "EDUNEST Reading, Day 1".
 - A dash became a comma, a colon or a full stop: "Read it first: today's…", "under 250!", "I'm ready, start now", "Recording, speak now", "Try to use at least 3", "Paste the code from your other device", "Practise this type next", "it's the clearest way", "Could not save: the browser storage is full". "Questions 1–6" is "Questions 1 to 6"; "Choose…" stands where a field had "—".
 - Shorter: "Helpers optional" is "Helpers" with "Optional." beside it; "Synonym review · 1 of 1" is a heading and a count; "old → new" in Better words is the old word struck through and the new one; the tag "Today" says "Today's article" or "Today's podcast".
 - Plain signs for signs: "✕" is "×", "≈" in the quiz is "=", "✨" and "⚙" are gone ("the gear").
 - Straight apostrophes in the site's own lines are curly.
+- New on 26 December 2026, for the microphone: "Opening the microphone…", "Recording. I can hear you", "I can't hear you", "The microphone stopped", "Answer now" (ends the examiner's voice), "Start this answer again", "Answer again", "I couldn't hear you", and one line for each thing that can stop a microphone (blocked, not found, used by another program). Each says what to do next.
 - Left out: the four skill icons beside the skills' names, the week strip on Today (the lane shows the same days), and one placeholder that repeated its label.
 
 ## Motion

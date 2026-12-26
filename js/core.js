@@ -191,7 +191,8 @@
     attempts: {},      // id → one try at a test (any skill)
     words: {},         // id → a synonym pair from a test's analysis (spaced review; your word bank is reading.mine)
     customTests: {},   // tests made in the Constructor
-    drafts: {}         // unfinished writing, by test id
+    drafts: {},        // unfinished writing, by test id
+    asked: {}          // Speaking: a Part 1 question or a cue card → when you were last asked it (js/views/speaking.js)
   });
   const normal = s => {
     const base = fresh();
@@ -239,6 +240,7 @@
       const mine = App.state;
       Object.values(mine.attempts || {}).forEach(a => { if (!a.finishedAt) s.attempts[a.id] = a; });
       s.drafts = Object.assign({}, s.drafts, mine.drafts);
+      s.asked = both(mine.asked || {}, s.asked, Math.max);
     }
     intoPlace(App.state, s);
   };
@@ -267,6 +269,7 @@
     out.analysis = both(mine.analysis, theirs.analysis, (a, b) => (b.at || 0) > (a.at || 0) ? b : a);
     out.customTests = both(mine.customTests, theirs.customTests, a => a);
     out.drafts = both(mine.drafts, theirs.drafts, a => a);
+    out.asked = both(mine.asked, theirs.asked, Math.max);
     if (mine.reading || theirs.reading) {
       const ra = mine.reading || {}, rb = theirs.reading || {};
       out.reading = Object.assign({}, rb, ra, {
