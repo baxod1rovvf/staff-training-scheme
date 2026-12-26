@@ -605,7 +605,7 @@ select.gapsel { width: auto; max-width: 230px; padding-inline-end: 34px; backgro
 .exam.speaking .page > .live { min-height: 1.45em; margin-top: var(--space-sm); }
 .mic-help { display: grid; justify-items: start; gap: var(--space-sm); }
 .mic-help > #micBox, .mic-help .field { width: min(100%, 26rem); }
-.mic-help:empty, #micBox:empty, #micNote:empty { display: none; }
+.mic-help:empty, #micBox:empty, #micNote:empty, .live:empty:has(+ .mic-help:not(:empty)) { display: none; }
 .redten { display: grid; justify-items: center; gap: var(--space-sm); padding: var(--space-xl) var(--space-lg); border-radius: var(--radius-card); background: var(--color-error); color: var(--color-light); text-align: center; }
 .redten p { font-size: var(--text-lead); }
 .redten b { font: 300 var(--text-figure)/0.9 var(--font-display); letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
