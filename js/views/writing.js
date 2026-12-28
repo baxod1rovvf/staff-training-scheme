@@ -99,6 +99,8 @@
   const RULE = 'It let grammar mistakes pull down all four marks, even when the ideas were good.';
   App.remark.kinds.writing = {
     noun: 'essay', unit: 'essay', from: '', always: true, sorts: true,
+    // (a Task 1 report that was not checked step by step yet)
+    steps: a => { const t = App.getTest(a.testId); return !!t && t.task === 1; },
     doing: 'reading your essay again',
     old: a => a.finishedAt < FAIR.since,
     why: list => (list.some(a => a.finishedAt < FAIR.ready) ? 'marked by the old checker. ' : 'perhaps marked by the old checker. ') + RULE,
@@ -125,16 +127,18 @@
       if (ai) aiBox = App.feedbackHTML(ai, App.remark.line(a));
       else if (running.has(a.id)) aiBox = '<div class="card loading"><span class="spinner"></span> The AI examiner is reading your answer… (usually under a minute)</div>';
       else aiBox = '<div class="card"><h2>AI check</h2><p class="muted">' + (a.aiError ? esc(a.aiError) : aiOn ? 'Not checked yet.' : 'The AI checker is not set up yet. Set it up in Settings.') + '</p>' + (aiOn ? '<button class="btn" id="check">Check with AI</button>' : '<a class="btn ghost" href="#/settings">Settings</a>') + '</div>';
+      // (checked step by step: your answer comes last on its side and stays in sight, because the steps quote it)
+      const steps = !!(ai && ai.checks && App.task1), answer = '<details class="card' + (steps ? ' stays' : '') + '" open><summary><h2>Your answer</h2></summary><div class="essay">' + esc(a.text).replace(/\n/g, '<br>') + '</div></details>';
       el.innerHTML = '<div class="page wide wresult">' +
         '<header class="page-head"><h1>' + esc(test.title) + '</h1><p class="facts"><span>Writing Task ' + test.task + ' analysis</span> <span>' +
         a.words + ' words' + (a.words < min ? ' (minimum ' + min + ')' : '') + '</span> <span>' + App.fmtTime(a.elapsed || 0) + (a.overTime ? ', over time' : '') + '</span> <span>' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</span></p><p class="undo-line">' + App.undoButton(a) + '</p></header>' +
-        '<div class="cols"><div>' + aiBox +
+        '<div class="cols' + (steps ? ' beside' : '') + '"><div>' + aiBox +
         '<details class="card"' + (ai ? '' : ' open') + '><summary><h2>Self-check</h2></summary><ul class="checklist">' + CHECK[test.task].map((t, i) => '<li><label><input type="checkbox" data-c="' + i + '"' + (a.selfCheck[i] ? ' checked' : '') + '> ' + esc(t) + '</label></li>').join('') + '</ul></details></div>' +
-        '<div>' + (test.task === 1 && App.task1 ? App.task1.usedHTML(a.text) : test.kit && App.topic ? App.topic.usedHTML(artWords(), a.text, test.kit) : '') + '<details class="card" open><summary><h2>Your answer</h2></summary><div class="essay">' + esc(a.text).replace(/\n/g, '<br>') + '</div></details>' +
+        '<div>' + (test.task === 1 && App.task1 ? App.task1.usedHTML(a.text) : test.kit && App.topic ? App.topic.usedHTML(artWords(), a.text, test.kit) : '') + (steps ? '' : answer) +
         '<details class="card"><summary><h2>The task</h2></summary><p>' + esc(test.prompt).replace(/\n/g, '<br>') + '</p>' + (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + '</details>' +
         (test.model ? '<details class="card"><summary><h2>Model answer</h2></summary><div class="essay">' + esc(test.model).replace(/\n/g, '<br>') + '</div></details>' : '') +
         (test.phrases && test.phrases.length ? '<section class="card"><h2>Useful phrases</h2><ul class="phrases">' + test.phrases.map(p => '<li><span>' + esc(p) + '</span>' + App.saveBtn(p) + '</li>').join('') + '</ul></section>' : '') +
-        '</div></div><div class="row center"><a class="btn" href="#/today">Back to Today</a><button class="btn ghost" id="again">Write this task again</button></div></div>';
+        (steps ? answer : '') + '</div></div>' + (steps ? App.task1.restHTML(ai, a.text) : '') + '<div class="row center"><a class="btn" href="#/today">Back to Today</a><button class="btn ghost" id="again">Write this task again</button></div></div>';
       App.$$('[data-c]', el).forEach(c => c.onchange = () => { a.selfCheck[c.dataset.c] = c.checked; App.save(); });
       const b = App.$('#check', el);
       if (b) b.onclick = check;

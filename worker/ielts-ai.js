@@ -53,8 +53,9 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-26e';
+const VERSION = '2026-12-28a';
 const HEARS = 2;                 // it listens to recordings (1 = the first try, whose "heard" could be a copy of the browser's text)
+const STEPS = 1;                 // it checks a Task 1 report step by step (see T1)
 const COUNTS = 3;                // it counts the good words and the grammar in an answer (2 = and weighs the mistakes, 3 = and sorts them into the criteria)
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
@@ -312,13 +313,15 @@ const TYPES = {
   'Linking word': ['coherence', 1, 3, '"Moreover" before a contrast, "However" without one, "Despite" for "Although"'],
   'Reference': ['coherence', 1, 3, 'nobody can tell what this, it or they means']
 };
+// (only in Task 1: what is not as the chart shows it)
+const DATA = ['task', 1, 3, 'a number, year, unit or trend that is not what the chart shows: "rose to 60%" for 6%, "tonnes" for "million tonnes", "fell" for a rise'];
 // (nobody spells or uses commas when they talk)
 const SPOKEN_TYPES = Object.keys(TYPES).filter(t => !/^(Spelling|Punctuation|Informal word|Reference)$/.test(t));
 const askMistakes = (which, names, most, did) => 'list ' + which + ' (at most ' + most + ', the worst first). One entry is one mistake: two mistakes ' +
   'in one place are two entries. "wrong": the 2 to 8 words the student ' + did + ', copied exactly (a whole sentence only when it falls apart); ' +
   '"right": the same words with only this mistake corrected; "why": a short reason in simple English; "type": exactly one of these names, the one ' +
   'that is wrong, with the lowest and highest severity it can have: ' + typesText(names) + '; "severity": the number. ';
-const typesText = names => names.map(t => '"' + t + '" (' + (TYPES[t][1] === TYPES[t][2] ? '' : TYPES[t][1] + '–') + TYPES[t][2] + ': ' + TYPES[t][3] + ')').join('; ');
+const typesText = names => names.map(t => [t, TYPES[t] || DATA]).map(([t, [, low, high, what]]) => '"' + t + '" (' + (low === high ? '' : low + '–') + high + ': ' + what + ')').join('; ');
 // what a careless AI calls them; "grammar" and "words" are the only two kinds that the first versions had
 const CALLED = [[/informal|slang|register|idiom/, 'Informal word'], [/spell|typo/, 'Spelling'], [/colloc/, 'Collocation'], [/word form|formation|part of speech|suffix|prefix/, 'Word form'], [/order|inversion/, 'Word order'],
   [/link|connect|cohes|transition/, 'Linking word'], [/referenc/, 'Reference'], [/tense/, 'Tense'], [/agree/, 'Agreement'], [/article|determiner/, 'Article'], [/plural|singular|countab|quantif/, 'Singular or plural'],
@@ -447,8 +450,9 @@ const spelt = w => w.replace(/^(behavi|col|end?eav|fav|flav|glam|harb|hon|hum|la
   .replace(/^skill?ful/, 'skilful').replace(/^ageing$/, 'aging').replace(/^grey/, 'gray').replace(/^(learn|burn|dream|spoil|spell|smell)t$/, (_, x) => x + 'ed').replace(/^whilst$/, 'while').replace(/^towards$/, 'toward').replace(/^maths$/, 'math');
 // The mistakes, the worst ones first. text: what the student wrote: a mistake that isn't there was invented, and one that comes
 // again (a word misspelled three times) is one mistake that is repeated, not three. style: gets what is right already and would
-// only sound better in other words.
-function fixMistakes(a, n, text, spoken, style) {
+// only sound better in other words. data (Task 1): what the chart shows ('' when it isn't known).
+function fixMistakes(a, n, text, spoken, style, data) {
+  const chart = data ? numbersOf(data) : null;
   const out = [], said = text ? plain(text) : '', parts = text ? sentencesOf(text).map(plain) : [];
   const inText = quote => {
     if (!said || place(said, quote)) return true;
@@ -471,7 +475,17 @@ function fixMistakes(a, n, text, spoken, style) {
   for (const [m, d] of list(a, n).filter(m => m && m.wrong && m.right && squash(m.wrong) !== squash(m.right) && inText(m.wrong)).flatMap(apart)) {
     const key = d.a.join(' ') + '>' + d.b.join(' ');
     if (d.a.length && d.a.length === d.b.length && d.a.every((w, i) => spelt(w) === spelt(d.b[i]))) continue;
+    // (1,200 and 1200 are the same number: then it is about the writing)
+    const digits = d.a.length && d.a.concat(d.b).every(w => /\d/.test(w)), isData = data != null && (digits ? String(numbersOf('').find(m.wrong)) !== String(numbersOf('').find(m.right)) : /\b(data|accuracy|wrong (number|figure|year|unit))\b/.test(plain(m.type)));
+    if (data != null && digits && !isData) continue;
+    if (isData) {
+      if (!chart || !chart.corrects(m.wrong, m.right) || out.some(o => o.type === 'Data' && squash(o.wrong) === squash(m.wrong))) continue;
+      const n = /[0-4]/.test(m.severity) ? Number(String(m.severity).match(/[0-4]/)[0]) : 2;
+      out.push({ wrong: clip(m.wrong, 500), right: clip(m.right, 500), why: clip(m.why, 300), type: 'Data', criterion: DATA[0], level: Math.max(DATA[1], Math.min(DATA[2], n)), times: 1, key: 'data ' + key });
+      continue;
+    }
     let type = typeOf(m, d);
+    if (data != null && /^(amount number|number amount)$/.test(d.a.concat(d.b).join(' '))) type = 'Word choice';      // (the noun for the unit)
     if (style && type === 'Word choice' && levelOf(m, d, type) < 2 && /\b(sounds?|flows?) |\bmore (formal|academic|natural|precise|elegant|sophisticated|advanced|concise)|\bbetter\b|stylistic|repetit|to avoid repeat/i.test(m.why || '')) { style.push(m); continue; }
     if (spoken && /^(Punctuation|Informal word)$/.test(type)) continue;                          // (nobody can hear those)
     if (spoken && type === 'Spelling') type = 'Word choice';
@@ -752,8 +766,8 @@ function changed(said, m) {
 }
 // What the AI listed, looked for again in the student's own words. rows: the answers [{ text, question, used }]; used: what
 // was counted in that answer before (a whole test). most: how many mistakes the AI was asked for at most.
-function evidence(o, rows, most, whole, written) {
-  const style = [], slips = fixMistakes(o.mistakes, most, written && rows[0].text, !written, written && style), full = list(o.mistakes, most).length >= most, earlier = rows.map(r => r.used || {});
+function evidence(o, rows, most, whole, written, data) {
+  const style = [], slips = fixMistakes(o.mistakes, most, written && rows[0].text, !written, written && style, data), full = list(o.mistakes, most).length >= most, earlier = rows.map(r => r.used || {});
   const texts = rows.map(r => { const said = plain(r.text); return { said, asked: plain(r.question), broken: slips.map(m => changed(said, m)).filter(Boolean) }; });
   // it is there, and not only where a mistake was made
   const there = (t, quote) => {
@@ -857,51 +871,47 @@ function markOf(key, c, facts, s, n) {
 }
 
 // ---------- Writing ----------
-// What can be wrong with the answer to the task and with its organisation (from the same framework): the criterion, the task it
-// belongs to (0: both), the lowest and highest severity, what the AI is told about it
+// What can be wrong with the answer to the task and with its organisation in Task 2 (from the same framework; Task 1 has its own
+// steps, see T1): the criterion, the lowest and highest severity, what the AI is told about it
 const PROBLEMS = {
-  'Question not answered': ['task', 2, 3, 4, 'off-topic, the question misunderstood, or memorised text'],
-  'Part not answered': ['task', 2, 2, 4, 'only one of the two views, only advantages, no recommendation although the question asks for one'],
-  'Position not clear': ['task', 2, 2, 4, 'the question asks for an opinion and nobody can tell what it is'],
-  'Position changes': ['task', 2, 2, 3, 'the essay contradicts itself'],
-  'Idea off the topic': ['task', 2, 1, 3, 'a main idea, 2 or 3, or an example, 1 or 2, that does not answer the question'],
-  'Idea not developed': ['task', 2, 2, 3, 'a main idea without explanation, reason or example'],
-  'Argument repeated': ['task', 2, 2, 3, 'the same argument again, with nothing new'],
-  'Weak support': ['task', 2, 1, 2, 'a sweeping claim, or an example that convinces nobody'],
-  'Weak introduction': ['task', 2, 1, 3, 'far too general, or not about the question'],
-  'New idea in the conclusion': ['task', 2, 1, 2, 'an argument that was not there before'],
-  'No clear overview': ['task', 1, 2, 3, 'the main trends or differences are not summed up'],
-  'Main features missing': ['task', 1, 2, 3, 'a main trend, an important figure or a big difference is left out, or nothing is compared'],
-  'Wrong data': ['task', 1, 2, 3, 'a figure, trend or comparison that is not what the chart shows; the fix says what it shows'],
-  'Too many details': ['task', 1, 1, 2, 'every figure listed without choosing, or the same data twice'],
-  'Opinion in Task 1': ['task', 1, 1, 2, 'an opinion or a reason that is not in the data'],
-  'Paragraphs': ['coherence', 0, 1, 3, 'none, a wrong division, or one with several unrelated ideas or no main idea'],
-  'No topic sentence': ['coherence', 2, 1, 2, 'where the reader needs one'],
-  'Order of ideas': ['coherence', 0, 2, 4, 'an illogical order or a sudden jump; 3 or 4 only when there is no progression'],
-  'Linking': ['coherence', 0, 1, 2, 'no linking words where the relation is not clear, too many of them, or the same one again and again'],
-  'Abrupt conclusion': ['coherence', 2, 1, 2, 'cut off, or not connected with the rest']
+  'Question not answered': ['task', 3, 4, 'off-topic, the question misunderstood, or memorised text'],
+  'Part not answered': ['task', 2, 4, 'only one of the two views, only advantages, no recommendation although the question asks for one'],
+  'Position not clear': ['task', 2, 4, 'the question asks for an opinion and nobody can tell what it is'],
+  'Position changes': ['task', 2, 3, 'the essay contradicts itself'],
+  'Idea off the topic': ['task', 1, 3, 'a main idea, 2 or 3, or an example, 1 or 2, that does not answer the question'],
+  'Idea not developed': ['task', 2, 3, 'a main idea without explanation, reason or example'],
+  'Argument repeated': ['task', 2, 3, 'the same argument again, with nothing new'],
+  'Weak support': ['task', 1, 2, 'a sweeping claim, or an example that convinces nobody'],
+  'Weak introduction': ['task', 1, 3, 'far too general, or not about the question'],
+  'New idea in the conclusion': ['task', 1, 2, 'an argument that was not there before'],
+  'Paragraphs': ['coherence', 1, 3, 'none, a wrong division, or one with several unrelated ideas or no main idea'],
+  'No topic sentence': ['coherence', 1, 2, 'where the reader needs one'],
+  'Order of ideas': ['coherence', 2, 4, 'an illogical order or a sudden jump; 3 or 4 only when there is no progression'],
+  'Linking': ['coherence', 1, 2, 'no linking words where the relation is not clear, too many of them, or the same one again and again'],
+  'Abrupt conclusion': ['coherence', 1, 2, 'cut off, or not connected with the rest']
 };
 const PROBLEM_NAMES = Object.keys(PROBLEMS).map(k => [k, plain(k).trim()]);
-const problemsText = task => Object.keys(PROBLEMS).filter(p => !PROBLEMS[p][1] || PROBLEMS[p][1] === task).map(p => { const [, , low, high, what] = PROBLEMS[p]; return '"' + p + '" (' + low + '–' + high + ': ' + what + ')'; }).join('; ');
+const problemsText = () => Object.keys(PROBLEMS).map(p => { const [, low, high, what] = PROBLEMS[p]; return '"' + p + '" (' + low + '–' + high + ': ' + what + ')'; }).join('; ');
+const tooShort = (n, share) => ({ type: 'Too short', criterion: 'task', level: share >= 0.85 ? 2 : share >= 0.6 ? 3 : 4, where: '', why: 'Your answer has ' + n + ' words. The minimum is ' + Math.round(n / share) + '.', fix: 'Plan enough ideas, and count your words before you finish.' });
 // The problems, the worst ones first. What the code can see for itself, it decides: the length (share: of the words that are
-// needed), whether there are paragraphs, whether something is summed up.
+// needed), and whether there are paragraphs.
 const LENGTH = /\b\d{2,3}[- ]words?\b|\bword (count|limit|minimum)\b|\bunder[- ]?length\b|\b(essay|answer|response|text|report) (is|was) ([a-z]+ )?([a-z]+ )?(short\b(?! of)|under (the|length|\d))/i;
-function fixProblems(a, task, text, share) {
+function fixProblems(a, text, share) {
   const out = [], said = plain(text), paragraphs = text.split(/\n+/).filter(p => words(p) > 5).length;
-  const add = (type, level, why, fix, where) => out.push({ type, criterion: type === 'Too short' ? 'task' : PROBLEMS[type][0], level, where: where || '', why, fix });
-  if (share < 1) add('Too short', share >= 0.85 ? 2 : share >= 0.6 ? 3 : 4, 'Your answer has ' + words(text) + ' words. The minimum is ' + Math.round(words(text) / share) + '.', 'Plan enough ideas, and count your words before you finish.');
-  if (task === 2 && paragraphs < 2 && words(text) > 120) add('Paragraphs', 3, 'The whole essay is one paragraph.', 'Write an introduction, one paragraph for each main idea and a conclusion, with an empty line between them.');
+  const add = (type, level, why, fix, where) => out.push({ type, criterion: PROBLEMS[type][0], level, where: where || '', why, fix });
+  if (share < 1) out.push(tooShort(words(text), share));
+  if (paragraphs < 2 && words(text) > 120) add('Paragraphs', 3, 'The whole essay is one paragraph.', 'Write an introduction, one paragraph for each main idea and a conclusion, with an empty line between them.');
   const whole = 'Question not answered', part = 'Part not answered';
   for (const p of list(a, 8)) {
     const name = plain(p && p.type).trim();
     let type = name && (PROBLEM_NAMES.find(([, t]) => t === name) || PROBLEM_NAMES.find(([, t]) => name.length > 5 && (name.includes(t) || t.includes(name))) || [])[0], why = clip(p && p.why, 300).trim(), graded = /\d/.test(p && p.severity);
     if (type === whole && !graded) type = part;      // (a careless model says it of any gap; the real thing comes with its severity)
-    if (!type || !why || (PROBLEMS[type][1] && PROBLEMS[type][1] !== task) || LENGTH.test(why)) continue;      // (the length is counted above)
+    if (!type || !why || LENGTH.test(why)) continue;      // (the length is counted above)
     const quote = squash(clip(p.where, 200)).replace(/^["“]|["”]$/g, ''), where = quote && place(said, quote) ? quote : '';
     if (out.some(x => x.type === type && (x.where === where || type === 'Paragraphs')) || (type === part && out.some(x => x.type === whole))) continue;
     if (type === whole) for (let i = out.length; i--;) if (out[i].type === part) out.splice(i, 1);      // the same gap counts once
-    let [, , low, high] = PROBLEMS[type];
-    if ((type === 'Paragraphs' && paragraphs > 2) || (type === 'No clear overview' && / (overall|in general|generally|in summary|to summari[sz]e|to sum up|it (is|can be) (clear|evident|noticeable|clearly|seen)) /.test(said))) high = 2;
+    let [, low, high] = PROBLEMS[type];
+    if (type === 'Paragraphs' && paragraphs > 2) high = 2;
     const n = graded ? Number(String(p.severity).match(/\d/)[0]) : low;
     add(type, Math.max(low, Math.min(high, n)), why, clip(p.fix, 300).trim(), where);
   }
@@ -913,18 +923,162 @@ function fixProblems(a, task, text, share) {
 function markPart(key, c, problems, s, n, complete, asked) {
   const m = fixCriterion(c), mine = problems.concat(s.mistakes).filter(p => p.criterion === key), worst = Math.max(0, ...mine.map(p => p.level)), w = weigh('grammar', s, n);
   const most = worst > 3 ? 5 : worst > 2 ? 7 : 9, serious = mine.some(p => p.level > (p.type === 'Too short' ? 3 : 2));
-  if (m.band > most) { m.band = most; lower(m, 'It is not higher because of this problem: ' + mine.find(p => p.level === worst).type.toLowerCase() + '.'); }
+  if (m.band > most) { m.band = most; lower(m, 'It is not higher because of this problem: ' + mine.find(p => p.level === worst).type.toLowerCase().replace(/^data$/, 'wrong data') + '.'); }
   else if (m.band < 6 && complete && worst < 2 && w.big <= w.t / 10) m.band = 6;
   // (a 4 is a "minimal" answer or "no clear progression": then there is a major problem besides the length)
   else if (m.band === 4 && asked && !serious && w.big <= w.t / 5) m.band = 5;
   return m;
 }
 
+// ---------- Task 1, step by step ----------
+// After the student's own checking prompt (from their teacher). The steps, in its order → [criterion, name, the problem it is
+// for the band ('' = it is advice: the mistakes in the list count, not the step), its lowest and highest severity, what the AI
+// is told]. (length: the program counts the words itself)
+const T1 = {
+  introduction: ['task', 'Introduction', 'Weak introduction', 1, 2, 'Is the question paraphrased correctly, or are too many words copied from it?'],
+  overview: ['task', 'Overview', 'No clear overview', 2, 3, 'Is there a clear overview with the main trends and the biggest changes or comparisons? Does it wrongly contain specific numbers? If it is missing or weak, say so clearly, and write in "fix" an overview for this chart.'],
+  features: ['task', 'Key features', 'Main features missing', 1, 3, 'Are the most important trends, the highest and lowest values and the important comparisons there? Which are missing? Which details are unimportant?'],
+  data: ['task', 'Numbers, years and units', '', 0, 0, 'Are the numbers, years and units correct, with the right unit (%, $, tonnes, millions), and described correctly? (Each wrong one is also a "Data" mistake in the list.)'],
+  comparisons: ['task', 'Comparisons', 'No comparisons', 1, 3, 'Does the student compare the categories, or only list numbers one by one?'],
+  length: ['task', 'Length', '', 0, 0, ''],
+  opinions: ['task', 'Only what the chart shows', 'Opinion in Task 1', 1, 2, 'Are there opinions, reasons or predictions that the chart does not show? (These are not allowed. They belong here and not in the list of mistakes.)'],
+  paragraphs: ['coherence', 'Paragraphs', 'Paragraphs', 1, 3, 'Is the structure logical (introduction, overview, 2 body paragraphs)? Is the data grouped sensibly?'],
+  linking: ['coherence', 'Linking words', 'Linking', 1, 2, 'Are they correct and natural, or overused or mechanical ("Moreover", "Furthermore" or "In addition" at the start of many sentences)?'],
+  reference: ['coherence', 'Reference words', 'Reference words', 1, 2, 'Are words like that of, those of, this figure, the former, the latter, the corresponding figure used correctly? Is the same long phrase repeated instead?'],
+  flow: ['coherence', 'Easy to follow', 'Order of ideas', 2, 4, 'Where are the ideas hard to follow? Show the place and how to fix it.'],
+  nouns: ['lexical', 'Noun for the unit', '', 0, 0, 'Is it the right noun? Money: spending on, expenditure on, the amount spent on. %: the proportion of, the percentage of, the share of. Countable: the number of. Uncountable: the amount of, the quantity of.'],
+  figure: ['lexical', '“The figure for”', '', 0, 0, 'Is "the figure for" overused, or used before the full noun phrase has been introduced?'],
+  power: ['lexical', 'Power nouns', '', 0, 0, 'Does the student use "power nouns" where possible (consumption, production, ownership, sales, attendance, enrolment, usage, rate)? In "fix": the one that fits a phrase of this report.'],
+  trends: ['lexical', 'Words for change', '', 0, 0, 'Are the verbs and nouns of change (rise, fall, fluctuate, plateau, peak, a surge, a decline) used correctly and with variety? Are the adverbs and adjectives (sharply, slightly, steadily, dramatic, marginal) right for the size of the change in the data? ("skip" when the chart shows no change over time.)'],
+  natural: ['lexical', 'Natural words', '', 0, 0, 'Which words are unnatural, too informal, or memorised phrases that do not fit?'],
+  tense: ['grammar', 'Tense', '', 0, 0, 'Is the tense right for the time shown (past for past years, "is projected to" or "is expected to" for the future), and the same all the time?'],
+  range: ['grammar', 'Mix of sentences', '', 0, 0, 'Is there a mix of simple and complex sentences? Name the structures that are used well.']
+};
+const T1_MISTAKES = 'Look especially for these common Task 1 mistakes: "the number of" needs a plural noun and "the amount of" an uncountable one; ' +
+  'prepositions: a rise in, rise or fall to, rise or fall by, from … to, spending on, the figure for, between … and; "increase" (a verb) and "an increase" (a noun); ' +
+  '"The number of students were" (was); a missing "the" before number, proportion or amount; relative clauses ("people who used", not "people use"); saw, witnessed and ' +
+  'experienced need a time, a place or a group as their subject; run-on sentences and comma splices; participle clauses that hang or are wrong (", reaching 50%"). ';
+const askSteps = chart => '"checks": check the report step by step. "verdict": "good", "fix" (something is wrong or weak), "missing" (it is not there at all) or "skip" (it can\'t be ' +
+  'checked in this kind of task, for example trends in a map or a process); "where": the 2 to 12 words of the report that show it, copied exactly (a quote every time you point out a problem), or "" when ' +
+  'something is missing; "why": what is good or wrong, one or two short sentences in simple English; "fix": the corrected words or what to write instead, "" when it is good; "severity": the number ' +
+  'when it is not good. Be honest and specific: do not praise what is not good, and never invent a problem. Name each problem once, in the step where it belongs, and never again in another step; when it happens many times, say how often. ' +
+  (chart ? 'Check the facts only against the chart data below and never invent numbers. ' : 'You can\'t see the chart: no data was sent. Do not check or correct any number, give "skip" for data, and never invent numbers. ') +
+  'The steps: ' + Object.keys(T1).filter(k => T1[k][5]).map(k => '"' + k + '"' + (T1[k][2] ? ' (severity ' + T1[k][3] + '–' + T1[k][4] + ')' : '') + ': ' + T1[k][5]).join(' ') + ' ' +
+  '"repeated": up to 5 words or phrases that come too often, each with 2 or 3 natural alternatives that fit this report. ' +
+  '"try": 3 structures that the report does NOT have but should try (for example a "while/whereas" contrast, ", which …", ", reaching …", "There was a …", "X saw a …", a passive, "compared with"), ' +
+  'each with an example sentence about this chart' + (chart ? ' (numbers only from the data). ' : ' without numbers. ');
+const T1_HELP = '"priorities": the 3 most important things to fix in the next report, in the order of how much they would improve the writing; "what": the thing, "practice": a short practice tip for it. ' +
+  'And "improved": the student\'s report as a model answer: keep their ideas, structure and data as close to the original as possible, change only what is needed (every mistake and problem above), ' +
+  'keep the empty lines between the paragraphs, and do not make the vocabulary unnaturally difficult. Use simple English in every explanation: English is not the student\'s first language. ';
+// structures to try: how the AI calls them, and how they look
+const T1_TRY = [[/\bwhile\b|whereas|contrast/i, /\b(while|whereas)\b/i], [/which|relative/i, /\b(which|who|whose)\b/i], [/reaching|participle|\bing\b/i, /(^|[,.] )(?!includ|accord|dur|be?ing\b)[a-z]{3,}ing\b/i],
+  [/\bthere (was|were)/i, /\bthere (was|were) (an?|some)\b/i], [/\b(saw|witnessed|experienced)\b/i, /\b(saw|witnessed|experienced) (an?|the|some)\b/i], [/compar(ed|ison)/i, /\bcompared (with|to)\b/i],
+  [/passive/i, /\b(is|are|was|were|been|be) (?:[a-z]+ly )?(?:[a-z]{2,}ed|built|made|sold|seen|shown|spent|taken|given|driven|grown|known|sent|held|found|bought|kept|put|cut)\b/i]];
+// (an overview has this at its beginning; "it can be seen" can also stand in a body paragraph)
+const OVERALL = /^(overall|in general|generally|in summary|to summari[sz]e|to sum up)\b/i;
+const OVERVIEW = /\b(overall|in general|generally|in summary|to summari[sz]e|to sum up|it (is|can be) (clear|evident|noticeable|clearly|seen))\b/i;
+// The numbers in a text. shows: one of them, or (data that were read from a picture) nearly; fits: also a difference of two
+const numbersOf = text => {
+  const find = t => (String(t).replace(/(\d),(?=\d{3}\b)/g, '$1').match(/\d+(\.\d+)?/g) || []).map(Number), all = Array.from(new Set(find(text)));
+  const slack = /\b(approx|about|around|roughly|read from)/i.test(text), same = (x, y) => x === y || (slack && y < 1800 && Math.abs(x - y) <= Math.max(y >= 10 ? 1 : 0, y * 0.03)), shows = x => all.some(y => same(x, y));
+  const fits = x => shows(x) || (x < 1800 && all.some(y => all.some(z => y > z && same(x, y - z))));
+  return { find, shows, fits,
+    // is "right" really a correction of "wrong"? Its new numbers are in the chart, and 44 for 45 is no mistake when it was read by eye
+    corrects(wrong, right) {
+      const a = find(wrong), b = find(right), now = b.filter(x => !a.includes(x));
+      return now.every(fits) && !(now.length && a.length === b.length && a.every((x, i) => same(x, b[i])));
+    } };
+};
+// What a program can count better than an AI: the longest piece copied from the question, a number in the overview, how often …
+function countReport(text, question, chart) {
+  const said = plain(text), asked = plain(question), times = p => said.split(' ' + p + ' ').length - 1, sentences = sentencesOf(text).map(squash).filter(Boolean);
+  const intro = plain(text.split(/\n+/)[0]).trim().split(' ').slice(0, 60);
+  let copied = [];
+  for (let i = 0; i + copied.length < intro.length; i++) {
+    let n = copied.length + 1;
+    while (i + n <= intro.length && asked.includes(' ' + intro.slice(i, i + n).join(' ') + ' ')) copied = intro.slice(i, i + n++);
+  }
+  const isYear = x => x >= 1500 && x <= 2100, data = numbersOf(chart), years = data.find(chart).filter(isYear), between = x => isYear(x) && x >= Math.min(...years) && x <= Math.max(...years);
+  // an exact number in the overview: a percentage or a value, not a year, "10 stages" or "over the 35-year period"
+  const overview = sentences.find(s => OVERALL.test(s)) || '', exact = overview.replace(/\d+[- ](years?|months?|weeks?|days?|hours?|decades?|centur(y|ies)|stages?|steps?|phases?|parts?|types?|kinds?|groups?|categor(y|ies)|countr(y|ies)|cities|regions?|areas?|places?|maps?|charts?|graphs?)\b/gi, '');
+  const often = {};
+  for (const w of said.trim().split(' ')) if (w.length > 4 && !/\d/.test(w)) { const k = root(w); (often[k] = often[k] || { w, n: 0 }).n++; }
+  return { words: words(text), paragraphs: text.split(/\n+/).filter(p => words(p) > 5).length, copied: copied.length > 4 ? asWritten(text, copied.join(' ')) : '', copiedN: copied.length,
+    overview: overview || sentences.find(s => OVERVIEW.test(s)) || '', numbered: data.find(exact).some(x => !isYear(x) && (x > 9 || /\d ?(%|per ?cent)/.test(exact))) ? overview : '', figure: times('the figure for') + times('the figures for'),
+    links: sentences.filter(s => /^(moreover|furthermore|in addition|additionally|besides|also|what is more)\b/i.test(s)).length,
+    often: Object.values(often).filter(x => x.n > 3).sort((x, y) => y.n - x.n).slice(0, 6), strange: chart ? Array.from(new Set(data.find(text).filter(x => !data.shows(x) && !between(x)))).slice(0, 12) : [] };
+}
+const countsText = c => 'Counted in this report by a program (trust it): ' + c.words + ' words; ' + c.paragraphs + ' paragraph(s); ' +
+  (c.copied ? 'copied word for word from the question: "' + c.copied + '"; ' : '') + (c.numbered ? 'the overview has specific numbers; ' : '') + (c.overview ? '' : 'no sentence begins an overview ("Overall, …"); ') +
+  '"the figure for": ' + c.figure + ' times; sentences that begin with Moreover, In addition and so on: ' + c.links + '; ' +
+  (c.often.length ? 'the most repeated words: ' + c.often.map(x => x.w + ' ' + x.n + ' times').join(', ') + '; ' : '') +
+  (c.strange.length ? 'numbers of the report that are not in the chart data (check each: wrong, or a difference, a sum or a rounding?): ' + c.strange.join(', ') + '; ' : '');
+// The steps as the student sees them, with what was counted, and the problems that they are for the bands
+function fixChecks(a, text, seen, share, slips, listed) {
+  const said = plain(text), given = {}, checks = [], problems = [];
+  for (const [k, v] of Object.entries(a && typeof a === 'object' ? a : {})) given[plain(k).trim()] = typeof v === 'string' ? { verdict: v } : v || {};
+  for (const key of Object.keys(T1)) {
+    const [criterion, name, problem, low, high] = T1[key], x = given[key] || {}, v = plain(x.verdict), quote = squash(clip(x.where, 240)).replace(/^["“]|["”]$/g, '');
+    let where = quote && place(said, quote) ? quote : '', why = noBand(clip(x.why, 400)), fix = noBand(x.fix), type = problem, floor = low;
+    let verdict = !given[key] ? '' : / (missing|absent|none) /.test(v) ? 'missing' : / (skip|skipped|unknown|not appl[a-z]+|n a) /.test(v) ? 'skip' : / (good|ok|yes|right|correct|fine) /.test(v) && !/ not /.test(v) ? 'good' : why || fix ? 'fix' : '';
+    const add = t => { why = verdict === 'fix' && why ? why.replace(/([^.!?…])$/, '$1.') + ' ' + t : t; };
+    if (key === 'length') {
+      verdict = share < 1 || seen.words > 250 ? 'fix' : 'good'; why = 'Your report has ' + seen.words + ' words.';
+      if (share < 1) { const p = tooShort(seen.words, share); problems.push(p); why += ' The minimum is 150.'; fix = 'Add the key features and comparisons that are missing.'; }
+      else if (seen.words > 250) { why += ' That is much longer than necessary: 160 to 200 are enough.'; fix = 'Leave out the details that are not a main trend or comparison.'; }
+    }
+    if (key === 'introduction' && seen.copiedN > 7) { where = seen.copied; add('You copied ' + seen.copiedN + ' words in a row from the question.'); verdict = 'fix'; fix = fix || 'Say it in your own words: change the verb, the nouns and the order.'; }
+    if (key === 'overview') {
+      if (verdict === 'missing' && seen.overview) verdict = 'fix';
+      if (seen.numbered && verdict !== 'missing') { if (verdict !== 'fix') { type = 'Numbers in the overview'; floor = 1; } where = clip(seen.numbered, 240); add('An overview has no exact numbers: keep them for the body paragraphs.'); verdict = 'fix'; fix = fix || 'Say only what happened: “rose considerably”, “became the most common”.'; }
+    }
+    if (key === 'data') {
+      const facts = slips.filter(m => m.type === 'Data'), wrong = facts.length;
+      if (!listed.chart) { verdict = 'skip'; where = fix = ''; why = 'The AI can’t see this chart, so your numbers were not checked.'; }
+      else if (wrong) { if (verdict !== 'fix') { verdict = 'fix'; why = wrong === 1 ? 'One number or fact is not as in the chart.' : wrong + ' numbers or facts are not as in the chart.'; } where = facts[0].wrong; fix = facts[0].right; }
+      else if (verdict === 'fix' && listed.data) { verdict = 'good'; where = fix = ''; why = 'Your numbers fit the chart.'; }      // (what the AI called wrong is right)
+    }
+    if (key === 'linking' && seen.links > 2) { add(seen.links + ' sentences begin with words like “Moreover” or “In addition”.'); verdict = 'fix'; fix = fix || 'Leave some of them out, or show the relation: “by contrast”, “similarly”, “while”.'; }
+    if (key === 'figure' && seen.figure > 1 && (verdict === 'fix' || seen.figure > 3)) { add('You use it ' + seen.figure + ' times.'); verdict = 'fix'; fix = fix || 'Change it sometimes: “the proportion of”, “the share of”, “that of”.'; }
+    // ("the figure for" has its own step: it is not criticised again as a wrong or an unnatural noun)
+    if (/^(nouns|power|natural)$/.test(key) && verdict === 'fix' && / the figures? for /.test(plain(where)) && seen.figure > 1) continue;
+    if (!verdict || (verdict === 'skip' && key !== 'data')) continue;
+    const row = { key, name, criterion, verdict, where, why, fix: verdict === 'good' ? '' : fix };
+    if (type && (verdict === 'fix' || verdict === 'missing')) {
+      const top = key === 'overview' && seen.overview ? 2 : high, n = floor < low ? floor : /[0-4]/.test(x.severity) ? Number(String(x.severity).match(/[0-4]/)[0]) : verdict === 'missing' ? top : low;
+      row.level = Math.max(floor, Math.min(top, n));
+      problems.push({ type, criterion, level: row.level, where, why: why || name, fix: row.fix });
+    }
+    checks.push(row);
+  }
+  return { checks, problems: problems.sort((x, y) => y.level - x.level) };
+}
+// words and phrases that come too often, counted, each with two or three others
+function fixRepeated(a, text) {
+  const said = plain(text), all = said.trim().split(' ').map(root);
+  return list(a, 8).map(x => {
+    const word = squash(clip(x && x.word, 60)), p = plain(word).trim(), one = p && !p.includes(' '), r = root(p);
+    const times = !p ? 0 : one ? all.filter(w => w === r).length : said.split(' ' + p + ' ').length - 1;
+    return { word, times, instead: fixList(x && x.instead, 5, 60).map(squash).filter((w, i, xs) => plain(w).trim() && plain(w) !== plain(word) && xs.indexOf(w) === i).slice(0, 3), enough: times > (one ? 2 : 1) };
+  }).filter((x, i, xs) => x.enough && x.instead.length > 1 && xs.findIndex(y => plain(y.word) === plain(x.word)) === i).map(({ enough, ...x }) => x).sort((x, y) => y.times - x.times).slice(0, 6);
+}
+// structures to try: only those that the report doesn't have yet, and no invented numbers in the example
+const fixTry = (a, text, chart) => {
+  const data = numbersOf(chart || '');
+  return list(a, 6).map(x => ({ name: squash(clip(x && x.name, 80)), example: squash(clip(x && x.example, 240)) })).filter(x => {
+    const known = T1_TRY.find(r => r[0].test(x.name)) || T1_TRY.find(r => r[1].test(x.example));
+    return x.name && x.example && !(known && (known[1].test(text) || !known[1].test(x.example))) && data.find(x.example).every(data.fits);
+  }).slice(0, 3);
+};
+const fixPriorities = a => list(a, 3).map(p => typeof p === 'string' ? { what: p, practice: '' } : p || {}).map(p => ({ what: noBand(clip(p.what, 300)), practice: noBand(clip(p.practice, 300)) })).filter(p => p.what);
+
 async function checkWriting(q, env) {
   const text = clip(q.text, 8000).trim();
   if (words(text) < 20) return { error: 'Write at least 20 words first', status: 400 };
   const task = Number(q.task) === 1 ? 1 : 2, minWords = task === 1 ? 150 : 250, count = words(text);
   const first = task === 1 ? 'Task Achievement' : 'Task Response', ask = askEvidence(['lexical', 'grammar'], count), most = 20, short = count < minWords;
+  // (Task 1 only: what the chart shows, '' when the site sent no data, and what a program can count)
+  const chart = clip(q.chart, 3000).trim(), data = task === 1 ? chart : undefined, seen = task === 1 ? countReport(text, clip(q.prompt, 2000), chart) : null;
   const system =
     'You are a trained, fair IELTS Academic Writing examiner helping one student prepare for the real exam. Mark the answer with ' +
     'the official IELTS Writing Task ' + task + ' band descriptors below: ' + first + ', Coherence and Cohesion, Lexical ' +
@@ -951,38 +1105,47 @@ async function checkWriting(q, env) {
       : 'Task 2: every part of the question must be answered; the position must be clear from the introduction to the conclusion; ' +
       'main ideas must be extended and supported. ') +
     ask.text +
-    'Then collect what goes WRONG, still before the bands. "mistakes": ' + askMistakes('every language mistake', Object.keys(TYPES), most, 'wrote') +
+    'Then collect what goes WRONG, still before the bands. "mistakes": ' + (task === 1
+      ? askMistakes('ALL language mistakes' + (chart ? ', and everything that is not as the chart shows it' : ''), (chart ? ['Data'] : []).concat(Object.keys(TYPES)), most, 'wrote') + T1_MISTAKES + askSteps(chart)
+      : askMistakes('every language mistake', Object.keys(TYPES), most, 'wrote') +
     '"problems": what is wrong with the answer to the task and with the organisation (at most 6, the worst first; none is fine: ' +
-    'never invent one): "type" is exactly one of these names, with the lowest and highest severity it can have: ' + problemsText(task) +
+    'never invent one): "type" is exactly one of these names, with the lowest and highest severity it can have: ' + problemsText() +
     '; "where": the 2 to 8 words of the answer that show it, copied exactly, or "" when it is about the whole answer; "why": ' +
-    'what is wrong, in one short sentence; "fix": what to write or do instead, in one short sentence. ' +
-    (short ? 'The answer is too short: this is counted already, so do not list it. ' : 'The length is fine: a long answer is no problem in itself. ') +
+    'what is wrong, in one short sentence; "fix": what to write or do instead, in one short sentence. ') +
+    (short ? 'The answer is too short: this is counted already, so do not list it. ' : task === 1 ? '' : 'The length is fine: a long answer is no problem in itself. ') +
     'Then mark the whole answer against the descriptors. For each criterion write, in simple English, one or two short sentences ' +
     'each: "good": the main strengths, with a short example from the answer; "weak": the main weaknesses of this criterion only, ' +
     'the most serious first (also words or sentence patterns that are basic and come again and again); "next": what keeps it from the next band and what to do about it; then the "band". "summary": the ' +
     'final judgement, 2 or 3 short sentences: why the essay is at this level and what keeps it from the next one. Never write a ' +
-    'band number in these texts. Then help the student: ' + askBetter(8, 'words or phrases', 'wrote') +
+    'band number in these texts. Then help the student: ' + (task === 1 ? T1_HELP : askBetter(8, 'words or phrases', 'wrote') +
     'give exactly 3 tips: the three most important improvements for the next essay, the most important first, each one concrete ' +
     'action; and write ' +
-    '"improved": the student\'s own essay rewritten about one band higher — keep their ideas, position and paragraph order. ' +
+    '"improved": the student\'s own essay rewritten about one band higher — keep their ideas, position and paragraph order. ') +
     'Reply with JSON only, exactly: {' + ask.json + '"mistakes":[{"wrong":"","right":"","type":"","why":"","severity":0}],' +
-    '"problems":[{"type":"","where":"","why":"","fix":"","severity":0}],"criteria":{' +
+    (task === 1 ? '"checks":{' + Object.keys(T1).filter(k => T1[k][5]).map(k => '"' + k + '":{"verdict":"","where":"","why":"","fix":""' + (T1[k][2] ? ',"severity":0' : '') + '}').join(',') +
+      '},"repeated":[{"word":"","instead":["",""]}],"try":[{"name":"","example":""}],' : '"problems":[{"type":"","where":"","why":"","fix":"","severity":0}],') + '"criteria":{' +
     ['task', 'coherence', 'lexical', 'grammar'].map(k => '"' + k + '":{"good":"","weak":"","next":"","band":0}').join(',') + '},"summary":"",' +
-    '"better":[{"word":"","instead":"","why":""}],"tips":["","",""],"improved":""}';
+    (task === 1 ? '"priorities":[{"what":"","practice":""}]' : '"better":[{"word":"","instead":"","why":""}],"tips":["","",""]') + ',"improved":""}';
   const prompt = 'IELTS Academic Writing Task ' + task + '\nQuestion:\n' + clip(q.prompt, 2000) +
-    (q.chart ? '\n\nThe chart/diagram data (what the student sees):\n' + clip(q.chart, 3000) : '') +
-    '\n\nThe student\'s answer (' + count + ' words; the minimum is ' + minWords + '):\n"""\n' + text + '\n"""';
+    (chart ? '\n\nThe chart/diagram data (what the student sees):\n' + chart : '') +
+    '\n\nThe student\'s answer (' + count + ' words; the minimum is ' + minWords + '):\n"""\n' + text + '\n"""' + (seen ? '\n\n' + countsText(seen) : '');
   const r = await askMarks(env, system, prompt, ['task', 'coherence', 'lexical', 'grammar']);
   if (!r.ok) return { error: r.error, status: r.status };
-  const o = r.json, c = o.criteria || {}, shows = evidence(o, [{ text, question: clip(q.prompt, 2000) + ' ' + clip(q.chart, 3000) }], most, false, true);
-  const problems = fixProblems(o.problems, task, text, count / minWords), part = key => markPart(key, c[key], problems, shows, count, !short && Array.isArray(o.problems), Array.isArray(o.problems));
+  const o = r.json, c = o.criteria || {};
+  // (a sentence with an opinion that is written anew is no language mistake: it has its own step)
+  if (task === 1) { const said = plain(((o.checks || {}).opinions || {}).where); if (words(said) > 3) o.mistakes = list(o.mistakes, most).filter(m => !(m && words(m.wrong) > 6 && (said.includes(plain(m.wrong)) || plain(m.wrong).includes(said)) && difference(m).a.length > 5)); }
+  const shows = evidence(o, [{ text, question: clip(q.prompt, 2000) + ' ' + chart }], most, false, true, data);
+  const steps = task === 1 ? fixChecks(o.checks, text, seen, count / minWords, shows.mistakes, { chart, data: list(o.mistakes, most).some(m => /\bdata\b/i.test(m && m.type)) }) : null;
+  const problems = steps ? steps.problems : fixProblems(o.problems, text, count / minWords), looked = steps ? steps.checks.length > 6 : Array.isArray(o.problems);
+  const part = key => markPart(key, c[key], problems, shows, count, !short && looked, looked);
   const criteria = { task: part('task'), coherence: part('coherence'), lexical: markOf('lexical', c.lexical, o.facts, shows, count),
     grammar: markOf('grammar', c.grammar, o.facts, shows, count) };
-  return { result: {
+  const priorities = steps ? fixPriorities(o.priorities) : [];
+  return { result: Object.assign({
     model: r.model, criteria, band: overall([criteria.task.band, criteria.coherence.band, criteria.lexical.band, criteria.grammar.band]),
     words: count, minWords, summary: noBand(o.summary), strengths: fixList(o.strengths, 3, 300), problems, mistakes: shows.mistakes,
-    better: fixBetter(list(o.better, 8).filter(b => !shows.mistakes.some(m => squash(m.wrong).toLowerCase() === squash(b && b.word).toLowerCase())).concat(shows.style), text, shows.words), tips: fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
-  } };
+    better: fixBetter(list(o.better, 8).filter(b => !shows.mistakes.some(m => squash(m.wrong).toLowerCase() === squash(b && b.word).toLowerCase())).concat(shows.style), text, shows.words), tips: steps ? priorities.map(p => p.what + (p.practice ? ' ' + p.practice : '')) : fixList(o.tips, 3, 300), improved: clip(o.improved, 6000).trim()
+  }, steps ? { checks: steps.checks, repeated: fixRepeated(o.repeated, text), try: fixTry(o.try, text, chart), priorities } : {}) };
 }
 
 // ---------- Speaking ----------
@@ -1292,7 +1455,16 @@ async function readRequest(request) {
   const essay = 'The goverment do a decision, and people is happy. We was childs then! Is it good idea? She learn quick; they went home in Monday.\n\nHowever they colour it. ' + text;
   const e = evidence({ mistakes: 'goverment>government|do a decision>make a decision|people is>people are|childs>children|is it good idea>is it a good idea|learn quick>learn quickly|in Monday>on Monday|However they>However, they|colour>color|went home>gone home>x|happy>pleased'.split('|')
     .map((m, i) => ({ wrong: m.split('>')[0], right: m.split('>')[1], why: 'w', type: ['spelling mistake', 'collocation', 'agreement', 'plural', 'Article'][i % 5], severity: i % 4 })) }, [{ text: essay, question: '' }], 20, false, true);
-  for (const why of ['Good. It fits band 6.5. More.', 'x']) markPart('task', { good: why, weak: why, next: why, band: 9 }, fixProblems([{ type: 'Position not clear', where: 'people is', why, fix: why, severity: 4 }, { type: 'the paragraphs', why, severity: 2 }], 2, essay, 0.5), e, 40, true);
+  for (const why of ['Good. It fits band 6.5. More.', 'x']) markPart('task', { good: why, weak: why, next: why, band: 9 }, fixProblems([{ type: 'Position not clear', where: 'people is', why, fix: why, severity: 4 }, { type: 'the paragraphs', why, severity: 2 }], essay, 0.5), e, 40, true);
+  // (and a Task 1 report)
+  const chart = 'Line graph, approximate. Homes: 48% in 1971, 1,200 in 1995.', report = 'The graph shows homes in one country with no car between them.\n\nOverall, it is clear that 48% fell. Moreover, the figure for homes saw a fall to 60%, reaching 5%, while homes grew.\n\n' + essay;
+  for (const [t, d] of [[report, chart], ['Homes. ' + text, '']]) {
+    const seen = countReport(t, 'The graph shows homes in one country with no car.', d), v = { verdict: 'Fix it', where: '"the figure for homes"', why: 'It is', fix: 'x', severity: '2' };
+    const m = evidence({ mistakes: [{ wrong: 'to 60%', right: 'to 48%', type: 'Data', why: 'w', severity: 2 }, { wrong: 'homes grew', right: 'homes in 1971 grew', type: 'data', why: 'w' }] }, [{ text: t, question: d }], 20, false, true, d);
+    fixChecks(Object.fromEntries(Object.keys(T1).map((k, i) => [k, i % 5 ? v : { verdict: 'good', why: 'x' }])), t, seen, d ? 1 : 0.5, m.mistakes, { chart: d, data: true });
+    fixRepeated([{ word: 'homes', instead: ['a', 'b c'] }, { word: 'the figure for', instead: ['c', 'd'] }], t); fixTry([{ name: 'compared with', example: 'x 48%' }, { name: 'nothing', example: 'y 12%' }], t, d);
+    fixPriorities([{ what: 'a', practice: 'b' }, 'c']); countsText(seen); askSteps(d); askMistakes('x', ['Data'].concat(Object.keys(TYPES)), 9, 'y');
+  }
   s.slips = { lexical: { all: 2, big: 2, cost: 2 }, grammar: { all: 2, big: 2, cost: 2 } };
   for (const k of ['lexical', 'grammar']) for (const band of [5, 9]) markOf(k, { band, comment: 'It fits band ' + band + '.' }, { enoughWords: true, meaningClear: true, simpleAndComplex: true, mistakesRarelyConfuse: true }, s, 30);
 })();
@@ -1302,7 +1474,7 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     if (request.method === 'GET' && new URL(request.url).pathname === '/status') {
-      const body = JSON.stringify({ ok: true, version: VERSION, hears: HEARS, counts: COUNTS, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV,
+      const body = JSON.stringify({ ok: true, version: VERSION, hears: HEARS, counts: COUNTS, steps: STEPS, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV,
         models: env.GEMINI_API_KEY ? await modelList(env) : [] });
       return new Response(body, { headers: Object.assign({ 'Content-Type': 'application/json' }, allowed(origin) ? cors(origin) : {}) });
     }

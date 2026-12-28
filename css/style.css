@@ -516,6 +516,38 @@ select.gapsel { width: auto; max-width: 230px; padding-inline-end: 34px; backgro
 .fixes, .better, .phrases { padding: 0; list-style: none; }
 .fixes li, .better li, .phrases li { max-width: none; padding-block: var(--space-sm); border-top: 1px solid var(--color-rule); }
 .fixes li { display: grid; gap: var(--space-3xs); }
+/* a Task 1 report, step by step: water when it is good */
+.steps { padding: 0; list-style: none; }
+.steps li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: var(--space-sm); max-width: none; padding-block: var(--space-sm); border-top: 1px solid var(--color-rule-2); }
+.steps li:first-child { border-top: 0; }
+.steps i { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 1px solid var(--color-edge); border-radius: var(--radius-tile); }
+.steps .is-good i { border-color: transparent; background: var(--color-shade) var(--water) 40% 30% / 260px auto; }
+.steps .is-fix i, .steps .is-missing i { border-color: transparent; background: var(--color-error-soft); color: var(--color-error); }
+.steps i .tick { margin: 0; }
+.steps .is-skip i { border-style: dashed; }
+.steps li > div { display: grid; gap: var(--space-3xs); }
+.steps .step-name { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-md); color: var(--color-ink); font-size: var(--text-md); line-height: 1.5rem; }
+.step-name span { flex: none; color: var(--color-muted); font-size: var(--text-sm); }
+.steps .is-fix .step-name span, .steps .is-missing .step-name span { color: var(--color-error); }
+.steps ins { color: var(--color-success); font-size: var(--text-sm); font-weight: 500; text-decoration: none; }
+.mistakes table { margin-top: var(--space-md); font-size: var(--text-sm); }
+.mistakes td, .mistakes th { padding-inline: 0 var(--space-md); }
+@media (min-width: 60.01rem) {
+  .beside { align-items: stretch; }
+  .stays { position: sticky; inset-block-start: calc(var(--bar) + var(--space-md)); max-height: calc(100dvh - var(--bar) - 2 * var(--space-md)); overflow-y: auto; }
+}
+.mistakes th:first-child { width: 2.5rem; }
+.mistakes tr > :first-child { color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.mistakes th:nth-child(2), .mistakes th:nth-child(3) { width: 25%; }
+.mistakes th:nth-child(4) { width: 14%; }
+.wresult > .card h2, .wresult > .cols > .card h2 { font-size: var(--text-title); line-height: 1.25; }
+.mistakes tbody tr:last-child td { border-bottom: 0; }
+.mistakes del { color: var(--color-error); text-decoration: none; }
+.mistakes ins { color: var(--color-success); font-weight: 500; text-decoration: none; }
+.mistakes td small { display: block; color: var(--color-error); }
+.tips li p { color: var(--color-ink-2); font-size: var(--text-sm); }
+.tips li p b { color: var(--color-ink); font-weight: 500; }
+.better-report .essay p + p { margin-top: var(--space-md); }
 .swap { display: flex; flex-wrap: wrap; gap: 0 var(--space-sm); }
 .fixes del { color: var(--color-error); text-decoration-thickness: 1px; }
 .fixes ins { color: var(--color-success); font-weight: 500; text-decoration: none; }
@@ -940,6 +972,12 @@ section > .row + .muted { margin-top: var(--space-md); }
   .fb-figure .big { font-size: 4.5rem; }
   .fb-band .level.has-scale .pool { height: 56px; }
   .counted-grammar li { grid-template-columns: minmax(0, 1fr); }
+  /* (each mistake is a block of its own: the number, then the five answers under each other) */
+  .mistakes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .mistakes tbody tr { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--space-3xs) 0; padding-block: var(--space-sm); border-top: 1px solid var(--color-rule); }
+  .mistakes tbody td { grid-column: 2; padding: 0; border: 0; }
+  .mistakes tbody td:first-child { grid-column: 1; }
+  .mistakes tbody td:nth-child(2) { grid-row: 1; }
   .exam-bar { grid-template-columns: auto minmax(0, 1fr) auto; }
   /* (no room for the title beside the button: the task has its own heading) */
   .exam.writing .exam-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -26,8 +26,10 @@
     tallies: status => !!status && Number(status.counts) >= 1,
     weighs: status => !!status && Number(status.counts) >= 2,
     sorts: status => !!status && Number(status.counts) >= 3,
+    steps: status => !!status && Number(status.steps) >= 1,
     fair: able(status => App.ai.weighs(status)),
     exact: able(status => App.ai.sorts(status)),
+    stepwise: able(status => App.ai.steps(status)),
     // sound: a recording to listen to (base64 of a WAV). It goes after the JSON, on its own line, so the worker can pass it
     // on without unpacking it.
     async call(body, seconds, sound) {

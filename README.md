@@ -71,8 +71,8 @@ for sync). The site expects it at the address in `js/config.js`; change it there
 Check it at `https://<worker address>/status`.
 
 When `worker/ielts-ai.js` changes, paste the new file into the worker in Cloudflare and press **Deploy** (`/status`
-shows the version; *Test* in Settings says whether it hears your recordings, counts your good words and grammar, and sorts
-and weighs your mistakes). An
+shows the version; *Test* in Settings says whether it hears your recordings, counts your good words and grammar, sorts
+and weighs your mistakes, and checks Task 1 step by step). An
 older worker still works, but it can't
 listen, so Pronunciation isn't marked, and a very old one gives a full speaking test the average of its answers instead of
 one mark for the whole test (the page says so).
@@ -115,6 +115,25 @@ What is not a mistake: British or American spelling, a natural repetition, a sim
 goes to *Better words*), and anything the AI quotes that isn't in your essay. The same misspelling is listed once, with how
 often it comes. An essay's result says for each criterion what is good, what is weak, what the next band needs and which
 mistakes count there; then it lists the mistakes, the most serious first.
+
+**Task 1, step by step.** A Task 1 report is checked after your own checking prompt, in its order; only the bands are kept,
+because Task 1 counts in your Writing estimate. Each criterion shows its steps, each with a verdict (*Good*, *To fix*, *Missing*,
+*Not checked*), your own words, the reason and the fix:
+
+| Criterion | Steps |
+|---|---|
+| **Task Achievement** | introduction, overview, key features, numbers, years and units, comparisons, length, only what the chart shows |
+| **Coherence and Cohesion** | paragraphs, linking words, reference words, easy to follow |
+| **Lexical Resource** | noun for the unit, "the figure for", power nouns, words for change, natural words; then the words you repeat, with 2 or 3 others for each |
+| **Grammatical Range and Accuracy** | tense, mix of sentences; then 3 structures to try |
+
+Below them are the mistake table (my original, correction, type, short reason), the top 3 priorities with a practice tip, and
+the improved version, which changes only what is needed (the site compares it with your answer and puts every change in bold).
+What can be counted, the worker counts itself: the words, how many are copied from the question, a number in the overview, "the
+figure for", sentences that begin with "Moreover" and its friends, repeated words. A wrong number is a mistake of its own
+(*Data*, in Task Achievement), but only when the correction is really in the chart data; without data the AI says that it can't
+see the chart and leaves your numbers alone. Steps that don't fit the task (trends in a map) are left out. Reports marked
+before 28 December 2026 keep their old page and have *Mark it again*.
 
 **Old marks.** The AI's first marks were too strict: until 21 December 2026 grammar mistakes in an essay pulled down all four
 criteria, until 22 December it read only the browser's text of a speaking test, and until 26 December good words and grammar

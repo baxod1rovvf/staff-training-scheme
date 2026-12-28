@@ -32,7 +32,8 @@
       $('aiState').textContent = 'Checking…';
       const r = await App.ai.status();
       $('aiState').innerHTML = r.ok ? (r.ai ? '<span class="good">' + App.tick + ' Connected, the AI is ready</span>' : '<span class="warnc">Connected, but the GEMINI_API_KEY secret is missing</span>') + (r.sync ? ', sync ready' : ', sync not set up (no IELTS_KV)') +
-        (App.ai.sorts(r) ? ', hears your recordings, counts your good words and grammar, sorts and weighs your mistakes'
+        (App.ai.steps(r) ? ', hears your recordings, counts your good words and grammar, sorts and weighs your mistakes, checks Task 1 step by step'
+          : App.ai.sorts(r) ? ', hears your recordings, counts your good words and grammar, sorts and weighs your mistakes, <span class="warnc">but an older version: it doesn’t check Task 1 step by step. Redeploy it</span>'
           : App.ai.weighs(r) ? ', hears your recordings, counts your good words and grammar, weighs your mistakes, <span class="warnc">but an older version: it doesn’t sort them into the four criteria. Redeploy it</span>'
           : App.ai.tallies(r) ? ', hears your recordings, counts your good words and grammar, <span class="warnc">but an older version: it doesn’t look at how big a mistake is. Redeploy it</span>'
           : App.ai.listens(r) ? ', hears your recordings, <span class="warnc">but an older version: it doesn’t count your good words and grammar. Redeploy it</span>'

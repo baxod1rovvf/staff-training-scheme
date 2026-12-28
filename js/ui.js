@@ -282,16 +282,18 @@
   App.feedbackHTML = (r, note) => {
     // why this band: one comment, or what is good, what is weak and what the next band needs
     const why = c => { const parts = [['Good', c.good], ['Weak', c.weak], ['For the next band', c.next]].filter(p => p[1]); return parts.length ? parts.map(p => '<p><b>' + p[0] + ':</b> ' + esc(p[1]) + '</p>').join('') : '<p>' + esc(c.comment) + '</p>'; };
-    const crits = r.criteria && r.criteria.fluency ? App.spokenCrits(r) : '<div class="crits">' + Object.keys(r.criteria || {}).map(k => '<div class="crit"><div class="crit-head"><span>' + esc(critName(k, r)) + '</span><b>' + App.bandText(r.criteria[k].band) + '</b></div>' + App.level(r.criteria[k].band) + why(r.criteria[k]) + counted(k, r.criteria[k]) + countedHere(r, k) + '</div>').join('') + '</div>';
+    // (a Task 1 report that was checked step by step: the steps say what is good and what is weak; js/task1.js)
+    const steps = r.checks && App.task1, reason = k => steps ? App.task1.stepsHTML(r, k) + (r.criteria[k].next ? '<p><b>For the next band:</b> ' + esc(r.criteria[k].next) + '</p>' : '') : why(r.criteria[k]);
+    const crits = r.criteria && r.criteria.fluency ? App.spokenCrits(r) : '<div class="crits">' + Object.keys(r.criteria || {}).map((k, i) => '<div class="crit"><div class="crit-head"><span>' + (steps ? (i + 1) + '. ' : '') + esc(critName(k, r)) + '</span><b>' + App.bandText(r.criteria[k].band) + '</b></div>' + App.level(r.criteria[k].band) + reason(k) + counted(k, r.criteria[k]) + (!steps ? countedHere(r, k) : (r.mistakes || []).some(m => m.criterion === k) ? countedHere({ mistakes: r.mistakes }, k) : '') + '</div>').join('') + '</div>';
     const li = a => a.map(t => '<li>' + esc(t) + '</li>').join('');
     return '<section class="fb">' +
       App.bandHead(r.band, 'estimated band', r.words ? r.words + ' words' + (r.minWords && r.words < r.minWords ? ', under ' + r.minWords + '!' : '') : '') + (note || '') + (r.summary ? '<p>' + esc(r.summary) + '</p>' : '') +
       crits +
       (r.strengths && r.strengths.length ? '<h2>What you did well</h2><ul class="good">' + li(r.strengths) + '</ul>' : '') +
-      App.fixesHTML(r.mistakes, false, r) + App.betterHTML(r) +
+      (steps ? App.betterHTML(r) + '</section>' : App.fixesHTML(r.mistakes, false, r) + App.betterHTML(r) +
       (r.tips && r.tips.length ? '<h2>Next time</h2><ol class="tips">' + li(r.tips) + '</ol>' : '') +
       (r.improved ? '<details class="improved"><summary>Your answer, one band higher</summary><div class="essay">' + esc(r.improved).replace(/\n/g, '<br>') + '</div></details>' : '') +
-      '</section>';
+      '</section>');
   };
   // the mistakes (what you wrote, what is right, why) and the better words, in every kind of feedback
   // (bare: a short list under one answer; r: the whole result, whose problems with the task and the organisation belong here

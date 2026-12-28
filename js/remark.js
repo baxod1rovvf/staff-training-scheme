@@ -14,6 +14,7 @@
 //   ready(ids)    → the ids that can be marked on this device; notReady: what to say when there are none
 //   always        its button is there for new marks too
 //   sorts         its mistakes are sorted into the four criteria
+//   steps(a)      it is a Task 1 report, which the AI checks step by step (a worker from 28 December 2026 or later)
 //   and the words: noun, unit, doing, from, why(list), line(a)
 (function () {
   const App = window.App, esc = App.esc;
@@ -30,7 +31,7 @@
   const counted = a => Array.isArray(((a.ai.criteria || {}).lexical || {}).used), weighed = a => (a.ai.mistakes || []).every(m => m.size), sorted = a => (a.ai.mistakes || []).every(m => m.criterion);
   const isOld = a => { const k = kindOf(a); return !!k && marked(a) && (unfair(k, a) || !counted(a) || !weighed(a) || (!!k.sorts && !sorted(a))); };
   const missing = list => !list.every(counted) ? 'before the AI counted your less common words and your grammar.' : !list.every(weighed) ? 'before the AI looked at how big each mistake is.' : 'before each mistake was counted in the right criterion (spelling belongs to Lexical Resource).';
-  const outdated = k => 'Your AI checker is an older version: it doesn’t ' + (k.sorts ? 'sort your mistakes into the four criteria' : 'look at how big a mistake is') + '. Redeploy it (paste the new worker file in Cloudflare and press Deploy), then try again.';
+  const outdated = (k, steps) => 'Your AI checker is an older version: it doesn’t ' + (steps ? 'check Task 1 step by step' : k.sorts ? 'sort your mistakes into the four criteria' : 'look at how big a mistake is') + '. Redeploy it (paste the new worker file in Cloudflare and press Deploy), then try again.';
   const left = a => { const k = kindOf(a); return k && k.left ? k.left(a) : 0; };
   const still = n => count(n, 'answer') + ' still ' + (n === 1 ? 'has' : 'have') + ' the old marks.';
   const button = (ids, text, quiet) => '<button class="btn small' + (quiet ? ' ghost' : '') + '" data-remark="' + esc(ids.join(',')) + '"' + (queue ? ' disabled' : '') + '>' + text + '</button>';
@@ -44,8 +45,10 @@
     tell();
     let n = 0;
     try {
-      const good = await (k.sorts ? App.ai.exact : App.ai.fair)(true);      // (a worker that weighs or sorts mistakes also hears recordings and counts good words)
-      if (!good) return end({ why: good === null ? 'The AI checker could not be reached. Check the internet and try again.' : outdated(k) });
+      // (when only the steps are missing, it needs a worker that has them)
+      const steps = !!k.steps && ids.some(id => { const a = App.state.attempts[id]; return a && k.steps(a) && !isOld(a); });
+      const good = await (steps ? App.ai.stepwise : k.sorts ? App.ai.exact : App.ai.fair)(true);      // (a worker that weighs or sorts mistakes also hears recordings and counts good words)
+      if (!good) return end({ why: good === null ? 'The AI checker could not be reached. Check the internet and try again.' : outdated(k, steps) });
       const go = k.ready ? await k.ready(ids) : ids;
       if (!go.length) return end({ why: k.notReady });
       q.ids = go;
@@ -91,8 +94,8 @@
       const why = l && l.why && l.ids.includes(a.id) ? '<p class="small whole-note warnc">' + esc(l.why) + '</p>' : '', n = left(a);
       if (isOld(a) && App.ai.url()) return why + '<p class="small whole-note"><span>' + (n ? still(n) : unfair(k, a) ? k.line(a) : 'These marks were made ' + missing([a])) + '</span> ' + button([a.id], n ? 'Finish marking' : 'Mark it again' + k.from) + '</p>';
       const was = a.remarkedAt && a.oldBand ? 'Marked again on ' + new Date(a.remarkedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + '. Before it was ' + App.bandText(a.oldBand) + '.' : '';
-      const again = k.always && App.ai.url() ? button([a.id], 'Mark it again', true) : '';
-      return why + (was || again ? '<p class="small whole-note muted">' + (was ? '<span>' + was + '</span> ' : '') + again + '</p>' : '');
+      const again = k.always && App.ai.url() ? button([a.id], 'Mark it again', true) : '', plain = again && k.steps && k.steps(a) && !a.ai.checks ? '<span>This report was marked before the AI checked Task 1 step by step.</span> ' : '';
+      return why + (was || again ? '<p class="small whole-note muted">' + (was ? '<span>' + was + '</span> ' : '') + plain + again + '</p>' : '');
     },
     wire(el) { App.$$('[data-remark]', el).forEach(b => b.onclick = () => start(b.dataset.remark.split(','))); },
     // on the Progress page; done() draws the page again when the bands have changed
