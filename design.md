@@ -32,6 +32,7 @@ Funnel Display 400 for headings (300 for one very big number a page), Funnel San
 - Primary: deep blue, a pill, 48px high (38px when `small`).
 - Secondary: white with a hairline, the same shape and height.
 - A field: 12px corners, a label above it that stays; the placeholder shows only a format.
+- Questions in a layout (31 December 2026): a table is as wide as its box, never wider; one with three columns or more has narrower answer boxes that grow with a long word, and scrolls sideways only on a small screen. A box of options next to its questions: two equal columns, the answer boxes under each other at the end of the lines; under each other when there is no room for both.
 
 ## Words
 The redesign (December 2026) kept every sentence of the site. Only signs that joined words were written out. Exam texts, articles and the AI's comments were left alone.
