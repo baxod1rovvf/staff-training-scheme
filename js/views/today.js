@@ -1,5 +1,5 @@
 // Today: the two tasks of the day, the warm-up, the streak and the exam countdown. Also the word warm-up page (#/words:
-// the words you collect from articles) and the synonym review (#/synonyms: the pairs from the tests' analysis).
+// the words you collect from articles; #/words/all: all of them, whenever you like) and the synonym review (#/synonyms: the pairs from the tests' analysis).
 (function () {
   const App = window.App, esc = App.esc;
   const ICON = {
@@ -115,13 +115,15 @@
   };
 
   // ---------- word warm-up: up to 10 words from your word bank (the words you collect from articles) ----------
+  const meaningsHTML = '<div class="page narrow"><p class="card loading"><span class="spinner"></span> Getting the meanings of your new words…</p></div>';
   App.views.words = function (el, fill) {
     const due = App.myWords.due().slice(0, 10), bank = App.myWords.review().length, syn = App.words.due().length;
+    if (fill && fill[0] === 'all' && bank) { allWords(el); return; }
     // a word saved before its Uzbek came (or from the old phrase bank) gets it first, so it can be asked
     const bare = fill === false ? [] : due.filter(x => !x.uz && !x.en);
     if (bare.length && App.ai.url()) {
       const at = App.currentHash;
-      el.innerHTML = '<div class="page narrow"><p class="card loading"><span class="spinner"></span> Getting the meanings of your new words…</p></div>';
+      el.innerHTML = meaningsHTML;
       App.myWords.addMeanings(bare).then(() => { if (App.currentHash === at) App.views.words(el, false); });
       return;
     }
@@ -131,7 +133,7 @@
       el.innerHTML = '<div class="page narrow"><header class="page-head"><h1>No words to review</h1></header><section class="card"><p>' + (bank
         ? 'All ' + bank + ' word' + (bank === 1 ? ' in your word bank is' : 's in your word bank are') + ' learned for now. A word comes back the day after you add it, then after 1, 2, 4, 7, 15 and 30 days.'
         : 'Your word bank is empty. Select or double-tap a word you want to learn on any page and press <b>+ Add to my word bank</b>, or press <b>+ Save</b> next to the AI’s better words. It comes here the next day.') +
-        '</p>' + synLink + '<a class="btn ghost" href="#/today">Back to Today</a></section></div>';
+        '</p>' + synLink + '<div class="row wrap">' + (bank ? '<a class="btn" href="#/words/all">Review all words</a>' : '') + '<a class="btn ghost" href="#/today">Back to Today</a></div></section></div>';
       return;
     }
     App.runQuiz(el, {
@@ -140,6 +142,51 @@
       onEnd: () => { App.save(); return '<a class="btn" href="#/today">Back to Today</a>' + synLink; }
     });
   };
+  // ---------- all of your word bank, whenever you have time (#/words/all, "Review all words" in Progress → Words) ----------
+  // Rounds of up to 20 words, the ones you reviewed longest ago first: you can stop after any question, and the next time
+  // starts with the others.
+  function allWords(el) {
+    const ROUND = 20, list = App.myWords.longestAgo(), plural = (n, one, more) => n + ' ' + (n === 1 ? one : more);
+    let at = 0, asked = 0, knew = 0, bare = 0, away = 0, noAI = !App.ai.url(), left = false;
+    App.onLeave(() => { left = true; });
+    const size = () => { const n = list.length - at; return Math.ceil(n / Math.ceil(n / ROUND)); };     // 45 words: 15, 15, 15
+    const total = () => list.length - bare - away;
+    const back = '<a class="btn" href="#/progress/words">Back to my word bank</a>';
+    const note = missed => (at < list.length ? asked + ' of ' + total() + ' words done.' : asked === 1 ? 'That was your only word.'
+      : 'That was all ' + asked + ' words. You knew ' + (knew === asked ? 'them all.' : knew + ' of them.')) +
+      (missed || (at >= list.length && knew < asked) ? ' The ones you missed will come back tomorrow.' : '') +
+      (at < list.length ? ' If you stop, the next time starts with the others.' : '') +
+      (bare ? ' ' + plural(bare, 'word has', 'words have') + ' no meaning yet, so ' + (bare === 1 ? 'it wasn’t' : 'they weren’t') + ' asked.' : '');
+    const round = () => {
+      const n = size(), keys = list.slice(at, at + n).map(x => x.key);
+      const now = () => { const by = new Map(App.myWords.review().map(x => [x.key, x])); return keys.map(k => by.get(k)).filter(Boolean); };
+      const need = noAI ? [] : now().filter(x => !x.uz && !x.en);
+      if (need.length) {
+        el.innerHTML = meaningsHTML;
+        App.myWords.addMeanings(need).then(got => { if (left) return; if (!got) noAI = true; ask(n, now()); });
+      } else ask(n, now());
+    };
+    const ask = (n, words) => {
+      const qs = App.wordQuiz(words, words.length), before = asked;
+      at += n; bare += words.length - qs.length; away += n - words.length;
+      if (!qs.length && at < list.length) { round(); return; }
+      if (!qs.length) {
+        el.innerHTML = '<div class="page narrow"><header class="page-head"><h1>All your words</h1></header><section class="card"><p>' + (asked ? note()
+          : 'Your words have no meanings yet, so they can’t be asked. They get them from the AI checker: see Settings.') + '</p>' + back + '</section></div>';
+        return;
+      }
+      App.runQuiz(el, {
+        title: 'All your words', questions: qs, before, total: total(), note,
+        onAnswer: (x, right) => App.myWords.mark(x.key, right),
+        onEnd: score => {
+          App.save(); asked += qs.length; knew += score;
+          return at < list.length ? '<button class="btn" id="moreWords">' + (size() === 1 ? 'Next word' : 'Next ' + size() + ' words') + '</button><a class="btn ghost" href="#/progress/words">Stop for now</a>' : back;
+        },
+        afterEnd: box => { const b = App.$('#moreWords', box); if (b) b.onclick = round; }
+      });
+    };
+    round();
+  }
   // the synonyms from each test's analysis, reviewed on their own (Progress → Words)
   App.views.synonyms = function (el) {
     const due = App.words.due().slice(0, 10);
@@ -208,6 +255,8 @@
   // A multiple-choice quiz, one question at a time, used by the warm-up and the review flow.
   App.runQuiz = (el, o) => {
     // o.questions: questions made already (the word warm-up); o.pairs: synonym pairs, made into questions here
+    // o.before, o.total: it is one round of a longer review, so the count goes on; o.note(missed): the line at the end
+    const before = o.before || 0;
     const qs = o.questions || App.makeQuiz(o.pairs, o.max || o.pairs.length);
     const marks = [];      // right or wrong, one for each question answered: the numbered boxes over the question
     let i = 0, score = 0, wait = 0;
@@ -226,14 +275,14 @@
     const show = () => {
       if (i >= qs.length) {
         const extra = o.onEnd(score, qs.length) || '';
-        el.innerHTML = frame('<p class="score-big">' + score + ' / ' + qs.length + '</p>' + App.tiles(qs.length, k => marks[k] ? 'ok' : 'no', qs.map((x, k) => k + 1)) + '<p>' +
-          (score === qs.length ? 'Perfect. These words will come back later to make them stick.' : 'The ones you missed will come back tomorrow.') + '</p><div class="row wrap">' + extra + '</div>');
+        el.innerHTML = frame('<p class="score-big">' + score + ' / ' + qs.length + '</p>' + App.tiles(qs.length, k => marks[k] ? 'ok' : 'no', qs.map((x, k) => before + k + 1)) + '<p>' +
+          (o.note ? o.note(qs.length - score) : score === qs.length ? 'Perfect. These words will come back later to make them stick.' : 'The ones you missed will come back tomorrow.') + '</p><div class="row wrap">' + extra + '</div>');
         if (o.afterEnd) o.afterEnd(el);
         return;
       }
       const q = qs[i];
-      el.innerHTML = frame('<p class="facts small">' + (i + 1) + ' of ' + qs.length + '</p>' +
-        App.tiles(qs.length, k => k < i ? (marks[k] ? 'ok' : 'no') : k === i ? 'cur' : '', qs.map((x, k) => k + 1)) +
+      el.innerHTML = frame('<p class="facts small">' + (before + i + 1) + ' of ' + (o.total || qs.length) + '</p>' +
+        App.tiles(qs.length, k => k < i ? (marks[k] ? 'ok' : 'no') : k === i ? 'cur' : '', qs.map((x, k) => before + k + 1)) +
         '<h2 class="ask">' + q.ask + '</h2><div class="answers">' + q.options.map(opt => '<button class="answer" data-v="' + esc(opt) + '">' + esc(opt) + '</button>').join('') + '</div><p class="explain" hidden></p>');
       App.$$('.answer', el).forEach(b => b.onclick = () => {
         const right = App.norm(b.dataset.v) === App.norm(q.right);

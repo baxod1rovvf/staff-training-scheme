@@ -30,10 +30,11 @@
 
   // ---------- your words from each article: reading.mine[articleId][word] = { w, uz, pos, en, ctx, at, gone } ----------
   // (a removed word stays as { gone: true } with the time, so a copy from your other device can't bring it back)
-  // The daily word warm-up keeps its review on the word too — box, due, seen, right — so it syncs with it (newer `at` wins).
+  // The daily word warm-up keeps its review on the word too — box, due, seen, right, rev (when you last reviewed it) — so it
+  // syncs with it (newer `at` wins).
   const store = () => { const r = App.state.reading || (App.state.reading = {}); return r.mine || (r.mine = {}); };
   const keyOf = t => App.norm(t).slice(0, 80);
-  const REVIEW = ['box', 'due', 'seen', 'right'];
+  const REVIEW = ['box', 'due', 'seen', 'right', 'rev'];
   // a word taken from a heading in capitals or from the start of a sentence is kept in small letters ("BENEFITS",
   // "Getting" → "benefits", "getting"); a name stays as it is when the translation says so ("proper noun")
   const tidy = (t, v) => {
@@ -111,16 +112,19 @@
       return Object.values(by);
     },
     due() { const t = App.today(); return App.myWords.review().filter(x => x.due <= t).sort((a, b) => a.due.localeCompare(b.due) || (a.added || 0) - (b.added || 0)); },
+    // every word, for "Review all words": the ones you reviewed longest ago first, and before them the ones you never did
+    longestAgo() {
+      const last = x => x.rev || (x.seen ? x.at || 1 : 0);
+      return App.myWords.review().sort((a, b) => last(a) - last(b) || (a.added || 0) - (b.added || 0));
+    },
+    // Right on its day: the word moves on. Right before its day ("Review all words"): it keeps its day, because only
+    // remembering it after the gap shows that you know it. Wrong: it comes back tomorrow.
     mark(key, right) {
-      const gaps = App.REVIEW_GAPS, now = Date.now();
-      Object.values(store()).forEach(m => {
-        const x = m && m[key];
-        if (!x || !x.w || x.gone) return;
-        x.seen = (x.seen || 0) + 1;
-        if (right) { x.right = (x.right || 0) + 1; x.box = Math.min(gaps.length - 1, (x.box || 0) + 1); x.due = App.addDays(App.today(), gaps[x.box]); }
-        else { x.box = 0; x.due = App.addDays(App.today(), gaps[0]); }
-        x.at = now;
-      });
+      const it = App.myWords.review().find(x => x.key === key), gaps = App.REVIEW_GAPS, t = App.today(), now = Date.now();
+      if (!it) return;
+      const on = right && it.due <= t, box = !right ? 0 : on ? Math.min(gaps.length - 1, it.box + 1) : it.box;
+      const v = { box, due: right && !on ? it.due : App.addDays(t, gaps[box]), seen: (it.seen || 0) + 1, right: (it.right || 0) + (right ? 1 : 0), rev: now, at: now };
+      Object.values(store()).forEach(m => { const x = m && m[key]; if (x && x.w && !x.gone) Object.assign(x, v); });
     },
     // every article (and talk: "yt:" + the video's id) you took words from, newest first: [{ id, title, href, talk, words }]
     all() {

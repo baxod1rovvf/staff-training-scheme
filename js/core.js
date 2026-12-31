@@ -442,7 +442,8 @@
   // writing) or writes its old copy over the new one. The page is drawn again when you come back to this window, but
   // the article you are reading keeps its place, and a video must not start again from the beginning.
   const playing = () => !!App.$('.pod-player iframe');
-  App.stays = () => /^#\/articles\/./.test(App.currentHash) || playing();
+  const asking = () => /^#\/(words|synonyms)/.test(App.currentHash) && !!App.$('.quiz .answers');    // a word review keeps its question
+  App.stays = () => /^#\/articles\/./.test(App.currentHash) || playing() || asking();
   const catchUp = () => {
     if (!behind || App.currentHash == null || App.guardText() || App.stays()) return;   // not started yet; a test, or a page that stays as it is
     behind = false;

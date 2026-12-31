@@ -996,6 +996,9 @@ section > .row + .muted { margin-top: var(--space-md); }
   .exam.writing .exam-bar { justify-content: space-between; grid-template-columns: repeat(3, auto); }
   .passage { padding: var(--space-md) var(--space-md) var(--space-lg); }
   .para { gap: var(--space-sm); }
+  /* (the bank's two reviews go under its name) */
+  .art-bank > .row.between { flex-wrap: wrap; }
+  .art-bank > .row.between > h2 { flex: 1 0 100%; }
   .layout { padding: var(--space-md); }
   .layout table input.gap { width: 100px; margin-inline: 0; }
   .q, .res-head { gap: var(--space-sm); }

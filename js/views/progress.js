@@ -108,8 +108,9 @@
   function artWords() {
     const arts = App.myWords ? App.myWords.all() : [], due = App.myWords ? App.myWords.due() : [];
     return '<section class="card art-bank"><div class="row between"><h2>My word bank <small class="muted">' + App.myWords.review().length + '</small></h2>' +
-      (due.length ? '<a class="btn small" href="#/words">Review ' + Math.min(10, due.length) + ' due</a>' : arts.length ? '<span class="small muted">Nothing due today</span>' : '') + '</div>' +
-      (arts.length ? '<p class="small muted">They come to the daily word warm-up: the day after you add one, then after 1, 2, 4, 7, 15 and 30 days.</p>' : '') + (arts.length ? arts.map(x =>
+      (arts.length ? '<div class="row wrap">' + (due.length ? '<a class="btn small" href="#/words">Review ' + Math.min(10, due.length) + ' due</a>' : '<span class="small muted">Nothing due today</span>') +
+        '<a class="btn ghost small" href="#/words/all">Review all words</a></div>' : '') + '</div>' +
+      (arts.length ? '<p class="small muted">They come to the daily word warm-up: the day after you add one, then after 1, 2, 4, 7, 15 and 30 days. When you have time, review them all: a word you miss comes back tomorrow.</p>' : '') + (arts.length ? arts.map(x =>
       '<div class="art-bank-item"><div class="row between">' + (x.own ? '<h3>' + esc(x.title) + '</h3>'
         : '<h3><a href="' + esc(x.href) + '">' + esc(x.title) + '</a></h3>' + (x.talk ? '<span class="small muted">podcast</span>' : '<a class="link small" href="#/articles/' + esc(x.id) + '/words">Practise</a>')) + '</div>' +
       '<ul class="mywords">' + x.words.map(w => '<li><b>' + esc(w.w) + '</b>' + (w.uz ? '<span lang="uz">' + esc(w.uz) + '</span>' : '') +
