@@ -100,11 +100,13 @@
       '<p class="facts"><span>' + esc(App.niceDate(App.today())) + (day.rest ? '' : ', day ' + day.type + ' of 4') + '</span>' + (daysLeft != null && daysLeft >= 0 ? ' <span>' + streakText + '</span>' : '') + ' <a class="link" href="#/progress">All progress</a></p></header>' +
       lane(s, daysLeft) +
       '<div class="today-cols"><div class="today-main">' + onboarding + paper + '</div>' + (side ? '<div class="today-side">' + side + '</div>' : '') + '</div>' +
+      (App.extra ? App.extra.todayHTML() : '') +
       (App.articles ? App.articles.todayHTML() : '') +
       (App.install ? App.install.hintHTML() : '') +
       '</div>';
 
     App.water(App.$('.lane-pool', el));
+    if (App.extra) App.extra.wireToday(el);
     if (App.articles) App.articles.wireToday(el);
     if (App.topic) App.topic.wireToday(el);
     const on = (id, fn) => { const b = App.$('#' + id, el); if (b) b.onclick = fn; };

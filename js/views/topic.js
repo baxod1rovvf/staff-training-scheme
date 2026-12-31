@@ -126,10 +126,12 @@
       const v = { box, due: right && !on ? it.due : App.addDays(t, gaps[box]), seen: (it.seen || 0) + 1, right: (it.right || 0) + (right ? 1 : 0), rev: now, at: now };
       Object.values(store()).forEach(m => { const x = m && m[key]; if (x && x.w && !x.gone) Object.assign(x, v); });
     },
-    // every article (and talk: "yt:" + the video's id) you took words from, newest first: [{ id, title, href, talk, words }]
+    // every article (and talk: "yt:" + the video's id, and band 9 essay: "b9:" + its id) you took words from, newest first:
+    // [{ id, title, href, talk, nine, words }]
     all() {
       return Object.keys(store()).map(id => {
-        const ws = App.myWords.list(id), art = App.articles && App.articles.byId(id), k = kits()[id], talk = id.startsWith('yt:');
+        const ws = App.myWords.list(id), art = App.articles && App.articles.byId(id), k = kits()[id], talk = id.startsWith('yt:'), nine = id.startsWith('b9:');
+        if (nine) return { id, nine, href: '#/essay/' + id.slice(3), title: (App.getTest('b9-' + id.slice(3)) || {}).title || 'A band 9 essay', words: ws, at: Math.max(0, ...ws.map(x => x.added || x.at)) };
         return { id, own: id === OWN, talk, href: talk ? '#/podcasts/' + id.slice(3) : '#/articles/' + id, title: id === OWN ? 'Saved from your practice' : talk ? App.podcasts.title(id.slice(3)) : (art && art.title) || (k && k.title) || 'An article', words: ws, at: ws.reduce((n, x) => Math.max(n, x.added || x.at || 0), 0) };
       }).filter(x => x.words.length).sort((a, b) => b.at - a.at);
     }
@@ -237,10 +239,11 @@
 
   // ---------- your words while you answer (speaking and writing) ----------
   // `list` is App.myWords.list(articleId): the words you took from that article
-  App.topic.chips = (list, text) => {
+  // from: 'article', or 'essay' for the words of a band 9 essay
+  App.topic.chips = (list, text, from) => {
     if (!list || !list.length) return '';
     const used = new Set(usedIn(list, text || '').map(x => x.w));
-    return '<div class="kit-words"><p class="small muted">Your words from the article. Try to use them.</p><ul>' + list.map(x =>
+    return '<div class="kit-words"><p class="small muted">Your words from the ' + (from || 'article') + '. Try to use them.</p><ul>' + list.map(x =>
       '<li data-w="' + esc(x.w) + '"' + (used.has(x.w) ? ' class="used"' : '') + '><b>' + esc(x.w) + '</b> <span lang="uz">' + esc(x.uz) + '</span></li>').join('') + '</ul></div>';
   };
   // ticks the words you have used so far
@@ -249,12 +252,12 @@
     App.$$('.kit-words li[data-w]', root).forEach(li => li.classList.toggle('used', used.has(li.dataset.w)));
   };
   // after the answer: which of your words you used (`list` is the copy kept with the try)
-  App.topic.usedHTML = (list, text, artId) => {
+  App.topic.usedHTML = (list, text, artId, from) => {
     if (!list || !list.length) return '';
     const used = new Set(usedIn(list, text || '').map(x => x.w));
-    return '<section class="card kit-used"><h2>Your words from the article</h2><p>You used <b>' + used.size + '</b> of ' + list.length + '.' + (used.size >= Math.min(4, list.length) ? ' Well done!' : ' Try to use more of them next time.') + '</p>' +
+    return '<section class="card kit-used"><h2>Your words from the ' + (from || 'article') + '</h2><p>You used <b>' + used.size + '</b> of ' + list.length + '.' + (used.size >= Math.min(4, list.length) ? ' Well done!' : ' Try to use more of them next time.') + '</p>' +
       '<ul class="kit-words-list">' + list.map(x => '<li' + (used.has(x.w) ? ' class="used"' : '') + '>' + (used.has(x.w) ? App.tick + ' ' : '') + esc(x.w) + ' <span lang="uz" class="muted">' + esc(x.uz) + '</span></li>').join('') + '</ul>' +
-      (artId ? '<a class="link small" href="#/articles/' + esc(artId) + '/words">Practise the words</a>' : '') + '</section>';
+      (from === 'essay' ? '<a class="link small" href="#/essay/' + esc(artId) + '">Read the essay again</a>' : artId ? '<a class="link small" href="#/articles/' + esc(artId) + '/words">Practise the words</a>' : '') + '</section>';
   };
   // the words to keep with a try: just the word and its Uzbek
   App.topic.snapshot = id => App.myWords.list(id).map(x => ({ w: x.w, uz: x.uz }));

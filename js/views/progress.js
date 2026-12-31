@@ -8,7 +8,7 @@
   const when = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
   App.estimate = skill => {
-    const bands = App.attemptsBySkill(skill).map(bandOf).filter(b => b > 0).slice(-3);
+    const bands = App.counted(skill).map(bandOf).filter(b => b > 0).slice(-3);
     if (!bands.length) return 0;
     return Math.round(bands.reduce((x, y) => x + y, 0) / bands.length * 2) / 2;
   };
@@ -62,9 +62,9 @@
       '<section class="bands"><div class="bandcard overall"><b>' + App.bandText(all) + '</b><span>Overall estimate<small>target ' + App.bandText(target) + (daysLeft != null && daysLeft >= 0 ? ', ' + daysLeft + ' days left' : '') + '</small></span></div>' +
       '<div class="lanes">' + skills.map((sk, i) => '<div class="bandcard"><span>' + App.skillName[sk] + '</span><b>' + App.bandText(est[i]) + '</b></div>').join('') + App.lanes(est, true) + '</div></section>' +
       '<div id="remark"></div>' +
-      '<p class="small muted">Estimates use your last 3 results in each skill. Reading and Listening are scaled from one passage/part to the 40-question band table.</p>' +
+      '<p class="small muted">Estimates use your last 3 results in each skill, without the extra tasks. Reading and Listening are scaled from one passage/part to the 40-question band table.</p>' +
       '<section class="week"><h2>This week</h2><div class="weekstats"><div><b>' + tw.days + '</b> / 7' + diff(tw.days, lw.days) + '<span>full days</span></div><div><b>' + tw.tasks + '</b>' + diff(tw.tasks, lw.tasks) + '<span>tasks done</span></div><div><b>' + tw.words + '</b>' + diff(tw.words, lw.words) + '<span>new words</span></div><div><b>' + bank.filter(w => w.box >= 3).length + '</b><span>words learned (right 3 times in a row)</span></div></div></section>' +
-      '<section class="trends">' + skills.map(sk => '<div><h2>' + App.skillName[sk] + '</h2>' + App.trendSVG(App.attemptsBySkill(sk).filter(a => bandOf(a) > 0).slice(-12).map(a => ({ label: when(a.finishedAt) + ', ' + title(a), band: bandOf(a) })), target) + '</div>').join('') + '</section>' +
+      '<section class="trends">' + skills.map(sk => '<div><h2>' + App.skillName[sk] + '</h2>' + App.trendSVG(App.counted(sk).filter(a => bandOf(a) > 0).slice(-12).map(a => ({ label: when(a.finishedAt) + ', ' + title(a), band: bandOf(a) })), target) + '</div>').join('') + '</section>' +
       '<div class="cols halves"><section><h2>Accuracy by question type</h2>' + (typeRows.length ? '<ul class="hbars">' + typeRows.map((r, i) => '<li><span>' + esc(r.k) + ' <small class="muted">(' + r.n + ')</small></span><div class="hbar"><i style="width:' + r.pct + '%" class="' + (i === 0 && typeRows.length > 1 ? 'weak' : '') + '"></i></div><b>' + r.pct + '%</b></li>').join('') + '</ul>' + (typeRows.length > 1 ? '<p class="small">Weakest: <b>' + esc(typeRows[0].k) + '</b>. Practise this type next.</p>' : '') : '<p class="muted small">Finish a Reading or Listening test to see this.</p>') + '</section>' +
       '<section><h2>Why you lose marks</h2>' + (reasonRows.length ? '<ul class="hbars">' + reasonRows.map(r => '<li><span>' + App.curly(r) + '</span><div class="hbar"><i style="width:' + (reasons[r] / reasons[reasonRows[0]] * 100) + '%"></i></div><b>' + reasons[r] + '</b></li>').join('') + '</ul>' : '<p class="muted small">After a test, tag each mistake with a reason (“Missed the paraphrase”, “Not Given trap”…). The most common ones show up here.</p>') + '</section></div>';
     App.remark.box(App.$('#remark', box), ['writing', 'speaking'], () => overview(box));
@@ -112,7 +112,7 @@
         '<a class="btn ghost small" href="#/words/all">Review all words</a></div>' : '') + '</div>' +
       (arts.length ? '<p class="small muted">They come to the daily word warm-up: the day after you add one, then after 1, 2, 4, 7, 15 and 30 days. When you have time, review them all: a word you miss comes back tomorrow.</p>' : '') + (arts.length ? arts.map(x =>
       '<div class="art-bank-item"><div class="row between">' + (x.own ? '<h3>' + esc(x.title) + '</h3>'
-        : '<h3><a href="' + esc(x.href) + '">' + esc(x.title) + '</a></h3>' + (x.talk ? '<span class="small muted">podcast</span>' : '<a class="link small" href="#/articles/' + esc(x.id) + '/words">Practise</a>')) + '</div>' +
+        : '<h3><a href="' + esc(x.href) + '">' + esc(x.title) + '</a></h3>' + (x.talk ? '<span class="small muted">podcast</span>' : x.nine ? '<span class="small muted">band 9 essay</span>' : '<a class="link small" href="#/articles/' + esc(x.id) + '/words">Practise</a>')) + '</div>' +
       '<ul class="mywords">' + x.words.map(w => '<li><b>' + esc(w.w) + '</b>' + (w.uz ? '<span lang="uz">' + esc(w.uz) + '</span>' : '') +
         '<button class="link small" data-unmine="' + esc(x.id) + '" data-w="' + esc(w.w) + '" aria-label="Remove “' + esc(w.w) + '”">×</button></li>').join('') + '</ul></div>').join('')
       : '<p class="muted small">Select or double-tap a word you want to learn on any page and press <b>+ Add to my word bank</b>, or press <b>+ Save</b> next to the AI’s better words. The words from the article you read today are on the screen in speaking (Parts 2 and 3) and Writing Task 2.</p>') + '</section>';
@@ -138,7 +138,7 @@
 
   function writing(box) {
     const list = App.attemptsBySkill('writing').reverse();
-    box.innerHTML = '<div id="remark"></div>' + (list.length ? '<ul class="history">' + list.map(a => { const t = App.getTest(a.testId) || {}; return '<li><a class="hrow" href="#/attempt/' + a.id + '"><b>' + esc(t.title || '(deleted)') + '</b><span class="facts small"><span>Task ' + (t.task || '?') + '</span> <span>' + a.words + ' words</span> <span>' + when(a.finishedAt) + '</span></span><span class="bandpill">' + (a.ai ? App.bandText(a.ai.band) : '–') + '</span></a></li>'; }).join('') + '</ul>'
+    box.innerHTML = '<div id="remark"></div>' + (list.length ? '<ul class="history">' + list.map(a => { const t = App.getTest(a.testId) || {}; return '<li><a class="hrow" href="#/attempt/' + a.id + '"><b>' + esc(t.title || '(deleted)') + '</b><span class="facts small"><span>' + (a.extra ? 'Rewrite, ' : '') + 'Task ' + (t.task || '?') + '</span> <span>' + a.words + ' words</span> <span>' + when(a.finishedAt) + '</span></span><span class="bandpill">' + (a.ai ? App.bandText(a.ai.band) : '–') + '</span></a></li>'; }).join('') + '</ul>'
       : '<p class="muted">Your essays and their AI checks will be listed here.</p>');
     App.remark.box(App.$('#remark', box), ['writing'], () => writing(box));
   }
@@ -147,7 +147,7 @@
     const list = App.attemptsBySkill('speaking').reverse();
     box.innerHTML = '<div id="remark"></div>' + (list.length ? '<p class="small muted">Listen to an old recording next to a new one: it’s the clearest way to hear your progress. Recordings stay on the device you used.</p><ul class="history">' + list.map(a => {
       const t = App.getTest(a.testId) || {}, first = (a.answers || []).find(x => x.clip);
-      return '<li class="hrow"><b><a href="#/attempt/' + a.id + '">' + esc(t.title || '(deleted)') + '</a></b><span class="facts small"><span>' + (a.exam ? 'Full test' : 'Part ' + (t.part || '?')) + '</span> <span>' + when(a.finishedAt) + '</span></span>' + (first ? '<audio controls data-clip="' + esc(first.clip) + '"></audio>' : '<span></span>') + '<span class="bandpill">' + (a.ai ? App.bandText(a.ai.band) : '–') + '</span></li>';
+      return '<li class="hrow"><b><a href="#/attempt/' + a.id + '">' + esc(t.title || '(deleted)') + '</a></b><span class="facts small"><span>' + (a.exam ? 'Full test' : a.extra ? 'On a band 9 essay' : 'Part ' + (t.part || '?')) + '</span> <span>' + when(a.finishedAt) + '</span></span>' + (first ? '<audio controls data-clip="' + esc(first.clip) + '"></audio>' : '<span></span>') + '<span class="bandpill">' + (a.ai ? App.bandText(a.ai.band) : '–') + '</span></li>';
     }).join('') + '</ul>' : '<p class="muted">Your speaking recordings will be kept here, so you can compare month 1 with month 3.</p>');
     App.remark.box(App.$('#remark', box), ['speaking'], () => speaking(box));
     App.$$('audio[data-clip]', box).forEach(au => App.clips.get(au.dataset.clip).then(b => { if (b) au.src = URL.createObjectURL(b); else au.remove(); }).catch(() => au.remove()));

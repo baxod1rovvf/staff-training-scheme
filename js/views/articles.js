@@ -35,6 +35,8 @@
     if (e.method === 8 && window.DecompressionStream) return new Blob([await new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()], { type });
     throw new Error('This zip is compressed in a way the browser cannot open');
   }
+  App.zip = { entries: zipEntries, blob: zipBlob };                        // (js/essays.js reads its file with it too)
+  const indexIn = entries => entries.find(e => /(^|\/)index\.json$/.test(e.name));
 
   // ---------- the list of articles ----------
   const reading = () => {
@@ -112,9 +114,10 @@
       App.save(true);
       return r.days[t];
     },
+    isPack: entries => !!indexIn(entries),
     async importPack(f, progress) {
       const entries = (await zipEntries(f)).filter(e => !e.name.endsWith('/'));
-      const idxE = entries.find(e => /(^|\/)index\.json$/.test(e.name));
+      const idxE = indexIn(entries);
       if (!idxE) throw new Error('This zip is not an article pack (no index.json inside)');
       const prefix = idxE.name.slice(0, idxE.name.length - 'index.json'.length);
       const mine = entries.filter(e => e.name.startsWith(prefix) && /\.(json|webp|jpg|png)$/.test(e.name));
@@ -367,14 +370,7 @@
   function wirePack(el) {
     const inp = App.$('#packFile', el), st = App.$('#packState', el);
     if (inp) inp.onchange = async () => {
-      const f = inp.files[0];
-      if (!f) return;
-      st.textContent = 'Opening ' + f.name + '…';
-      try {
-        const n = await App.articles.importPack(f, (d, t) => { st.textContent = 'Saving on this device… ' + Math.round(d / t * 100) + '%'; });
-        App.toast(n + ' articles added');
-        App.render();
-      } catch (e) { st.innerHTML = '<span class="warnc">' + esc(e.message) + '</span>'; }
+      if (inp.files[0]) await App.addZip(inp.files[0], st);
     };
     const rm = App.$('#packRemove', el);
     if (rm) rm.onclick = async () => {

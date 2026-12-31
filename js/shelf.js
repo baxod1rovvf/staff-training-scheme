@@ -217,7 +217,7 @@
       await wipe(); await put([['index.json', '[]']]); await note(at, code, [], []);
       if (theirs) await several(theirs.sent.map(n => () => insist(() => App.ai.saveFile(code, n, null)).catch(() => {})), 3);
     }),
-    several
+    several, insist
   };
 
   // a few seconds after the page has opened, then when you come back to it (every two minutes while something is missing)

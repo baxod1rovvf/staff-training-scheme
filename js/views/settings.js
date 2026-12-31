@@ -19,6 +19,7 @@
 
       App.uz.html() +
       (App.articles ? App.articles.settingsHTML() : '') +
+      (App.essays ? App.essays.settingsHTML() : '') +
       (App.install ? App.install.html() : '') +
       '<section class="card"><h2>Backup</h2><p class="small muted">Everything is saved in this browser. Download a backup file now and then.</p><div class="row wrap"><button class="btn ghost small" id="export">Download backup</button><label class="btn ghost small">Restore from a file<input type="file" id="restore" accept=".json" hidden></label><button class="link small danger" id="reset">Delete all my progress…</button></div></section>' +
       '<p class="small muted about">IELTS Daily, version ' + App.VERSION + '. A 4-day cycle: Reading + Speaking, Listening 2 &amp; 4 + Writing Task 1, Reading + Speaking, Listening 1 &amp; 3 + Writing Task 2.</p></div>';
@@ -57,6 +58,7 @@
 
     App.uz.wire(el);
     if (App.articles) App.articles.wireSettings(el);
+    if (App.essays) App.essays.wireSettings(el);
     $('export').onclick = () => App.download('ielts-daily-backup-' + App.today() + '.json', JSON.stringify(App.state, null, 1));
     $('restore').onchange = e => {
       const f = e.target.files[0]; if (!f) return;

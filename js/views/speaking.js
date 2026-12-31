@@ -351,11 +351,15 @@
     App.onLeave(() => { alive = false; stopAnswer(); if (mic) mic.close(); });
 
     const frame = inner => { el.innerHTML = page(test, App.testFacts(test), inner); };
-    const cue = () => test.cueCard ? '<div class="cuecard"><p class="cue-topic">' + esc(test.cueCard.topic) + '</p><p>You should say:</p><ul>' + test.cueCard.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul></div>' : '';
+    const cue = () => test.cueCard ? '<div class="cuecard"><p class="cue-topic">' + esc(test.cueCard.topic) + '</p>' + (test.cueCard.points.length ? '<p>You should say:</p><ul>' + test.cueCard.points.map(p => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '') + '</div>' : '';
+    // a talk on the question of a band 9 essay (js/views/extra.js): the words you picked in it are on the screen
+    const nine = test.extra === 'nine', mine = () => nine ? App.myWords.list(test.words) : [], chips = t => App.topic ? App.topic.chips(mine(), t || '', 'essay') : '';
 
     // intro
-    frame('<h1>Speaking Part ' + part + '</h1>' +
-      (part === 2 ? '<p class="lead">You’ll get a topic card. You have <b>1 minute</b> to make notes, then talk for <b>up to 2 minutes</b>. Try to keep going until the time is nearly up.</p>' +
+    frame('<h1>' + (nine ? 'Speak about the essay’s question' : 'Speaking Part ' + part) + '</h1>' +
+      (nine ? '<p class="lead">You’ll see the question of the essay and the words you picked. You have <b>1 minute</b> to make notes, then talk for <b>up to 2 minutes</b>: say what you think, give reasons and examples, and use your words.</p>' +
+          '<p class="small muted"><b>Research mode</b> gives you <b>10 minutes</b> to get ready.</p>'
+        : part === 2 ? '<p class="lead">You’ll get a topic card. You have <b>1 minute</b> to make notes, then talk for <b>up to 2 minutes</b>. Try to keep going until the time is nearly up.</p>' +
           '<p class="small muted"><b>Research mode</b> (for practice) gives you <b>10 minutes</b> to get ready any way you like: look up words, plan each point, write phrases.</p>'
         : '<p class="lead">' + questions.length + ' questions. Answer each in ' + (part === 1 ? '2 to 4 sentences, with a reason or an example' : 'some depth: give reasons, examples and compare') + '. Up to ' + maxS + ' seconds each.</p>') +
       (mic ? '<p class="muted small">Your voice is recorded: you can listen back, and with the AI check on it is sent to Google’s AI so it can hear your Pronunciation. ' + (SR ? 'The browser also writes down what you say.' : 'This browser can’t write down speech (Chrome can): the AI takes your words from the recording.') + '</p>'
@@ -378,7 +382,7 @@
       const research = prepSeconds > 60;
       frame('<h1>' + (research ? 'Research mode, 10 minutes to get ready' : 'Prepare, 1 minute') + '</h1>' + cue() +
         (research ? '<p class="research-hint small">Use the time any way you like: look up words, plan what to say for each point, write useful phrases. Press the button when you are ready: you don’t have to wait for the 10 minutes.</p>' : '') +
-        '<label class="field">Notes (only you see them)<textarea id="notes" rows="' + (research ? 10 : 4) + '" placeholder="' + (research ? 'your plan, words and phrases…' : 'key words…') + '"></textarea></label><button class="btn" id="ready">Start speaking now</button>');
+        '<label class="field">Notes (only you see them)<textarea id="notes" rows="' + (research ? 10 : 4) + '" placeholder="' + (research ? 'your plan, words and phrases…' : 'key words…') + '"></textarea></label>' + chips() + '<button class="btn" id="ready">Start speaking now</button>');
       const stop = App.countdown(prepSeconds, left => setTimer(el, left), () => speak(0));
       App.$('#ready', el).onclick = () => { stop(); a.notes = App.$('#notes', el).value; speak(0); };
     }
@@ -391,8 +395,8 @@
       const limit = part === 2 && i > 0 ? 40 : maxS, total = part === 2 ? Math.max(1, questions.length) : questions.length;
       frame((part === 2 && i === 0 ? '<h1>Your talk</h1>' + cue() + (a.notes ? '<p class="notes-mini">' + esc(a.notes) + '</p>' : '')
         : '<h1 class="question">' + esc(q) + '</h1><p class="facts">' + (part === 2 ? 'Follow-up question' : 'Question ' + (i + 1) + ' of ' + total) + '</p>') +
-        answerBox(false, i + 1 < total ? 'Next question' : 'I’ve finished'));
-      stopAnswer = takeAnswer(el, mic, { limit, async done(out) {
+        chips() + answerBox(false, i + 1 < total ? 'Next question' : 'I’ve finished'));
+      stopAnswer = takeAnswer(el, mic, { limit, text: t => { if (nine) App.topic.mark(el, mine(), t); }, async done(out) {
         const ans = { question: q, seconds: out.seconds, transcript: out.transcript };
         await keepClip(a, i, ans, out.blob);
         a.answers[i] = ans;
@@ -405,7 +409,8 @@
     function finish() {
       if (mic) mic.close();
       a.finishedAt = Date.now();
-      App.plan.taskDone('speaking', a.id);
+      if (nine) a.artWords = App.topic.snapshot(test.words);
+      if (!test.extra) App.plan.taskDone('speaking', a.id);       // (an extra task doesn't count for the day)
       App.save();
       App.guardMsg = null;
       App.go('#/attempt/' + a.id);
@@ -420,8 +425,8 @@
       else if (a.ai) aiBox = App.feedbackHTML(a.ai, App.remark.line(a));
       else aiBox = '<div class="card"><h2>AI feedback</h2><p class="muted">' + (a.aiError ? esc(a.aiError) : !App.ai.url() ? 'The AI checker is not set up yet. Set it up in Settings.' : totalWords < 15 && !sounds ? 'Not enough words were written down. Fix or type the transcripts below, then check.' : 'Not checked yet.') + '</p>' +
         (App.ai.url() ? '<button class="btn" id="check">Check with AI</button>' : '') + '<p class="small muted">The AI listens to your recording and marks the four official criteria: Fluency and Coherence, Lexical Resource, Grammatical Range and Accuracy, Pronunciation.</p></div>';
-      el.innerHTML = '<div class="page wide sresult"><header class="page-head"><h1>' + esc(test.title) + '</h1><p class="facts"><span>Speaking Part ' + test.part + ' analysis</span>' + (a.research ? ' <span>research mode (10 minutes to prepare)</span>' : '') + ' <span>' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</span></p><p class="undo-line">' + App.undoButton(a) + '</p></header>' +
-        '<div class="cols"><div>' + aiBox + '</div><div>' +
+      el.innerHTML = '<div class="page wide sresult"><header class="page-head"><h1>' + esc(test.title) + '</h1><p class="facts"><span>' + (a.extra ? 'Your talk on the question of a band 9 essay' : 'Speaking Part ' + test.part + ' analysis') + '</span>' + (a.research ? ' <span>research mode (10 minutes to prepare)</span>' : '') + ' <span>' + new Date(a.finishedAt).toLocaleDateString('en-GB') + '</span></p><p class="undo-line">' + App.undoButton(a) + '</p></header>' +
+        '<div class="cols"><div>' + aiBox + '</div><div>' + (a.extra ? App.topic.usedHTML(a.artWords, a.answers.map(x => x.transcript).join(' '), String(test.words || '').slice(3), 'essay') : '') +
         a.answers.map((x, i) => {
           const st = App.speechStats(x.transcript, x.seconds);
           return '<section class="card answer-card"><h2>' + esc(x.question) + '</h2><p class="facts small">' + (test.part === 2 && i === 0 ? 'Your talk' : 'Question ' + (i + 1)) + '</p>' +

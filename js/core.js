@@ -118,7 +118,7 @@
     if (!App.builtIn[t.id]) App.builtInOrder.push(t.id);
     App.builtIn[t.id] = t;
   };
-  App.getTest = id => App.builtIn[id] || (App.state.customTests || {})[id] || App.catalog[id] || (App.topicTest ? App.topicTest(id) : null) || null;
+  App.getTest = id => App.builtIn[id] || (App.state.customTests || {})[id] || App.catalog[id] || (App.topicTest ? App.topicTest(id) : null) || (App.essayTest ? App.essayTest(id) : null) || null;
   App.isStub = t => !!(t && t.file && !App.builtIn[t.id]);
   const loading = {};
   App.loadTest = id => {
@@ -192,6 +192,7 @@
     words: {},         // id → a synonym pair from a test's analysis (spaced review; your word bank is reading.mine)
     customTests: {},   // tests made in the Constructor
     drafts: {},        // unfinished writing, by test id
+    extra: { days: {} },   // the extra tasks: which weak text (rw) and which band 9 essay (nine) each day had (js/views/extra.js)
     asked: {}          // Speaking: a Part 1 question or a cue card → when you were last asked it (js/views/speaking.js)
   });
   const normal = s => {
@@ -413,6 +414,7 @@
     out.customTests = both(mine.customTests, theirs.customTests, a => a);
     out.drafts = both(mine.drafts, theirs.drafts, a => a);
     out.asked = both(mine.asked, theirs.asked, Math.max);
+    out.extra = Object.assign({}, theirs.extra, mine.extra, { days: both(mine.extra.days || {}, theirs.extra.days || {}, (a, b) => Object.assign({}, b, a)) });
     if (mine.reading || theirs.reading) {
       const ra = mine.reading || {}, rb = theirs.reading || {};
       out.reading = Object.assign({}, rb, ra, {
@@ -440,10 +442,10 @@
   // Two windows of the site at once (the installed app and a browser tab) each hold a copy of your progress. When the
   // other one saves, this one takes its copy at once, so it never shows an old day (yesterday's article on today's
   // writing) or writes its old copy over the new one. The page is drawn again when you come back to this window, but
-  // the article you are reading keeps its place, and a video must not start again from the beginning.
+  // the article or essay you are reading keeps its place, and a video must not start again from the beginning.
   const playing = () => !!App.$('.pod-player iframe');
   const asking = () => /^#\/(words|synonyms)/.test(App.currentHash) && !!App.$('.quiz .answers');    // a word review keeps its question
-  App.stays = () => /^#\/articles\/./.test(App.currentHash) || playing() || asking();
+  App.stays = () => /^#\/(articles|essay)\/./.test(App.currentHash) || playing() || asking();
   const catchUp = () => {
     if (!behind || App.currentHash == null || App.guardText() || App.stays()) return;   // not started yet; a test, or a page that stays as it is
     behind = false;
@@ -467,6 +469,8 @@
     .filter(a => a.testId === testId && (!finishedOnly || a.finishedAt)).sort((a, b) => a.startedAt - b.startedAt);
   App.attemptsBySkill = skill => Object.values(App.state.attempts)
     .filter(a => a.skill === skill && a.finishedAt).sort((a, b) => a.finishedAt - b.finishedAt);
+  // the ones your estimate is made of: not the extra tasks, where the ideas were somebody else's
+  App.counted = skill => App.attemptsBySkill(skill).filter(a => !a.extra);
 
   // "Submitted by mistake": the day's task is unticked, and
   //  - Reading, Listening, Writing open again where you stopped (answers or text and time kept, the result removed);
@@ -486,7 +490,7 @@
     Object.values(App.state.attempts).forEach(x => {      // only one open try per test
       if (x.id !== a.id && x.testId === a.testId && !x.finishedAt && App.partsKey(x.parts) === key) delete App.state.attempts[x.id];
     });
-    ['finishedAt', 'score', 'total', 'results', 'band', 'overTime', 'review', 'ai', 'aiError', 'words', 'selfCheck', 'remarkedAt', 'oldBand'].forEach(k => delete a[k]);
+    ['finishedAt', 'score', 'total', 'results', 'band', 'overTime', 'review', 'ai', 'aiError', 'words', 'selfCheck', 'remarkedAt', 'oldBand', 'bank'].forEach(k => delete a[k]);
     App.save();
     return '#/test/' + encodeURIComponent(a.testId) + (key ? '/' + key : '');
   };
@@ -513,7 +517,7 @@
     document.body.dataset.view = name;
     document.body.classList.remove('focus');
     App.$$('.nav a').forEach(a => {
-      const on = a.dataset.view === (name === 'podcasts' ? 'articles' : App.views[name] ? name : 'today');
+      const on = a.dataset.view === (name === 'podcasts' ? 'articles' : name === 'essay' || !App.views[name] ? 'today' : name);
       a.classList.toggle('on', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });

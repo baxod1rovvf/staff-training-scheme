@@ -3,7 +3,18 @@
 (function () {
   const App = window.App, esc = App.esc;
 
+  // The texts of the extra tasks are in a file on this device (js/essays.js): a page opened by its address waits for it
+  const waits = (el, id) => {
+    if (!App.essays || App.essays.loaded || !/^(rw|b9)-/.test(id || '')) return false;
+    const hash = location.hash;
+    el.innerHTML = '<div class="page narrow"><p class="muted"><span class="spinner"></span> Loading the test…</p></div>';
+    App.essays.ready().then(() => { if (location.hash === hash) App.render(); });
+    return true;
+  };
   App.views.test = function (el, params) {
+    if (waits(el, params[0])) return;
+    const t = App.getTest(params[0]);
+    if (/^(rw|b9)-/.test(params[0] || '') && (!t || t.gone)) return App.notice(el, 'This text is not on this device', 'It is in the essay file. Add the file in Settings, or turn on the sync there and open the site on the device that has it.', '<a class="btn" href="#/settings">Open Settings</a>');
     if (!App.getTest(params[0])) return App.notice(el, 'Test not found', '', '<a class="btn" href="#/library">Open the library</a>');
     const test = App.needTest(el, params[0]);
     if (!test) return;
@@ -13,6 +24,7 @@
   };
   App.views.attempt = function (el, params) {
     const a = App.state.attempts[params[0]];
+    if (a && waits(el, a.testId)) return;
     if (!a || !App.getTest(a.testId)) return App.notice(el, 'Not found', '', '<a class="btn" href="#/today">Back to Today</a>');
     const test = App.needTest(el, a.testId);
     if (!test) return;
@@ -27,7 +39,9 @@
     const key = App.partsKey(parts);
     let a = Object.values(App.state.attempts).find(x => x.testId === test.id && !x.finishedAt && App.partsKey(x.parts) === key);
     if (!a) {
-      a = Object.assign({ id: App.uid(), testId: test.id, skill: test.skill, startedAt: Date.now(), elapsed: 0 }, parts && parts.length ? { parts } : {}, extra || {});
+      a = Object.assign({ id: App.uid(), testId: test.id, skill: test.skill, startedAt: Date.now(), elapsed: 0 }, parts && parts.length ? { parts } : {},
+        // (an extra task: the try keeps its task, because the essay file isn't on every device)
+        test.extra ? { extra: test.extra, test: App.essayTest.copy(test) } : {}, extra || {});
       App.state.attempts[a.id] = a;
       App.save(true);
     }

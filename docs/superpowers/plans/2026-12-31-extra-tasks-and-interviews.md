@@ -1,6 +1,6 @@
 # Extra tasks and interviews: implementation plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Two extra daily tasks (rewrite a weak text with word bank words; learn words from a band 9 essay and speak with them) and interviews among the podcasts.
 
@@ -33,9 +33,9 @@
 **Produces:** `ielts-essays.zip` with `essays.json` and `charts/<id>.webp` (stored, not compressed).
 `essays.json` = `{ made, nine: [{ id, title, topic, question, text, by, date, url }], weak: [{ id, task, title, topic, band, question, text, chart?, data? }] }`; paragraphs in `text` are separated by an empty line.
 
-- [ ] 50 band 9 essays from the site's own posts; check: every `date` is before 2022-12-01, 220 to 420 words, no leftover HTML, no comment of the site in `text`
-- [ ] weak essays (band 4 to 5.5, before 2022-12-01, one per question, 200 to 330 words) read one by one: understandable, nothing personal or offensive
-- [ ] weak reports: chart readable at 600px, `data` written from the picture, the report is about that chart
+- [x] 50 band 9 essays from the site's own posts; check: every `date` is before 2022-12-01, 220 to 420 words, no leftover HTML, no comment of the site in `text`
+- [x] weak essays (band 4 to 5.5, before 2022-12-01, one per question, 200 to 330 words) read one by one: understandable, nothing personal or offensive
+- [x] weak reports: chart readable at 600px, `data` written from the picture, the report is about that chart
 
 ### Task 2: `js/essays.js`
 
@@ -43,12 +43,12 @@
 
 **Produces:**
 - `App.essays.ready() → Promise`, `.loaded`, `.has() → bool`, `.nine()`, `.weak(task)` → lists, `.byId(id)`, `.isMine(zipEntries) → bool`, `.import(file) → Promise<{ nine, weak }>`, `.remove() → Promise`, `.meet() → Promise<bool>`, `.settingsHTML()`, `.wireSettings(el)`
-- `App.essayTest(testId)`: `rw-<id>` → `{ id, skill: 'writing', extra: 'rw', task, title, prompt, weak, image?, chartData?, minutes }`; `b9-<id>` → `{ id, skill: 'speaking', part: 2, extra: 'nine', title, cueCard: { topic, points: [] }, questions: [], seconds: 120, words: 'b9:<id>' }`; without the file the copy in `state.extra.tests[testId]`, with `gone: true`
-- `state.extra = { days: { [date]: { rw, nine } }, tests: { [testId]: { title, task?, prompt, topic } } }`
+- `App.essayTest(testId)`: `rw-<id>` → `{ id, skill: 'writing', extra: 'rw', task, title, prompt, weak, image?, chartData?, minutes }`; `b9-<id>` → `{ id, skill: 'speaking', part: 2, extra: 'nine', title, cueCard: { topic, points: [] }, questions: [], seconds: 120, words: 'b9:<id>' }`; without the file the copy inside the attempt (`a.test`, put there by `App.openAttempt`), with `gone: true`
+- `state.extra = { days: { [date]: { rw, nine } } }` (changed while building: the copy of a text lives in the attempt that needs it, so nothing is kept twice)
 
-- [ ] Failing check: import, reload, offline, second device through a stand-in worker (index first, file once), remove everywhere, wrong file in either picker, merge of two copies of `state.extra`
-- [ ] Implement; sync files `essays` (`{ at, v }`) and `essays-<v>` (the zip as it is)
-- [ ] Check passes; commit
+- [x] Failing check: import, reload, offline, second device through a stand-in worker (index first, file once), remove everywhere, wrong file in either picker, merge of two copies of `state.extra`
+- [x] Implement; sync files `essays` (`{ at, v }`) and `essays-<v>` (the zip as it is)
+- [x] Check passes; commit
 
 ### Task 3: Rewrite a weak text
 
@@ -56,25 +56,25 @@
 
 **Consumes:** `App.essayTest`. **Produces:** `App.bankPick(text) → [{ w, uz, key }]` (the bank without the words of `text`), attempt fields `extra: 'rw'`, `bank: [{ w, uz }]` (the words used), `App.counted(skill)` = finished attempts without `extra`.
 
-- [ ] Failing check: weak text and editor side by side at 1917 and in two tabs at 390; a word is ticked while typing; a word of the weak text is not offered; "3 of 8"; finishing leaves `state.days` as it was, ticks the card, is marked, lists the used words and is not in the estimate; empty bank; 400 words in the bank
-- [ ] Implement; check passes; commit
+- [x] Failing check: weak text and editor side by side at 1917 and in two tabs at 390; a word is ticked while typing; a word of the weak text is not offered; "3 of 8"; finishing leaves `state.days` as it was, ticks the card, is marked, lists the used words and is not in the estimate; empty bank; 400 words in the bank
+- [x] Implement; check passes; commit
 
 ### Task 4: Band 9 essay, words, talk
 
 **Files:** create `js/views/extra.js` (`App.views.essay`, `App.extra.todayHTML()`, `.wireToday(el)`, `.today() → { rw, nine }`, `.another(kind)`, `.doneToday(kind) → attempt|null`); modify `js/views/today.js`, `js/views/speaking.js`, `js/views/topic.js` (`chips`/`usedHTML` take the heading; `myWords.all()` knows `b9:`), `css/style.css`. Check: `extra/nine-check.js`.
 
-- [ ] Failing check: essay one day, report the next; no repeat before every text had its turn; tap adds with its sentence, second tap removes, double tap opens the Uzbek box and changes nothing, a selected phrase is added and marked; the words are in the bank under the essay's title; the talk shows and ticks them; marked as Part 2; `state.days` untouched
-- [ ] Implement; check passes; commit
+- [x] Failing check: essay one day, report the next; no repeat before every text had its turn; tap adds with its sentence, second tap removes, double tap opens the Uzbek box and changes nothing, a selected phrase is added and marked; the words are in the bank under the essay's title; the talk shows and ticks them; marked as Part 2; `state.days` untouched
+- [x] Implement; check passes; commit
 
 ### Task 5: Interviews
 
-**Files:** create `js/interviews.js` (`App.interviews = [{ id, title, by, min, topic }]`); modify `js/views/podcasts.js`, `index.html`. Check: `podcast-check.js` extended.
+**Files:** create `js/interviews.js` (`App.interviews = [{ id, title, by, topic }]`; no minutes, because YouTube's oEmbed doesn't give them); modify `js/views/podcasts.js`, `index.html`. Check: `podcast-check.js` extended.
 
-- [ ] About 40 interviews; each id answers YouTube's own oEmbed with the expected title
-- [ ] Failing check: the kind changes from day to day; *Another one* gives the other kind; the filter; own videos in both turns; texts say "interview"
-- [ ] Implement; check passes; commit
+- [x] About 40 interviews; each id answers YouTube's own oEmbed with the expected title
+- [x] Failing check: the kind changes from day to day; *Another one* gives the other kind; the filter; own videos in both turns; texts say "interview"
+- [x] Implement; check passes; commit
 
 ### Task 6: All of it
 
-- [ ] All checks of the site, overlap scan of the new pages at 6 widths, one real marking of a rewrite only if the stand-in leaves a doubt
-- [ ] README, design.md, version; push to the working branch; give the user the file; ask before merging
+- [x] All checks of the site, overlap scan of the new pages at 6 widths, one real marking of a rewrite only if the stand-in leaves a doubt
+- [x] README, design.md, version; push to the working branch; give the user the file; ask before merging

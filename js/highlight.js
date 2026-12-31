@@ -18,7 +18,7 @@
       acceptNode: n => { const s = n.parentElement && n.parentElement.closest(skip); return s && unit.contains(s) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; }
     });
     for (let n; (n = walk.nextNode());) { segs.push({ n, s: text.length }); text += n.data; }
-    return { segs, words: Array.from(text.matchAll(WORD), m => [m.index, m.index + m[0].length]) };
+    return { text, segs, words: Array.from(text.matchAll(WORD), m => [m.index, m.index + m[0].length]) };
   }
   // characters [a, b) of the unit's text as ranges, one per text node they cross
   function pieces(info, a, b) {
@@ -97,9 +97,12 @@
             s.removeAllRanges(); s.addRange(r);
           }
         }
-        opts.save();
+        opts.save(u, i, k < 0);                 // (which word it was, and whether it is marked now)
       });
       return api;
-    }
+    },
+    WORD,
+    // the words of a paragraph, in the order of their numbers: [{ text, at: its place in the paragraph's text }]
+    words: (unit, skip) => { const t = read(unit, skip || SKIP); return t.words.map(([a, b]) => ({ text: t.text.slice(a, b), at: a })); }
   };
 })();

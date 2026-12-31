@@ -85,7 +85,7 @@
     isOld,
     onChange(fn) { listeners.add(fn); App.onLeave(() => listeners.delete(fn)); },
     // the ones in your estimate (the last 3 with a band) that still have old marks
-    inEstimate: skill => App.attemptsBySkill(skill).filter(a => a.ai && a.ai.band > 0).slice(-3).filter(isOld),
+    inEstimate: skill => App.counted(skill).filter(a => a.ai && a.ai.band > 0).slice(-3).filter(isOld),
     // on the page of a test or an essay
     line(a) {
       const k = kindOf(a), l = last[a.skill];
