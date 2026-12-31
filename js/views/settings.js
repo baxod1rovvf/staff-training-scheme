@@ -12,7 +12,7 @@
       '<label class="field">Worker address<input id="aiUrl" placeholder="' + esc((window.IELTS_CONFIG || {}).AI_URL || 'https://ielts-ai.<name>.workers.dev') + '" value="' + esc(s.aiUrl) + '"></label>' +
       '<div class="row"><button class="btn ghost small" id="test">Test the connection</button><span class="small" id="aiState"></span></div></section>' +
 
-      '<section class="card"><h2>Sync between devices</h2><p class="small muted">Use the same sync code on your phone and laptop and your progress follows you (voice recordings stay on each device). Keep the code private: it is the key to your progress.</p>' +
+      '<section class="card"><h2>Sync between devices</h2><p class="small muted">Use the same sync code on your phone and laptop and your progress and your articles follow you (voice recordings stay on each device). Keep the code private: it is the key to your progress.</p>' +
       (s.syncCode ? '<label class="field">Your sync code<input id="code" value="' + esc(s.syncCode) + '" readonly></label><div class="row wrap"><button class="btn ghost small" id="copy">Copy</button><button class="btn ghost small" id="syncNow">Sync now</button><button class="btn ghost small" id="useRemote">Replace this device with the synced copy</button><button class="link small" id="syncOff">Turn off</button></div><p class="small muted">Last synced: ' + ago(s.lastSync) + (App.sync.error ? ', <span class="warnc">' + esc(App.sync.error) + '</span>' : '') + '</p>'
         : '<div class="row wrap"><button class="btn ghost small" id="newCode">Turn on (new code)</button><span class="muted small">or</span></div><div class="row"><label class="field grow">Paste the code from your other device<input id="enterCode" autocomplete="off" spellcheck="false"></label><button class="btn ghost" id="useCode">Use this code</button></div>') +
       '</section>' +
@@ -32,7 +32,8 @@
       $('aiState').textContent = 'Checking…';
       const r = await App.ai.status();
       $('aiState').innerHTML = r.ok ? (r.ai ? '<span class="good">' + App.tick + ' Connected, the AI is ready</span>' : '<span class="warnc">Connected, but the GEMINI_API_KEY secret is missing</span>') + (r.sync ? ', sync ready' : ', sync not set up (no IELTS_KV)') +
-        (App.ai.steps(r) ? ', hears your recordings, counts your good words and grammar, sorts and weighs your mistakes, checks Task 1 step by step'
+        (App.ai.keeps(r) ? ', hears your recordings, counts your good words and grammar, sorts and weighs your mistakes, checks Task 1 step by step, passes your articles on'
+          : App.ai.steps(r) ? ', hears your recordings, counts your good words and grammar, sorts and weighs your mistakes, checks Task 1 step by step, <span class="warnc">but an older version: it can’t pass your articles on to your other devices. Redeploy it</span>'
           : App.ai.sorts(r) ? ', hears your recordings, counts your good words and grammar, sorts and weighs your mistakes, <span class="warnc">but an older version: it doesn’t check Task 1 step by step. Redeploy it</span>'
           : App.ai.weighs(r) ? ', hears your recordings, counts your good words and grammar, weighs your mistakes, <span class="warnc">but an older version: it doesn’t sort them into the four criteria. Redeploy it</span>'
           : App.ai.tallies(r) ? ', hears your recordings, counts your good words and grammar, <span class="warnc">but an older version: it doesn’t look at how big a mistake is. Redeploy it</span>'
@@ -41,15 +42,16 @@
     };
 
     const after = p => p.then(() => App.render()).catch(e => { App.toast(e.message); App.render(); });
-    if ($('newCode')) $('newCode').onclick = () => { s.syncCode = App.sync.newCode(); App.save(); after(App.sync.push()); };
+    const articles = () => { if (App.articles && App.sync.on()) App.shelf.meet(); };       // (they go to your other devices, or come from them)
+    if ($('newCode')) $('newCode').onclick = () => { s.syncCode = App.sync.newCode(); App.save(); after(App.sync.push().then(articles)); };
     if ($('useCode')) $('useCode').onclick = () => {
       const c = $('enterCode').value.trim();
       if (!/^[A-Za-z0-9]{20,64}$/.test(c)) { App.toast('That does not look like a sync code'); return; }
       s.syncCode = c; App.save(true);
-      after(App.sync.pull(true).then(changed => App.toast(changed ? 'Progress loaded from your other device' : 'Nothing saved under that code yet. This device’s progress will be used')));
+      after(App.sync.pull(true).then(changed => App.toast(changed ? 'Progress loaded from your other device' : 'Nothing saved under that code yet. This device’s progress will be used')).then(articles));
     };
     if ($('copy')) $('copy').onclick = () => { navigator.clipboard.writeText(s.syncCode).then(() => App.toast('Copied')); };
-    if ($('syncNow')) $('syncNow').onclick = () => after(App.sync.pull().then(ch => ch ? App.toast('Updated from the other device') : App.sync.push().then(() => App.toast('Synced'))));
+    if ($('syncNow')) $('syncNow').onclick = () => after(App.sync.pull().then(ch => ch ? App.toast('Updated from the other device') : App.sync.push().then(() => App.toast('Synced'))).then(articles));
     if ($('useRemote')) $('useRemote').onclick = () => { if (confirm('Replace everything on this device with the synced copy?')) after(App.sync.pull(true).then(() => App.toast('Done'))); };
     if ($('syncOff')) $('syncOff').onclick = () => { if (confirm('Stop syncing on this device? Your progress stays here.')) { s.syncCode = ''; App.save(true); App.render(); } };
 

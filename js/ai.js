@@ -27,6 +27,8 @@
     weighs: status => !!status && Number(status.counts) >= 2,
     sorts: status => !!status && Number(status.counts) >= 3,
     steps: status => !!status && Number(status.steps) >= 1,
+    // Does it keep the articles for your other devices? (since 2026-12-31a)
+    keeps: status => !!status && Number(status.files) >= 1,
     fair: able(status => App.ai.weighs(status)),
     exact: able(status => App.ai.sorts(status)),
     stepwise: able(status => App.ai.steps(status)),
@@ -47,6 +49,10 @@
       if (!res.ok || !data) throw Object.assign(new Error((data && data.error) || ('The AI checker answered ' + res.status)), { answered: res.status === 502 || res.status === 429 });
       return data;
     },
+    // The files of the sync (js/shelf.js), under your sync code: a file is saved as it is; no file (null) deletes the one there
+    saveFile: (code, name, file) => files(code, name, file || null),
+    // → the file, or null when there is none
+    loadFile: (code, name) => files(code, name),
     async status() {
       const url = App.ai.url();
       if (!url) return { ok: false, error: 'No address' };
@@ -56,6 +62,20 @@
       } catch (e) { return { ok: false, error: 'Could not reach it' }; }
     }
   };
+
+  async function files(code, name, file) {
+    const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 120000), save = file !== undefined;
+    const q = JSON.stringify({ job: save ? 'saveFile' : 'loadFile', code, name });
+    try {
+      const res = await fetch(App.ai.url() + '/', { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'text/plain' }, body: file ? new Blob([q, '\n', file]) : q });
+      if (res.ok) return save ? true : /octet-stream/.test(res.headers.get('Content-Type') || '') ? await res.blob() : null;
+      if (res.status === 404 && !save) return null;
+      const why = ((await res.json().catch(() => null)) || {}).error || 'The worker answered ' + res.status;
+      throw Object.assign(new Error(why), { status: res.status, old: why === 'Unknown job' });
+    } catch (e) {
+      throw e.status ? e : Object.assign(new Error('There is no connection'), { status: 0 });
+    } finally { clearTimeout(timer); }
+  }
 
   // ---------- sync: your whole progress (not voice recordings) saved under your private sync code ----------
   // The main record is what the browser keeps in its main item (js/core.js), packed. Each box is a record of its own, sent

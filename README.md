@@ -158,8 +158,17 @@ Without the worker the site still works: Writing shows the self-check list, Spea
 `1.webp`, `2.webp`… (the pages), `cover.webp` and `text.json` (for every page, the lines of text with their position on
 the page and the position of each word: `[x, y, w, h, text, block, [[x, w]…]]`, all as fractions of the page).
 The articles are not in this repository: add the article pack (a .zip with an `ielts-articles/` folder in that shape) in
-Settings → *Articles*, once on each device. It is kept in the browser's storage (IndexedDB), not synced. If an
-`articles/` folder is ever published with the site, devices without a pack use it.
+Settings → *Articles*, on one device. It is kept in the browser's storage (IndexedDB). If an `articles/` folder is ever
+published with the site, devices without a pack use it.
+
+**On all your devices** (`js/shelf.js`). With the sync on, the device that has the pack sends it once to the worker's KV storage,
+under your private sync code: a list (`index`), one file per article (its text and pages) and one with all covers. That starts by
+itself a few seconds after the site is opened; Settings → *Articles* shows how far it is, and an upload that breaks off goes on
+where it stopped. The other devices take the list, and an article the first time you open it; from then on it opens there without
+internet too (*Save them all on this device* fetches the rest at once). The newest pack counts: a new one replaces the articles
+everywhere, and *Remove them from all my devices* removes them everywhere. Two devices that each had a pack before this get the
+articles of both. The pack of 102 articles is about 73 MB and 112 saves; Cloudflare's free plan has 1 GB and 1,000 saves a day.
+The worker needs version 2026-12-31a or later (`files` in `/status`).
 
 **Your words and questions from an article.** The words you collect are kept per article in your progress
 (`reading.mine[<article>]`, synced): `w`, `uz`, `pos`, `en`, `ctx` (the sentence it came from) and `mine` (your own
@@ -206,6 +215,7 @@ Speaking: `part`, `questions` (Part 2: `cueCard: { topic, points }`), `sample`, 
 | `js/plan.js` | the daily plan, streak, your synonyms from the tests (spaced review), quiz builder |
 | `js/pack.js` | packs and unpacks progress, and finds what is new in it |
 | `js/ai.js` | calls to the worker; sync |
+| `js/shelf.js` | where the articles are kept: on this device and in the sync |
 | `js/uzbek.js` | Uzbek translations: the select-a-word box and the Uzbek lines under words |
 | `js/ui.js` | passage highlighting, question inputs, charts, AI feedback, voice storage |
 | `js/notepad.js` | the notepad you can move and resize (keywords & synonyms step) |
@@ -213,7 +223,7 @@ Speaking: `part`, `questions` (Part 2: `cueCard: { topic, points }`), `sample`, 
 | `css/style.css` | look and feel |
 | `worker/ielts-ai.js` | the Cloudflare Worker |
 
-Progress is saved in the browser (localStorage; voice recordings in IndexedDB). With sync on, everything except the
+Progress is saved in the browser (localStorage; voice recordings and articles in IndexedDB). With sync on, everything except the
 recordings is also kept under your private sync code in the worker's KV storage. When both devices changed something
 since they last met, the two copies are merged (tests, days, words, articles read and the words you collected from both), so a
 device that was offline for a while never wipes what the other did; *Download from cloud* in Settings still takes the

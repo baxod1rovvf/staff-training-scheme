@@ -1,29 +1,12 @@
 // Helper reading: one magazine article a day, shown as its own pages (the original look) with an invisible text layer on
 // top, so any word can be selected or double-tapped for its Uzbek translation. An "Easy read" view gives the same text
 // as plain paragraphs for small screens. The Podcast card next to it on Today is in js/views/podcasts.js.
-// The articles come either with the site (articles/index.json) or from an article pack (.zip) added on this device in
-// Settings; a pack is kept in this browser's storage only.
+// The articles come either with the site (articles/index.json) or from an article pack (.zip) added in Settings. Where a pack
+// is kept, and how it gets to your other devices, is in js/shelf.js.
 (function () {
-  const App = window.App, esc = App.esc;
-  const DB = 'ielts-daily-articles', STORE = 'files', WPM = 200;
+  const App = window.App, esc = App.esc, shelf = App.shelf, WPM = 200;
   let list = [], source = '', readyP = null, loaded = false;
   const urls = {};          // path → object URL for files kept on this device
-
-  // ---------- storage on this device (IndexedDB) ----------
-  let dbP = null;
-  const db = () => dbP || (dbP = new Promise((res, rej) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  }));
-  const tx = (mode, fn) => db().then(d => new Promise((res, rej) => {
-    const t = d.transaction(STORE, mode), st = t.objectStore(STORE), out = fn(st);
-    t.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
-    t.onerror = () => rej(t.error);
-    t.onabort = () => rej(t.error || new Error('Storage is full'));
-  }));
-  const idbGet = key => tx('readonly', st => st.get(key));
 
   // ---------- reading an article pack (.zip) ----------
   async function zipEntries(file) {
@@ -66,29 +49,47 @@
     try { await find(); } finally { loaded = true; }
   }
   async function find() {
-    try {
-      const idx = await idbGet('index.json');
-      if (idx) { list = JSON.parse(idx); source = 'device'; return; }
-    } catch (e) { /* no storage: try the site */ }
+    const here = async () => {
+      const idx = await shelf.list().catch(() => null);                    // (no storage: try the site)
+      if (idx && idx.length) { list = idx; source = 'device'; }
+      return !!list.length;
+    };
+    list = []; source = '';
+    if (await here()) return;
     try {
       const res = await fetch('articles/index.json', { cache: 'no-cache' });
       if (res.ok) { list = await res.json(); source = 'site'; return; }
     } catch (e) { /* offline or not published */ }
-    list = []; source = '';
+    await shelf.ask();                                                     // your other device may have them
+    await here();
   }
+  // A page or a cover, as an address for a picture. Of an article that isn't on this device yet, the whole article comes; for
+  // a cover, all the covers
+  let noCovers = 0;
   async function file(path, type) {
     if (source === 'site') return 'articles/' + path;
     if (urls[path]) return urls[path];
-    const b = await idbGet(path);
+    const a = byId(path.split('/')[0]), cover = /cover/.test(path);
+    let b = await shelf.get(path);
+    if (!b && a && !(cover && Date.now() - noCovers < 60000)) {
+      try { await (cover ? shelf.bringCovers(list) : shelf.bring(a)); } catch (e) { if (cover) noCovers = Date.now(); return ''; }
+      b = await shelf.get(path);
+    }
     if (!b) return '';
-    return (urls[path] = URL.createObjectURL(b instanceof Blob ? b : new Blob([b], { type })));
+    return urls[path] || (urls[path] = URL.createObjectURL(b instanceof Blob ? b : new Blob([b], { type })));
   }
   async function json(path) {
     if (source === 'site') { const r = await fetch('articles/' + path); if (!r.ok) throw new Error('Could not load the article'); return r.json(); }
-    const b = await idbGet(path);
+    const a = byId(path.split('/')[0]);
+    let b = await shelf.get(path);
+    if (!b && a) { await shelf.bring(a); b = await shelf.get(path); }
     if (!b) throw new Error('This article is missing from the pack');
     return JSON.parse(typeof b === 'string' ? b : await b.text());
   }
+  // why there are no articles although the sync is on (without it: '')
+  const waiting = () => !App.sync.on() ? '' : shelf.state.old ? 'The AI checker is an older version: it can’t pass your articles on. Redeploy it.'
+    : shelf.state.error ? 'Your articles could not be fetched: ' + shelf.state.error + '. It is tried again in two minutes.'
+    : 'They come from the device that has your article pack. Open the site there and keep it open for a few minutes.';
 
   App.articles = {
     ready() { return readyP || (readyP = load()); },
@@ -117,30 +118,39 @@
       if (!idxE) throw new Error('This zip is not an article pack (no index.json inside)');
       const prefix = idxE.name.slice(0, idxE.name.length - 'index.json'.length);
       const mine = entries.filter(e => e.name.startsWith(prefix) && /\.(json|webp|jpg|png)$/.test(e.name));
-      await tx('readwrite', st => st.clear());
-      let done = 0;
-      for (let i = 0; i < mine.length; i += 25) {
-        const batch = [];
-        for (const e of mine.slice(i, i + 25)) {
-          const path = e.name.slice(prefix.length), isJson = path.endsWith('.json');
-          const blob = await zipBlob(f, e, isJson ? 'application/json' : 'image/' + (path.split('.').pop() === 'jpg' ? 'jpeg' : path.split('.').pop()));
-          batch.push([path, isJson ? await blob.text() : blob]);
+      const idx = JSON.parse(await (await zipBlob(f, idxE, 'application/json')).text());   // throws on a broken list
+      await shelf.replace(async () => {
+        let done = 0;
+        for (let i = 0; i < mine.length; i += 25) {
+          const batch = [];
+          for (const e of mine.slice(i, i + 25)) {
+            const path = e.name.slice(prefix.length), isJson = path.endsWith('.json');
+            const blob = await zipBlob(f, e, isJson ? 'application/json' : 'image/' + (path.split('.').pop() === 'jpg' ? 'jpeg' : path.split('.').pop()));
+            batch.push([path, isJson ? await blob.text() : blob]);
+          }
+          await shelf.put(batch.filter(x => x[0] !== 'index.json'));
+          done += batch.length;
+          if (progress) progress(done, mine.length);
         }
-        // index.json goes in last, so a pack that stops half-way is not taken for a whole one
-        await tx('readwrite', st => batch.forEach(([k, v]) => { if (k !== 'index.json') st.put(v, k); }));
-        done += batch.length;
-        if (progress) progress(done, mine.length);
-      }
-      const idxText = await (await zipBlob(f, idxE, 'application/json')).text();
-      JSON.parse(idxText);   // throws on a broken index
-      await tx('readwrite', st => st.put(idxText, 'index.json'));
+        return idx;
+      });
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       await App.articles.reload();
+      shelf.meet();                                                        // (on to your other devices)
       return list.length;
     },
-    async removePack() { await tx('readwrite', st => st.clear()); await App.articles.reload(); }
+    // off this device, and with the sync on off your other ones as well
+    async removePack() {
+      try { await shelf.remove(!App.sync.on()); } catch (e) { if (!e.old) throw e; await shelf.remove(true); }
+      await App.articles.reload();
+    }
   };
   App.articles.ready();
+  // the other device has added, replaced or removed the articles
+  shelf.onNews = async () => {
+    await App.articles.reload();
+    if (/^#\/(today|articles)?$/.test(App.currentHash || '') && !App.guardText() && !App.stays()) App.render();
+  };
 
   // a cover, empty (see-through) until its file is read from the pack
   const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -152,7 +162,7 @@
     const r = reading();
     let art;
     if (!loaded) art = '<div class="card helper loading"><span class="spinner"></span></div>';
-    else if (!list.length) art = '<div class="card helper"><h3>Add your article pack</h3><p class="small">Read one magazine article a day and tap any word for its Uzbek meaning.</p><a class="btn ghost small" href="#/settings">Add it in Settings</a></div>';
+    else if (!list.length) art = '<div class="card helper"><h3>' + (waiting() ? 'Your articles aren’t here yet' : 'Add your article pack') + '</h3><p class="small">' + (esc(waiting()) || 'Read one magazine article a day and tap any word for its Uzbek meaning.') + '</p><a class="btn ghost small" href="#/settings">' + (waiting() ? 'See Settings' : 'Add it in Settings') + '</a></div>';
     else {
       const a = byId(App.articles.todayId()), done = a && r.read[a.id];
       art = a ? '<a class="card helper art-today' + (done ? ' is-done' : '') + '" href="#/articles/' + a.id + '"><span class="copy" style="aspect-ratio:1/' + (a.ratio || 1.4) + '">' + coverImg(a.id, 'art-cover') + '</span>' +
@@ -165,7 +175,11 @@
     const box = App.$('#helpers', el);
     if (!box) return;
     const wire = () => {
-      App.$$('img[data-cover]', box).forEach(img => file(img.dataset.cover + '/cover.webp', 'image/webp').then(u => { if (u) img.src = u; }));
+      App.$$('img[data-cover]', box).forEach(async img => {
+        const a = byId(img.dataset.cover);
+        if (a && source === 'device') await shelf.bring(a).catch(() => {});  // (today's article comes at once, not only its cover)
+        file(img.dataset.cover + '/cover.webp', 'image/webp').then(u => { if (u) img.src = u; });
+      });
       App.podcasts.wireCard(box, redraw);
     };
     const redraw = () => { box.innerHTML = helpersInner(); wire(); };
@@ -189,7 +203,7 @@
     const month = App.today().slice(0, 7), pods = Object.keys(r.podcasts).filter(k => k.startsWith(month)).length;
     if (!list.length) {
       el.innerHTML = '<div class="page narrow">' + App.podcasts.tabs('articles') + '<header class="page-head"><h1>Articles</h1></header><section class="card"><h2>No articles yet</h2>' +
-        '<p>Add your article pack and one article will be waiting for you every day. Select any word in it to see the Uzbek.</p>' + packControls() + '</section></div>';
+        '<p>' + (esc(waiting()) || 'Add your article pack and one article will be waiting for you every day. Select any word in it to see the Uzbek.') + '</p>' + packControls() + '</section></div>';
       wirePack(el);
       return;
     }
@@ -258,7 +272,7 @@
     el.innerHTML = '<div class="page wide"><div class="loading card"><span class="spinner"></span> Opening the article…</div></div>';
     App.articles.ready().then(async () => {
       const a = byId(id);
-      if (!a) { el.innerHTML = '<div class="page narrow"><h1>Article not found</h1><p class="muted">It may not be in the pack on this device.</p><a class="btn" href="#/articles">All articles</a></div>'; return; }
+      if (!a) { el.innerHTML = '<div class="page narrow"><h1>Article not found</h1><p class="muted">' + (list.length ? 'It is not in your article pack.' : esc(waiting()) || 'Your article pack is not on this device. Turn on the sync in Settings, or add the pack there.') + '</p><a class="btn" href="#/articles">All articles</a></div>'; return; }
       let data;
       try { data = await json(id + '/text.json'); } catch (e) { el.innerHTML = '<div class="page narrow"><h1>Could not open it</h1><p class="muted">' + esc(e.message) + '</p><a class="btn" href="#/articles">All articles</a></div>'; return; }
       if (App.currentHash !== '#/articles/' + id) return;
@@ -347,8 +361,8 @@
   }
 
   // ---------- Settings: the article pack ----------
-  function packControls() {
-    return '<label class="btn small">Choose the article pack (.zip)<input type="file" id="packFile" accept=".zip,application/zip" hidden></label><p class="small muted" id="packState"></p>';
+  function packControls(quiet) {
+    return '<label class="btn small' + (quiet ? ' ghost' : '') + '">Choose the article pack (.zip)<input type="file" id="packFile" accept=".zip,application/zip" hidden></label><p class="small muted" id="packState"></p>';
   }
   function wirePack(el) {
     const inp = App.$('#packFile', el), st = App.$('#packState', el);
@@ -363,18 +377,56 @@
       } catch (e) { st.innerHTML = '<span class="warnc">' + esc(e.message) + '</span>'; }
     };
     const rm = App.$('#packRemove', el);
-    if (rm) rm.onclick = async () => { if (confirm('Remove the articles from this device? What you read stays in your progress.')) { await App.articles.removePack(); App.render(); } };
+    if (rm) rm.onclick = async () => {
+      if (!confirm((App.sync.on() ? 'Remove the articles from all your synced devices?' : 'Remove the articles from this device?') + ' What you read stays in your progress.')) return;
+      rm.disabled = true;
+      try { await App.articles.removePack(); App.render(); } catch (e) { App.toast('Could not remove them: ' + e.message); rm.disabled = false; }
+    };
+    const all = App.$('#packAll', el);
+    if (all) all.onclick = async () => {
+      const { away } = await shelf.count(list), total = away.length;
+      let done = 0, bad = '';
+      all.disabled = true; saving = true;
+      await shelf.several(away.map(a => async () => {
+        if (!bad) try { await shelf.bring(a); } catch (e) { bad = e.message; }
+        all.textContent = 'Saving on this device… ' + Math.round(++done / total * 100) + '%';
+      }), 3);
+      saving = false;
+      if (bad) App.toast('Not all of them were saved. ' + bad);
+      window.dispatchEvent(new Event('shelf'));
+    };
   }
-  App.articles.settingsHTML = () => '<section class="card" id="artCard"><h2>Articles</h2>' + (
-    source === 'device' ? '<p class="small">' + list.length + ' articles are saved on this device.</p><div class="row wrap"><button class="link small danger" id="packRemove">Remove them from this device</button></div>' + '<p class="small muted">To replace them, choose a new pack: </p>' + packControls()
+  // where the articles are: here, and with the sync on on your other devices. n: how many are here (shelf.count)
+  let saving = false;
+  function whereHTML(n) {
+    const s = shelf.state, all = list.length, on = App.sync.on();
+    if (!on && !n.away.length) return '<p class="small">' + all + ' articles are saved on this device. Turn on the sync above and they come to your other devices too.</p>';
+    return '<p class="small">' + (s.old ? all + ' articles. <span class="warnc">The AI checker is an older version: it can’t pass them on to your other devices. Redeploy it</span>'
+        : s.left ? '<span class="spinner"></span> Sending them to your other devices: ' + (all - s.left) + ' of ' + all + ' are there. Keep the site open.'
+        : s.error ? all + ' articles. <span class="warnc">Could not send or fetch them: ' + esc(s.error) + '. It is tried again in two minutes</span>'
+        : !on ? all + ' articles.' : s.done !== App.state.settings.syncCode ? '<span class="spinner"></span> ' + all + ' articles. Checking whether your other devices have them…'
+        : all + ' articles, on all your synced devices.') + '</p>' +
+      '<p class="small">' + (!n.here ? (on ? 'Each one is saved on this device when you open it.' : 'None of them is on this device. Turn on the sync above to get them.') : n.away.length ? n.here + ' of them ' + (n.here === 1 ? 'is' : 'are') + ' saved on this device and open' + (n.here === 1 ? 's' : '') + ' without internet. ' + (on ? 'The others come when you open them.' : 'Turn on the sync above to get the others.') : 'All of them are saved on this device, so they open without internet.') + '</p>' +
+      (n.away.length && on ? '<button class="btn ghost small" id="packAll">Save them all on this device (' + n.mb + ' MB)</button>' : '');
+  }
+  const settingsHTML = n => '<section class="card" id="artCard"><h2>Articles</h2>' + (
+    source === 'device' ? whereHTML(n) + '<div class="row wrap"><button class="link small danger" id="packRemove">Remove them from ' + (App.sync.on() ? 'all my devices' : 'this device') + '</button></div><p class="small muted">To replace them, choose a new pack:</p>' + packControls(true)
       : source === 'site' ? '<p class="small">' + list.length + ' articles come with the site.</p>'
-      : '<p class="small muted">Add the article pack (a .zip file) to get one article a day. It is kept on this device only, so add it on each phone or computer you use.</p>' + packControls()) + '</section>';
+      : '<p class="small muted">' + (esc(waiting()) + (waiting() ? ' Or add the pack (a .zip file) here.' : 'Add the article pack (a .zip file) to get one article a day. With the sync on, it comes to your other devices too.')) + '</p>' + packControls()) + '</section>';
+  App.articles.settingsHTML = () => '<section class="card" id="artCard"><h2>Articles</h2><div class="loading"><span class="spinner"></span></div></section>';
   App.articles.wireSettings = el => {
-    App.articles.ready().then(() => {
-      const card = App.$('#artCard', el);
-      if (!card) return;
-      card.outerHTML = App.articles.settingsHTML();
+    const draw = async () => {
+      await App.articles.ready();
+      const n = source === 'device' ? await shelf.count(list) : null, card = App.$('#artCard', el);
+      if (!card || saving || !document.body.contains(card)) return;
+      const f = App.$('#packFile', card);
+      if (f && f.files.length) return;                                     // (a pack is being added)
+      card.outerHTML = settingsHTML(n);
       wirePack(el);
-    });
+    };
+    if (App.sync.on() && !shelf.state.done) App.articles.ready().then(() => { if (source !== 'site') shelf.meet(); });
+    window.addEventListener('shelf', draw);
+    App.onLeave(() => window.removeEventListener('shelf', draw));
+    draw();
   };
 })();

@@ -38,6 +38,9 @@
 //                 sentence? (the cards of the words you took from an article)
 //   - "save" / "load": { code, data, updatedAt } — keeps your progress in sync between devices (needs a KV storage bound as
 //                 IELTS_KV). The code is a long random "sync code" made by the site; whoever has it can read that progress.
+//   - "saveFile" / "loadFile": { code, name } — keeps the articles of your pack under the same sync code, so that all your
+//                 devices have them. To save: Content-Type text/plain, the JSON on the first line, then the file as it is
+//                 (nothing after the first line: the file is deleted). To load: the answer is the file.
 // GET /status says whether the key and the storage are set up (never shows the key).
 //
 // Set up (once, about 5 minutes):
@@ -53,17 +56,19 @@
 
 const ALLOWED_ORIGINS = ['https://baxod1rovvf.github.io'];
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;   // for trying the site on your own computer
-const VERSION = '2026-12-28a';
+const VERSION = '2026-12-31a';
 const HEARS = 2;                 // it listens to recordings (1 = the first try, whose "heard" could be a copy of the browser's text)
 const STEPS = 1;                 // it checks a Task 1 report step by step (see T1)
+const FILES = 1;                 // it keeps files: the articles of your pack
 const COUNTS = 3;                // it counts the good words and the grammar in an answer (2 = and weighs the mistakes, 3 = and sorts them into the criteria)
 const DEFAULT_MODEL = 'gemini-flash-latest';
 const HEDGE_SECONDS = 12, TOTAL_SECONDS = 100;                    // the site waits 120 s (Cloudflare doesn't count waiting time)
 const LISTEN_HEDGE_SECONDS = 12; // feedback on a spoken answer: you wait for it during the test
 const TALK_HEDGE_SECONDS = 16;   // the same for more than a minute of speech: hearing and marking it takes a small model longer
 const MARK_HEDGE_SECONDS = 30;   // marking takes a full model longer: give it more time before a second model is asked too
-const PER_MINUTE = { writing: 8, speaking: 30, analyse: 8, translate: 30, topic: 4, usage: 20, save: 40, load: 40, diag: 3 };   // per visitor (IP) per minute
+const PER_MINUTE = { writing: 8, speaking: 30, analyse: 8, translate: 30, topic: 4, usage: 20, save: 40, load: 40, saveFile: 120, loadFile: 120, diag: 3 };   // per visitor (IP) per minute
 const MAX_SYNC_BYTES = 4 * 1024 * 1024;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_SOUND_BYTES = 18 * 1024 * 1024;   // base64; Google takes 20 MB in one request
 const seen = new Map();
 
@@ -1040,8 +1045,8 @@ function fixChecks(a, text, seen, share, slips, listed) {
     }
     if (key === 'linking' && seen.links > 2) { add(seen.links + ' sentences begin with words like “Moreover” or “In addition”.'); verdict = 'fix'; fix = fix || 'Leave some of them out, or show the relation: “by contrast”, “similarly”, “while”.'; }
     if (key === 'figure' && seen.figure > 1 && (verdict === 'fix' || seen.figure > 3)) { add('You use it ' + seen.figure + ' times.'); verdict = 'fix'; fix = fix || 'Change it sometimes: “the proportion of”, “the share of”, “that of”.'; }
-    // ("the figure for" has its own step: it is not criticised again as a wrong or an unnatural noun)
-    if (/^(nouns|power|natural)$/.test(key) && verdict === 'fix' && / the figures? for /.test(plain(where)) && seen.figure > 1) continue;
+    // ("the figure for" has its own step: it is not criticised again as a wrong or an unnatural noun, or as a reference)
+    if (/^(nouns|power|natural|reference)$/.test(key) && verdict === 'fix' && / the figures? for /.test(plain(where)) && seen.figure > 1) continue;
     if (!verdict || (verdict === 'skip' && key !== 'data')) continue;
     const row = { key, name, criterion, verdict, where, why, fix: verdict === 'good' ? '' : fix };
     if (type && (verdict === 'fix' || verdict === 'missing')) {
@@ -1420,6 +1425,28 @@ async function load(q, env, origin) {
   return reply(JSON.parse(raw), 200, origin);
 }
 
+// Files: they go in and out as they are, so even a large one costs almost no processor time
+const FILE_RE = /^[A-Za-z0-9_-]{1,80}$/;
+const notAFile = (q, env) => !env.IELTS_KV ? ['Sync is not set up in the worker (no IELTS_KV storage)', 503]
+  : !CODE_RE.test(String(q.code || '')) ? ['Bad sync code', 400] : !FILE_RE.test(String(q.name || '')) ? ['Bad file name', 400] : null;
+async function saveFile(q, env, bytes, origin) {
+  const no = notAFile(q, env), key = 'f:' + q.code + ':' + q.name;
+  if (no) return reply({ error: no[0] }, no[1], origin);
+  try {
+    if (bytes) await env.IELTS_KV.put(key, bytes); else await env.IELTS_KV.delete(key);
+  } catch (e) {
+    const day = /limit exceeded/i.test(String(e && e.message));          // (1,000 saves a day on the free plan)
+    return reply({ error: day ? 'Cloudflare’s free storage limit for today is used up' : 'Cloudflare’s storage is busy' }, day ? 507 : 503, origin);
+  }
+  return reply({ ok: true }, 200, origin);
+}
+async function loadFile(q, env, origin) {
+  const no = notAFile(q, env);
+  if (no) return reply({ error: no[0] }, no[1], origin);
+  const file = await env.IELTS_KV.get('f:' + q.code + ':' + q.name, { type: 'stream' });
+  return file ? new Response(file, { headers: Object.assign({ 'Content-Type': 'application/octet-stream' }, cors(origin)) }) : reply({ error: 'No such file' }, 404, origin);
+}
+
 // ---------- diag: asks every model a tiny question at once and says how each one did (for fixing problems) ----------
 async function diag(env, origin) {
   const models = await modelList(env);
@@ -1432,14 +1459,15 @@ async function diag(env, origin) {
   return reply({ version: VERSION, models: rows }, 200, origin);
 }
 
-// The request: JSON, or (speaking) the JSON on the first line and the recording after it, as base64. The recording stays
-// bytes. A quote or a backslash can't be in base64; without them it can't end the string it is put into (see requestBody).
+// The request: JSON, or the JSON on the first line and a file after it. That is an article (saveFile), or (speaking) the
+// recording as base64, which stays bytes. A quote or a backslash can't be in base64; without them it can't end the string it is put into (see requestBody).
 async function readRequest(request) {
   if (!/^text\/plain/i.test(request.headers.get('Content-Type') || '')) return { q: await request.json(), sound: null };
   if (Number(request.headers.get('Content-Length')) > MAX_SOUND_BYTES + 200000) return { error: 'The recording is too long', status: 413 };
   const all = new Uint8Array(await request.arrayBuffer()), end = all.indexOf(10);
   const q = JSON.parse(new TextDecoder().decode(end < 0 ? all : all.subarray(0, end)));
   const sound = end < 0 ? null : all.subarray(end + 1);
+  if (q && q.job === 'saveFile') return sound && sound.length > MAX_FILE_BYTES ? { error: 'The file is too big', status: 413 } : { q, sound: sound && sound.length ? sound : null };
   if (sound && sound.length > MAX_SOUND_BYTES) return { error: 'The recording is too long', status: 413 };
   if (sound && (sound.indexOf(34) >= 0 || sound.indexOf(92) >= 0)) return { error: 'The recording is broken', status: 400 };
   return { q, sound: sound && sound.length ? sound : null };
@@ -1469,12 +1497,12 @@ async function readRequest(request) {
   for (const k of ['lexical', 'grammar']) for (const band of [5, 9]) markOf(k, { band, comment: 'It fits band ' + band + '.' }, { enoughWords: true, meaningClear: true, simpleAndComplex: true, mistakesRarelyConfuse: true }, s, 30);
 })();
 
-const JOBS = ['writing', 'speaking', 'analyse', 'translate', 'topic', 'usage', 'save', 'load', 'diag'];
+const JOBS = ['writing', 'speaking', 'analyse', 'translate', 'topic', 'usage', 'save', 'load', 'saveFile', 'loadFile', 'diag'];
 export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     if (request.method === 'GET' && new URL(request.url).pathname === '/status') {
-      const body = JSON.stringify({ ok: true, version: VERSION, hears: HEARS, counts: COUNTS, steps: STEPS, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV,
+      const body = JSON.stringify({ ok: true, version: VERSION, hears: HEARS, counts: COUNTS, steps: STEPS, files: FILES, ai: !!env.GEMINI_API_KEY, sync: !!env.IELTS_KV,
         models: env.GEMINI_API_KEY ? await modelList(env) : [] });
       return new Response(body, { headers: Object.assign({ 'Content-Type': 'application/json' }, allowed(origin) ? cors(origin) : {}) });
     }
@@ -1490,6 +1518,8 @@ export default {
     if (tooMany(request.headers.get('CF-Connecting-IP') || 'x', job)) return reply({ error: 'Too many requests — wait a minute' }, 429, origin);
     if (job === 'save') return save(q, env, origin);
     if (job === 'load') return load(q, env, origin);
+    if (job === 'saveFile') return saveFile(q, env, got.sound, origin);
+    if (job === 'loadFile') return loadFile(q, env, origin);
     if (!env.GEMINI_API_KEY) return reply({ error: 'The AI key is not saved in the worker yet (GEMINI_API_KEY)' }, 503, origin);
     if (job === 'diag') return diag(env, origin);
     const r = job === 'writing' ? await checkWriting(q, env) : job === 'speaking' ? await checkSpeaking(q, env, got.sound)
