@@ -159,36 +159,19 @@
   const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   const coverImg = (id, cls) => '<img' + (cls ? ' class="' + cls + '"' : ' loading="lazy"') + ' src="' + BLANK + '" data-cover="' + id + '" alt="">';
 
-  // ---------- Today: the helper cards ----------
-  App.articles.todayHTML = () => '<section class="helpers" id="helpers">' + helpersInner() + '</section>';
-  function helpersInner() {
-    const r = reading();
-    let art;
-    if (!loaded) art = '<div class="card helper loading"><span class="spinner"></span></div>';
-    else if (!list.length) art = '<div class="card helper"><h3>' + (waiting() ? 'Your articles aren’t here yet' : 'Add your article pack') + '</h3><p class="small">' + (esc(waiting()) || 'Read one magazine article a day and tap any word for its Uzbek meaning.') + '</p><a class="btn ghost small" href="#/settings">' + (waiting() ? 'See Settings' : 'Add it in Settings') + '</a></div>';
-    else {
-      const a = byId(App.articles.todayId()), done = a && r.read[a.id];
-      art = a ? '<a class="card helper art-today' + (done ? ' is-done' : '') + '" href="#/articles/' + a.id + '"><span class="copy" style="aspect-ratio:1/' + (a.ratio || 1.4) + '">' + coverImg(a.id, 'art-cover') + '</span>' +
-        '<div><h3>' + esc(a.title) + '</h3><p class="facts small"><span>Article of the day, ' + minutes(a) + ' min</span>' + (a.topic ? ' <span>' + esc(a.topic) + '</span>' : '') + '</p>' +
-        (App.topic ? App.topic.cardLine(a.id, done) : done ? '<p class="done-line">' + App.tick + ' Read</p>' : '') + (done ? '' : '<p class="small">Select or double-tap any word to see it in Uzbek.</p>') + '</div></a>' : '';
-    }
-    return '<div class="row between"><h2>Helpers</h2><p class="row helper-links"><span class="small">Optional.</span> <a class="link" href="#/articles">All articles</a> <a class="link" href="#/podcasts">All podcasts</a></p></div><div class="helper-grid">' + art + App.podcasts.cardHTML() + '</div>';
-  }
-  App.articles.wireToday = el => {
-    const box = App.$('#helpers', el);
-    if (!box) return;
-    const wire = () => {
-      App.$$('img[data-cover]', box).forEach(async img => {
-        const a = byId(img.dataset.cover);
-        if (a && source === 'device') await shelf.bring(a).catch(() => {});  // (today's article comes at once, not only its cover)
-        file(img.dataset.cover + '/cover.webp', 'image/webp').then(u => { if (u) img.src = u; });
-      });
-      App.podcasts.wireCard(box, redraw);
-    };
-    const redraw = () => { box.innerHTML = helpersInner(); wire(); };
-    wire();
-    App.articles.ready().then(() => { if (document.body.contains(box)) redraw(); });
+  // ---------- Today: Article ----------
+  App.articles.task = () => {
+    const name = 'Article';
+    if (!loaded) return { name, busy: true };
+    const a = list.length && byId(App.articles.todayId());
+    if (!a) return { name, href: '#/settings', need: waiting() ? 'Your articles aren’t here yet. See Settings' : 'Add your articles in Settings' };
+    return { name, what: 'read “' + a.title + '”', href: '#/articles/' + a.id, done: !!reading().read[a.id] };
   };
+  // today's article is brought to this device while you are on Today, so it opens at once
+  App.articles.bringToday = () => App.articles.ready().then(() => {
+    const a = source === 'device' && list.length && byId(App.articles.todayId());
+    return a ? shelf.bring(a) : null;
+  }).catch(() => {});
 
   // ---------- the pages ----------
   App.views.articles = function (el, params) {

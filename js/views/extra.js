@@ -1,7 +1,7 @@
-// Extra practice: two more tasks on Today, under the two main ones. They never count for the day or the streak.
-//  - Rewrite a weak text: a weak essay one day, a weak report the next, written again with words from your word bank. It is
+// Two of the tasks on the right side of Today's box. They never count for the day or the streak.
+//  - Improve: a weak essay one day, a weak report the next, written again with words from your word bank. It is
 //    an ordinary Writing test (js/views/writing.js) with the id rw-<text>.
-//  - Learn from a band 9 essay: #/essay/<id> shows it, you tap its advanced words yourself, and they go to your word bank.
+//  - Explore: #/essay/<id> shows a band 9 essay, you tap its advanced words yourself, and they go to your word bank.
 //    Then you speak about its question with these words on the screen: a Speaking test (js/views/speaking.js), b9-<essay>.
 // The texts are in the essay file (js/essays.js). state.extra.days[date] = { rw, nine }: the texts of that day.
 (function () {
@@ -20,24 +20,28 @@
     return x && x.task === 2 ? 1 : 2;
   }
   // One you haven't had yet; when all had their turn, the one from longest ago. The day chooses, so two devices that
-  // haven't synced yet choose the same. not: the one you don't want ("Another one": any other, at random)
-  function pick(kind, day, not) {
-    let list = kind === 'nine' ? App.essays.nine() : App.essays.weak(taskFor(day));
-    if (!list.length && kind === 'rw') list = App.essays.weak();
+  // haven't synced yet choose the same. used: [[id, day]…], the ones you had; not: the one you don't want ("Another one":
+  // any other, at random)
+  function choose(list, kind, day, used, not) {
     if (list.length > 1) list = list.filter(x => x.id !== not);
     if (!list.length) return null;
     const last = {}, all = days(), put = (id, k) => { if (!last[id] || k > last[id]) last[id] = k; };
     Object.keys(all).forEach(k => { if (k !== day && all[k][kind]) put(all[k][kind], k); });
-    tries(kind).forEach(a => put(a.testId.slice(TEST[kind].length), dayOf(a.finishedAt || a.startedAt)));
+    used.forEach(x => put(x[0], x[1]));
     const fresh = list.filter(x => !last[x.id]);
     if (!fresh.length) return list.slice().sort((a, b) => last[a.id].localeCompare(last[b.id]))[0].id;
     let n = 7;
     for (const c of day + kind) n = (n * 31 + c.charCodeAt(0)) >>> 0;
     return fresh[not ? Math.floor(Math.random() * fresh.length) : n % fresh.length].id;
   }
+  function pick(kind, day, not) {
+    let list = kind === 'nine' ? App.essays.nine() : App.essays.weak(taskFor(day));
+    if (!list.length && kind === 'rw') list = App.essays.weak();
+    return choose(list, kind, day, tries(kind).map(a => [a.testId.slice(TEST[kind].length), dayOf(a.finishedAt || a.startedAt)]), not);
+  }
 
   App.extra = {
-    GOAL,
+    GOAL, days, choose,
     today() {
       const d = App.today(), all = days(), x = all[d] || {}, out = {};
       let made = false;
@@ -67,7 +71,6 @@
     return App.myWords.review().filter(x => !there.has(x.key)).map(x => ({ w: x.w, uz: x.uz || '', key: x.key, added: x.added || x.at || 0 }))
       .sort((a, b) => (used[App.norm(a.w)] || 0) - (used[App.norm(b.w)] || 0) || b.added - a.added);
   };
-  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
   const goalText = (n, goal) => n >= goal ? App.tick + ' ' + n + ' used, goal reached' : n + ' of ' + goal + ' used';
   App.extra.bankHTML = (list, text) => {
     if (!list.length) return '<p class="kit-note small">Your word bank is empty. Add words while you read an <a href="#/articles">article</a> or a band 9 essay, and they will be here. You can still write the text again in your own words.</p>';
@@ -96,50 +99,18 @@
       (list.length ? '<ul class="kit-words-list">' + list.map(x => '<li class="used">' + App.tick + ' ' + esc(x.w) + ' <span lang="uz" class="muted">' + esc(x.uz) + '</span></li>').join('') + '</ul>' : '') + '</section>';
   };
 
-  // ---------- Today ----------
-  const card = (kind, title, facts, line, acts, done) => '<article class="card helper xt xt-' + kind + (done ? ' is-done' : '') + '"><h3>' + title + '</h3>' + (facts ? '<p class="facts small">' + facts + '</p>' : '') + line + acts + '</article>';
-  function doneCard(kind, a) {
-    const t = App.getTest(a.testId) || {}, n = (a.bank || []).length, words = kind === 'rw' ? n ? ', with ' + plural(n, 'word') + ' from your bank' : '' : '';
-    return card(kind, kind === 'rw' ? 'Rewrite a weak ' + (t.task === 1 ? 'report' : 'essay') : 'Learn from a band 9 essay', '<span>' + esc(t.title || '') + '</span>',
-      '<p class="done-line">' + App.tick + ' ' + esc(App.resultLine(a)) + words + '</p>',
-      '<div class="row wrap xt-acts"><a class="btn ghost small" href="#/attempt/' + a.id + '">See analysis</a>' + App.undoButton(a, true) + '</div>', true);
-  }
-  function toDo(kind, id) {
-    const x = App.essays.byId(id), nine = kind === 'nine', testId = TEST[kind] + id, n = nine ? App.myWords.list(wordsId(id)).length : 0;
-    if (!x) return '';
-    const begun = nine ? n : tries(kind).some(a => a.testId === testId && !a.finishedAt && String(a.text || '').trim());
-    return card(kind, nine ? 'Learn from a band 9 essay' : 'Rewrite a weak ' + (x.task === 1 ? 'report' : 'essay'),
-      '<span>' + esc(x.title) + '</span> <span>' + (nine ? 'by ' + esc(x.by) : 'band ' + App.bandText(x.band)) + '</span>',
-      '<p class="small">' + (nine ? n ? 'You picked ' + plural(n, 'word') + '. Now speak about the same question with ' + (n === 1 ? 'it' : 'them') + '.' : 'Tap its advanced words yourself, then speak about the same question with them.'
-        : 'Write it again, better, with words from your word bank.') + '</p>',
-      '<div class="row wrap xt-acts"><a class="btn ghost small" href="' + (nine ? '#/essay/' + esc(id) : '#/test/' + esc(testId)) + '">' + (begun ? 'Continue' : nine ? 'Read it' : 'Start') + '</a><button class="link small" data-another="' + kind + '">Another one</button></div>');
-  }
-  function inner() {
-    let body;
-    if (!App.essays.loaded) body = '<div class="card helper loading"><span class="spinner"></span></div>';
-    else {
-      const done = { rw: App.extra.doneToday('rw'), nine: App.extra.doneToday('nine') };
-      const ids = App.essays.has() ? App.extra.today() : {};
-      body = Object.keys(TEST).map(k => done[k] ? doneCard(k, done[k]) : ids[k] ? toDo(k, ids[k]) : '').join('');
-      if (!App.essays.has()) {
-        const on = App.sync.on(), s = App.essays.state;
-        body += '<div class="card helper"><h3>Two more tasks for every day</h3><p class="small">Rewrite a weak essay with words from your word bank, and take new words from a band 9 essay. They need the essay file. ' +
-          (on && s.error ? esc(s.error) + '.' : on ? 'Add it in Settings on one of your devices, and it comes to the others.' : 'Add it once in Settings.') + '</p><a class="btn ghost small" href="#/settings">Open Settings</a></div>';
-      }
-    }
-    return '<div class="row between"><h2>Extra practice</h2><p class="small">Optional. It doesn’t count for your streak.</p></div><div class="helper-grid">' + body + '</div>';
-  }
-  App.extra.todayHTML = () => '<section class="helpers extra" id="extra">' + inner() + '</section>';
-  App.extra.wireToday = el => {
-    const box = App.$('#extra', el);
-    if (!box) return;
-    const wire = () => App.$$('[data-another]', box).forEach(b => b.onclick = () => { App.extra.another(b.dataset.another); draw(); const c = App.$('.xt-' + b.dataset.another + ' [data-another]', box); if (c) c.focus(); });
-    const draw = () => { if (document.body.contains(box)) { box.innerHTML = inner(); wire(); } };
-    wire();
-    if (!App.essays.loaded) App.essays.ready().then(draw);
-    window.addEventListener('essays', draw);
-    App.onLeave(() => window.removeEventListener('essays', draw));
+  // ---------- Today: Improve and Explore ----------
+  // { name, what (for screen readers), href, done, need: what is missing }
+  App.extra.task = kind => {
+    const nine = kind === 'nine', name = nine ? 'Explore' : 'Improve', done = App.extra.doneToday(kind);
+    if (done) return { name, what: 'see the analysis', done: true, href: '#/attempt/' + done.id };
+    if (!App.essays.loaded) return { name, busy: true };
+    const id = App.essays.has() ? App.extra.today()[kind] : null, x = id && App.essays.byId(id);
+    if (!x) return { name, href: '#/settings', need: App.sync.on() && App.essays.state.error ? 'The essays could not come from your other device. See Settings' : 'Add the essay file in Settings' };
+    return nine ? { name, what: 'learn from a band 9 essay', href: '#/essay/' + id } : { name, what: 'rewrite a weak ' + (x.task === 1 ? 'report' : 'essay'), href: '#/test/' + TEST.rw + id };
   };
+  // "Another one" is on the text's own page: only for today's text, and not after you did the task
+  App.extra.canSwap = (kind, id) => App.extra.today()[kind] === id && !App.extra.doneToday(kind) && (kind === 'nine' ? App.essays.nine() : App.essays.weak()).length > 1;
 
   // ---------- #/essay/<id>: the band 9 essay ----------
   App.views.essay = function (el, params) {
@@ -151,13 +122,17 @@
     }
     const x = App.essays.nine().find(y => y.id === id), wid = wordsId(id);
     if (!x) return App.notice(el, 'This essay is not on this device', 'It is in the essay file. Add the file in Settings, or turn on the sync there and open the site on the device that has it.', '<a class="btn" href="#/settings">Open Settings</a>');
+    const other = App.extra.canSwap('nine', id) ? '<button class="link" id="nineOther">Another one</button>' : '';
     const from = App.safeSrc(x.url) ? '<a class="link small" href="' + esc(x.url) + '" target="_blank" rel="noopener">IELTS-Blog</a>' : 'IELTS-Blog';
-    el.innerHTML = '<div class="page wide nine"><p><a class="link" href="#/today">Back to Today</a></p>' +
+    el.innerHTML = '<div class="page wide nine"><p class="row between"><a class="link" href="#/today">Back to Today</a>' + other + '</p>' +
       '<header class="page-head"><h1>' + esc(x.title) + '</h1><p class="facts"><span>Band 9 essay by ' + esc(x.by) + '</span></p></header>' +
       '<div class="pod-cols"><div class="nine-main"><div class="cuecard"><p class="cue-topic">' + esc(x.question).replace(/\n+/g, '<br>') + '</p></div>' +
       '<article class="essay nine-text">' + x.text.split(/\n\s*\n/).map(p => '<p>' + esc(p.trim()) + '</p>').join('') + '</article>' +
       '<p class="small muted">Written by ' + esc(x.by) + ', a former IELTS examiner. From ' + from + (x.date ? ', ' + esc(App.niceDate(x.date, { day: 'numeric', month: 'long', year: 'numeric' })) : '') + '. For your own study.</p></div>' +
       '<aside class="nine-side"><section class="card"><h2>Words I picked</h2><div id="nineWords"></div></section></aside></div></div>';
+
+    const swap = App.$('#nineOther', el);
+    if (swap) swap.onclick = () => App.go('#/essay/' + App.extra.another('nine'));
 
     const text = App.$('.nine-text', el), units = () => App.$$('p', text), st = {};
     const plain = t => t.toLowerCase().replace(/[‘’]/g, "'"), tokens = t => (String(t).match(App.hl.WORD) || []).map(plain);

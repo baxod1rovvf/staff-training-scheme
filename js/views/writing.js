@@ -26,11 +26,17 @@
       '<div class="tabs mobile-only"><button class="on" data-pane="passage">' + (weak ? 'The weak ' + kind : 'Task') + '</button><button data-pane="qs">My answer</button></div>' +
       '<div class="split"><article class="passage task-prompt"><h2>Writing Task ' + test.task + '</h2><p class="prompt">' + esc(test.prompt).replace(/\n/g, '<br>') + '</p>' +
       (test.chart ? App.chartSVG(test.chart) : '') + (test.image ? '<img class="task-img" src="' + esc(test.image) + '" alt="The task picture">' : '') + (fromArt ? App.topic.chips(artList(), a.text) || noWords : '') + (t1 ? App.task1.boxHTML(a.text) : '') +
-      (weak ? '<section class="weak"><h3>The weak ' + kind + ', band ' + App.bandText(App.essays.byId(test.id.slice(3)).band) + '</h3>' + weakHTML(weak) + '</section>' : '') + '</article>' +
+      (weak ? '<section class="weak"><div class="row between"><h3>The weak ' + kind + ', band ' + App.bandText(App.essays.byId(test.id.slice(3)).band) + '</h3>' + (App.extra.canSwap('rw', test.id.slice(3)) ? '<button class="link small" id="weakOther">Another one</button>' : '') + '</div>' + weakHTML(weak) + '</section>' : '') + '</article>' +
       // the pool under the page fills up to the number of words the task asks for
       '<aside class="questions editor' + (weak ? ' with-bank' : '') + '">' + (weak ? App.extra.bankHTML(bank, a.text) : '') + '<label class="field">' + (weak ? 'Write it again, better' : 'Your answer') + '<textarea id="essay" spellcheck="false" autocapitalize="sentences">' + esc(a.text) + '</textarea></label>' +
       '<span class="pool words" aria-hidden="true"><i></i></span><div class="row between small"><span id="wc"></span><span class="muted">Spell-check is off, like in the exam.</span></div></aside></div></div>';
     App.$$('.tabs button', el).forEach(b => b.onclick = () => { App.$$('.tabs button', el).forEach(x => x.classList.toggle('on', x === b)); el.querySelector('.split').dataset.pane = b.dataset.pane; });
+    const swap = App.$('#weakOther', el);
+    if (swap) swap.onclick = () => {
+      if (App.wordCount(a.text || '') && !confirm('Take another text? What you wrote for this one is saved.')) return;
+      App.guardMsg = null;
+      App.go('#/test/rw-' + App.extra.another('rw'));
+    };
     // today's planned writing opened before your article's task was ready: say why, and where it is once it's ready
     const day = App.plan.today(), planned = !test.kit && App.topic && !day.rest && !day.done.writing && day.tasks.some(t => t.skill === 'writing' && t.testId === test.id);
     if (planned) {

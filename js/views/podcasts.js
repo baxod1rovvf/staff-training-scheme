@@ -1,5 +1,5 @@
-// The daily podcast: a TED talk one day and an interview the next, watched inside the site in YouTube's own player. The
-// Podcast card on Today, the list (next to Articles) and a video's page: the video, the words you heard (they go to your
+// The daily podcast: a TED talk one day and an interview the next, watched inside the site in YouTube's own player. Podcast
+// in Today's box, the list (next to Articles) and a video's page: the video, the words you heard (they go to your
 // word bank) and your notes. The videos that come with the site are in js/ted-talks.js and js/interviews.js; you can add
 // any other YouTube video by its link.
 // Kept in reading.talks: days (the talk of each day), seen (watched, when), notes, own (the videos you added).
@@ -111,24 +111,33 @@
   const lookUp = id => fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id))
     .then(r => r.ok ? r.json() : null).catch(() => null);
 
-  // ---------- Today: the Podcast card ----------
-  App.podcasts.cardHTML = () => {
+  // ---------- Today: Podcast ----------
+  App.podcasts.task = () => {
     const t = ticks()[App.today()], id = t ? t.video : App.podcasts.todayId(), x = id && byId(id);
-    const open = (inner, cls) => '<a class="' + cls + '" href="#/podcasts/' + id + '">' + inner + '</a>';
-    if (t && !t.video) return '<div class="card helper pod is-done"><h3>Podcast</h3><p class="done-line">' + App.tick + ' Listened today</p><input id="podTitle" class="small-input" placeholder="What was it? (optional)" value="' + esc(t.title || '') + '" aria-label="Podcast title"><button class="link small muted" id="podUndo">Not today after all</button></div>';
-    const head = x ? open('<span class="pod-pic copy">' + pic(x) + '</span><span class="pod-text"><b class="pod-title">' + esc(t ? t.title || x.title : x.title) + '</b><span class="small">Podcast of the day' + (x.own ? ', my video' : x.kind === 'ted' ? ', TED talk' : '') + '</span>' + (about(x) ? '<span class="small">' + about(x) + '</span>' : '') + '</span>', 'pod-today') : '<h3>' + esc((t && t.title) || 'One episode in English') + '</h3><p class="small">Podcast of the day</p>';
-    if (t) return '<div class="card helper pod is-done">' + head + '<p class="done-line">' + App.tick + ' Watched today</p><button class="link small muted" id="podUndo">Not today after all</button></div>';
-    return '<div class="card helper pod">' + head + '<div class="row wrap pod-acts">' + (x ? open('Watch it here', 'btn ghost small') + '<button class="link small" id="podOther">Another one</button>' : '') +
-      '<button class="link small muted" id="podDone">I listened to something else</button></div></div>';
+    return { name: 'Podcast', what: x ? 'watch “' + x.title + '”' : 'watch or listen in English', href: '#/podcasts' + (x ? '/' + id : ''), done: !!t };
   };
-  App.podcasts.wireCard = (box, redraw) => {
-    const d = App.today(), on = (id, fn) => { const b = App.$('#' + id, box); if (b) b.onclick = fn; };
-    wirePics(box);
-    on('podOther', () => { App.podcasts.another(); redraw(); });
-    on('podDone', () => { ticks()[d] = { at: Date.now(), title: '' }; App.save(); redraw(); });
-    on('podUndo', () => { const t = ticks()[d]; if (t && t.video) App.podcasts.unwatch(t.video); else { delete ticks()[d]; App.save(); } redraw(); });
+  // on the list: a podcast you listened to somewhere else ticks the day too
+  function elsewhere(box) {
+    const d = App.today(), t = ticks()[d], on = (id, fn) => { const b = App.$('#' + id, box); if (b) b.onclick = fn; };
+    box.innerHTML = !t ? '<button class="link small muted" id="podDone">I listened to something else today</button>'
+      : t.video ? '' : '<p class="done-line">' + App.tick + ' Listened today</p><input id="podTitle" class="small-input" placeholder="What was it? (optional)" value="' + esc(t.title || '') + '" aria-label="Podcast title"><button class="link small muted" id="podUndo">Not today after all</button>';
+    on('podDone', () => { ticks()[d] = { at: Date.now(), title: '' }; App.save(); elsewhere(box); });
+    on('podUndo', () => { delete ticks()[d]; App.save(); elsewhere(box); });
     const ti = App.$('#podTitle', box);
     if (ti) ti.onchange = () => { ticks()[d].title = ti.value.trim(); App.save(); };
+  }
+  // The video in its box, in YouTube's own player. It is put in once and never drawn again, so what you do on the page
+  // doesn't stop it. (The page itself is not drawn again either while it is open: App.stays in core.js.)
+  App.podcasts.play = (box, id, title) => {
+    const src = 'https://www.youtube.com/embed/' + id + '?rel=0&playsinline=1&hl=en&cc_lang_pref=en';
+    const play = () => {
+      if (App.$('iframe', box)) return;
+      if (navigator.onLine === false) { box.innerHTML = '<p>You are not connected to the internet. The video opens here when you are.</p>'; return; }
+      box.innerHTML = '<iframe src="' + src + '" title="' + esc(title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>';
+    };
+    play();
+    window.addEventListener('online', play);
+    App.onLeave(() => window.removeEventListener('online', play));
   };
 
   // ---------- the pages ----------
@@ -140,7 +149,7 @@
     const t = talks(), today = App.podcasts.todayId(), xs = all();
     const rank = x => x.id === today ? 0 : t.seen[x.id] ? 3 : x.own ? 1 : 2;
     const sorted = xs.map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(p => p[0]);
-    el.innerHTML = '<div class="page wide podcasts">' + App.podcasts.tabs('podcasts') + '<header class="page-head"><h1>Podcasts</h1><p class="facts"><span>' + App.podcasts.seenCount() + ' of ' + xs.length + ' watched</span></p><p>One a day, right here: a TED talk, and the next day an interview. Listen first, then write down the words you want to keep.</p></header>' +
+    el.innerHTML = '<div class="page wide podcasts">' + App.podcasts.tabs('podcasts') + '<header class="page-head"><h1>Podcasts</h1><p class="facts"><span>' + App.podcasts.seenCount() + ' of ' + xs.length + ' watched</span></p><p>One a day, right here: a TED talk, and the next day an interview. Listen first, then write down the words you want to keep.</p><div class="row wrap" id="podElse"></div></header>' +
       '<form class="card pod-add" id="podAdd" novalidate><label class="field"><span>Add your own YouTube video</span><input id="podLink" type="url" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=…" aria-describedby="podState"></label><button class="btn ghost">Add video</button><p class="small" id="podState" role="status"></p></form>' +
       '<div class="filters" role="group" aria-label="Show">' + [['', 'All'], ['ted', 'TED talks'], ['interview', 'Interviews']].map(k => '<button class="chipbtn" data-kind="' + k[0] + '">' + k[1] + '</button>').join('') + '</div>' +
       '<ul class="pod-grid">' + sorted.map(x => '<li data-is="' + (x.kind || 'own') + '"><a class="pod-card' + (t.seen[x.id] ? ' was-read' : '') + (x.id === today ? ' is-today' : '') + '" href="#/podcasts/' + x.id + '"><span class="pod-pic copy">' + pic(x) + '</span>' +
@@ -148,6 +157,7 @@
         (x.id === today ? '<span class="tag">Today’s podcast</span>' : '') + (t.seen[x.id] ? '<span class="tag done">' + App.tick + ' Watched</span>' : '') + '</span></a>' +
         (x.own ? '<button class="link small muted" data-podrm="' + x.id + '" aria-label="Remove “' + esc(x.title) + '”">Remove</button>' : '') + '</li>').join('') + '</ul>' + credit() + '</div>';
     wirePics(el);
+    elsewhere(App.$('#podElse', el));
     const filter = () => {
       App.$$('[data-kind]', el).forEach(b => { const on = b.dataset.kind === show; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
       App.$$('.pod-grid > li', el).forEach(li => { li.hidden = !!show && li.dataset.is !== show; });
@@ -177,7 +187,7 @@
   function player(el, id) {
     const x = byId(id);
     if (!x) { el.innerHTML = '<div class="page narrow"><h1>Video not found</h1><p class="muted">It is not in your list. If you added it on another device, sync both devices first (Settings).</p><a class="btn" href="#/podcasts">All podcasts</a></div>'; return; }
-    const src = 'https://www.youtube.com/embed/' + id + '?rel=0&playsinline=1&hl=en&cc_lang_pref=en', wid = wordsId(id);
+    const wid = wordsId(id);
     el.innerHTML = '<div class="page wide podcast"><p><a class="link" href="#/podcasts">All podcasts</a></p>' +
       '<header class="page-head pod-head"><h1 id="podH">' + esc(x.title) + '</h1><p id="podBy">' + [about(x), x.topic ? esc(x.topic) : ''].filter(Boolean).join(', ') + '</p></header>' +
       '<div class="pod-cols"><div class="pod-main"><div class="pod-player" id="podPlayer"></div>' +
@@ -187,20 +197,14 @@
       '<section class="card"><h2>My notes</h2><textarea id="podNotes" rows="6" aria-label="My notes" placeholder="What is the main idea? What do you agree with?">' + esc((talks().notes[id] || {}).text || '') + '</textarea></section>' +
       (x.own ? '<section class="card"><label class="field"><span>Name of this video</span><input id="podName" maxlength="140" value="' + esc(talks().own[id].title || '') + '"></label></section>' : '') + '</aside></div>' + credit(x) + '</div>';
 
-    // The video is put in once and never drawn again, so adding a word or a note doesn't stop it. (The page itself is
-    // not drawn again either while it is open: App.stays in core.js.)
     const box = App.$('#podPlayer', el);
-    const play = () => {
-      if (App.$('iframe', box)) return;
-      if (navigator.onLine === false) { box.innerHTML = '<p>You are not connected to the internet. The video opens here when you are.</p>'; return; }
-      box.innerHTML = '<iframe src="' + src + '" title="' + esc(x.title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>';
-    };
-    play();
-    window.addEventListener('online', play);
+    App.podcasts.play(box, id, x.title);
 
     const status = () => {
       const at = talks().seen[id], s = App.$('#podStatus', el);
-      s.innerHTML = at ? '<p class="done-line">' + App.tick + ' You watched this on ' + esc(App.niceDate(App.dateKey(new Date(at)), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="podUnwatch">Mark as not watched</button>' : '<button class="btn" id="podWatched">I’ve watched it</button>';
+      s.innerHTML = at ? '<p class="done-line">' + App.tick + ' You watched this on ' + esc(App.niceDate(App.dateKey(new Date(at)), { day: 'numeric', month: 'short' })) + '</p><button class="link small muted" id="podUnwatch">Mark as not watched</button>' : '<div class="row wrap"><button class="btn" id="podWatched">I’ve watched it</button>' + (App.podcasts.todayId() === id && !ticks()[App.today()] ? '<button class="link" id="podOther">Another one</button>' : '') + '</div>';
+      const o = App.$('#podOther', s);
+      if (o) o.onclick = () => App.go('#/podcasts/' + App.podcasts.another());
       const y = App.$('#podWatched', s), n = App.$('#podUnwatch', s);
       if (y) y.onclick = () => { App.podcasts.watched(id); status(); App.toast('Well done! Today’s podcast is ticked'); };
       if (n) n.onclick = () => { App.podcasts.unwatch(id); status(); };
@@ -249,6 +253,6 @@
       name.onchange = () => { App.podcasts.rename(id, name.value); named(); };
       if (!talks().own[id].title) lookUp(id).then(r => { if (r && r.title && !(talks().own[id] || {}).title) { App.podcasts.rename(id, r.title, r.author_name); if (document.body.contains(name)) name.value = App.podcasts.title(id); named(); } });
     }
-    App.onLeave(() => { keep(); window.removeEventListener('online', play); window.removeEventListener('pagehide', keep); if (App.uz.collector === collector) App.uz.collector = null; });
+    App.onLeave(() => { keep(); window.removeEventListener('pagehide', keep); if (App.uz.collector === collector) App.uz.collector = null; });
   }
 })();

@@ -1,4 +1,5 @@
-// Today: the two tasks of the day, the warm-up, the streak and the exam countdown. Also the word warm-up page (#/words:
+// Today: every task in one box (the two of the day on the left, five more on the right, each with a play button), the
+// warm-up, the streak and the exam countdown. Also the word warm-up page (#/words:
 // the words you collect from articles; #/words/all: all of them, whenever you like) and the synonym review (#/synonyms: the pairs from the tests' analysis).
 (function () {
   const App = window.App, esc = App.esc;
@@ -50,6 +51,16 @@
       '<ol class="lane-marks" aria-hidden="true">' + marks.map(m => '<li' + (m[2] ? ' class="' + m[2] + '"' : '') + ' style="--at:' + at(m[0]).toFixed(2) + '%">' + m[1] + '</li>').join('') + '</ol></section>';
   }
 
+  // One task: a play button with the name beside it. t: { name, what (for screen readers), href, done, need, busy }
+  function go(t, cls) {
+    const inner = '<span class="go-sign" aria-hidden="true">' + (t.busy ? '<span class="spinner"></span>' : '') + '</span><b>' + esc(t.name) + '</b>' + (t.need ? '<small>' + esc(t.need) + '</small>' : '');
+    const c = 'go' + (cls ? ' ' + cls : '') + (t.done ? ' is-done' : '') + (t.need ? ' is-off' : '');
+    return t.busy ? '<div class="' + c + '" aria-busy="true">' + inner + '</div>'
+      : '<a class="' + c + '" href="' + esc(t.href) + '"' + (t.need ? '' : ' aria-label="' + esc(t.name + (t.done ? ', done' : '') + (t.what ? ': ' + t.what : '')) + '"') + '>' + inner + '</a>';
+  }
+  // the right side of the box: these never count for the day
+  const more = () => [App.extra.task('rw'), App.extra.task('nine'), App.articles.task(), App.podcasts.task(), App.copying.task()].map(t => '<li>' + go(t) + '</li>').join('');
+
   App.views.today = function (el) {
     const s = App.state, day = App.plan.today(), done = App.plan.isComplete(day);
     const streak = App.plan.streak(), due = App.myWords.due();
@@ -65,31 +76,24 @@
       '<label class="field">Target band<select id="obBand">' + [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9].map(b => '<option' + (b === s.settings.targetBand ? ' selected' : '') + '>' + b + '</option>').join('') + '</select></label></div>' +
       '<div class="row"><button class="btn ghost" id="obSave">Save</button><button class="link" id="obSkip">Skip</button></div></section>' : '';
 
-    // speaking and writing on the subject of the article you read today; before you read it, they say to read it first
-    const link = App.topic && !day.rest ? App.topic.linked() : null;
+    // The left side: the two tasks of the day, only their names. The play button starts a task or goes on with it, and
+    // opens the analysis when it is done. Speaking and writing are on the subject of the article you read today (their
+    // first page says so, or says to read it first).
+    const linked = App.topic && !day.rest ? App.topic.linked() : null;
     let next = true;   // the first task still to do is the one that stands out
-    const cards = day.tasks.map((t, i) => {
-      const att = day.done[t.skill] && s.attempts[day.done[t.skill]], onTopic = link && !att && (t.skill === 'speaking' || t.skill === 'writing');
-      const kitCard = onTopic && t.skill === 'speaking' ? App.topic.speakingCard() : null, kitTest = onTopic && t.skill === 'writing' ? App.topic.writingTest(t.task) : null;
-      const test = kitTest || (t.testId && App.getTest(t.testId)), no = '<span class="tno" aria-hidden="true">' + (att ? App.tick : i + 1) + '</span>';
-      if (!test) return '<article class="task empty">' + no + '<div class="task-body"><h3>' + App.skillName[t.skill] + '</h3><p>No ' + t.skill + ' tests in the library yet. Add one in the <a href="#/constructor">Constructor</a>.</p></div></article>';
-      const open = att ? '#/attempt/' + att.id : kitTest ? '#/test/' + encodeURIComponent(kitTest.id) : App.plan.taskHref(t);
-      const draft = !att && t.skill !== 'speaking' && (s.drafts[test.id] || Object.values(s.attempts).some(a => a.testId === test.id && !a.finishedAt && App.partsKey(a.parts) === App.partsKey(t.parts)));
-      const source = test.source && t.skill !== 'speaking' ? '<p class="small muted">' + esc(test.source) + '</p>' : '';
-      const early = App.topic && !link && !att && !draft && (t.skill === 'speaking' || t.skill === 'writing');
+    const main = day.tasks.map(t => {
+      const att = day.done[t.skill] && s.attempts[day.done[t.skill]], name = App.skillName[t.skill];
+      const kitTest = linked && !att && t.skill === 'writing' ? App.topic.writingTest(t.task) : null;
+      if (!att && !kitTest && !(t.testId && App.getTest(t.testId))) return '<div class="go big empty"><b>' + name + '</b><small>No tests yet. Add one in the <a href="#/constructor">Constructor</a>.</small></div>';
       const first = !att && next;
       if (first) next = false;
-      return '<article class="task' + (att ? ' is-done' : '') + '">' + no +
-        '<div class="task-body"><h3>' + esc(kitCard ? kitCard.title : test.title) + '</h3><p class="facts small">' + App.skillName[t.skill] + ': ' + App.testSubtitle(test, t.parts) + (t.redo ? ', again' : '') + '</p>' +
-        (onTopic && (kitCard || kitTest || !link.kit) ? App.topic.taskLine(link, t) : early ? '<div data-read-first="' + t.skill + '">' + (App.topic.readFirst(t.skill) || source) + '</div>' : source) +
-        (att ? '<p class="done-line">' + esc(resultLine(att)) + '</p><p class="undo-line">' + App.undoButton(att, true) + '</p>' : '') + '</div>' +
-        '<a class="btn' + (first ? '' : ' ghost') + '" href="' + open + '">' + (att ? 'See analysis' : draft ? 'Continue' : 'Start') + '</a></article>';
+      return go({ name, done: !!att, what: att ? 'see the analysis' : '', href: att ? '#/attempt/' + att.id : kitTest ? '#/test/' + encodeURIComponent(kitTest.id) : App.plan.taskHref(t) }, 'big' + (first ? ' is-next' : ''));
     }).join('');
 
-    const nextType = App.plan.tomorrowType();
-    const paper = day.rest ? '<section class="card paper"><p class="lead">Enjoy it. Your streak is safe. Tomorrow: ' + esc(App.dayLabel(day.type)) + '.</p><button class="btn ghost" id="unrest">I want to study after all</button></section>'
-      : '<section class="card paper">' + (done ? '<h2>Today is done</h2><p>That’s enough for today. Stopping here is part of the plan. Tomorrow: <b>' + esc(App.dayLabel(nextType)) + '</b>.</p>' : '<h2>Two tasks. That’s the whole day.</h2>') +
-        '<div class="tasks">' + cards + '</div></section>';
+    const left = day.rest ? '<div class="day-rest"><p class="lead">Enjoy it. Your streak is safe. Tomorrow: ' + esc(App.dayLabel(day.type)) + '.</p><button class="btn ghost" id="unrest">I want to study after all</button></div>' : main;
+    const box = '<section class="card paper day-box">' +
+      (done && !day.rest ? '<header><h2>Today is done</h2><p>That’s enough for today. Stopping here is part of the plan. Tomorrow: <b>' + esc(App.dayLabel(App.plan.tomorrowType())) + '</b>.</p></header>' : '<h2 class="visually-hidden">Today’s tasks</h2>') +
+      '<div class="day-split"><div class="day-main">' + left + '</div><ul class="day-more" id="dayMore">' + more() + '</ul></div></section>';
 
     const side = (pending ? '<section class="note-row"><h2>Finish the analysis</h2><p>Keywords &amp; synonyms and the quiz are waiting: “' + esc((App.getTest(pending.testId) || {}).title || '') + '”.</p><a class="btn ghost" href="#/attempt/' + pending.id + '">Finish it</a></section>' : '') +
       (due.length ? '<section class="note-row warm"><h2>Word warm-up</h2><p>' + Math.min(10, due.length) + ' word' + (due.length === 1 ? '' : 's') + ' from your word bank to review, about 2 minutes</p><a class="btn ghost" href="#/words">Review</a></section>' : '') +
@@ -99,16 +103,19 @@
       '<header class="page-head"><h1>' + (day.rest ? 'Rest day' : esc(App.dayLabel(day.type))) + '</h1>' +
       '<p class="facts"><span>' + esc(App.niceDate(App.today())) + (day.rest ? '' : ', day ' + day.type + ' of 4') + '</span>' + (daysLeft != null && daysLeft >= 0 ? ' <span>' + streakText + '</span>' : '') + ' <a class="link" href="#/progress">All progress</a></p></header>' +
       lane(s, daysLeft) +
-      '<div class="today-cols"><div class="today-main">' + onboarding + paper + '</div>' + (side ? '<div class="today-side">' + side + '</div>' : '') + '</div>' +
-      (App.extra ? App.extra.todayHTML() : '') +
-      (App.articles ? App.articles.todayHTML() : '') +
+      onboarding + box + (side ? '<div class="today-side">' + side + '</div>' : '') +
       (App.install ? App.install.hintHTML() : '') +
       '</div>';
 
     App.water(App.$('.lane-pool', el));
-    if (App.extra) App.extra.wireToday(el);
-    if (App.articles) App.articles.wireToday(el);
-    if (App.topic) App.topic.wireToday(el);
+    if (App.topic) App.topic.wireToday();
+    // the essays and the articles are read from this device's storage a moment after the page is drawn
+    const redraw = () => { const ul = App.$('#dayMore', el); if (ul) ul.innerHTML = more(); };
+    if (!App.essays.loaded) App.essays.ready().then(redraw);
+    window.addEventListener('essays', redraw);
+    App.onLeave(() => window.removeEventListener('essays', redraw));
+    App.articles.ready().then(redraw);
+    App.articles.bringToday();
     const on = (id, fn) => { const b = App.$('#' + id, el); if (b) b.onclick = fn; };
     on('obSave', () => { s.settings.examDate = App.$('#obDate', el).value; s.settings.targetBand = Number(App.$('#obBand', el).value); s.settings.onboarded = true; App.save(); App.render(); });
     on('obSkip', () => { s.settings.onboarded = true; App.save(); App.render(); });

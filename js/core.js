@@ -192,7 +192,9 @@
     words: {},         // id → a synonym pair from a test's analysis (spaced review; your word bank is reading.mine)
     customTests: {},   // tests made in the Constructor
     drafts: {},        // unfinished writing, by test id
-    extra: { days: {} },   // the extra tasks: which weak text (rw) and which band 9 essay (nine) each day had (js/views/extra.js)
+    // the extra tasks: which weak text (rw), band 9 essay (nine) and speaking test (copy) each day had (js/views/extra.js,
+    // js/views/copying.js), and the speaking tests you watched: { [video]: { at, gone? } }
+    extra: { days: {}, mocks: {} },
     asked: {}          // Speaking: a Part 1 question or a cue card → when you were last asked it (js/views/speaking.js)
   });
   const normal = s => {
@@ -414,7 +416,7 @@
     out.customTests = both(mine.customTests, theirs.customTests, a => a);
     out.drafts = both(mine.drafts, theirs.drafts, a => a);
     out.asked = both(mine.asked, theirs.asked, Math.max);
-    out.extra = Object.assign({}, theirs.extra, mine.extra, { days: both(mine.extra.days || {}, theirs.extra.days || {}, (a, b) => Object.assign({}, b, a)) });
+    out.extra = Object.assign({}, theirs.extra, mine.extra, { days: both(mine.extra.days || {}, theirs.extra.days || {}, (a, b) => Object.assign({}, b, a)), mocks: both(mine.extra.mocks || {}, theirs.extra.mocks || {}, newer) });
     if (mine.reading || theirs.reading) {
       const ra = mine.reading || {}, rb = theirs.reading || {};
       out.reading = Object.assign({}, rb, ra, {
@@ -517,7 +519,7 @@
     document.body.dataset.view = name;
     document.body.classList.remove('focus');
     App.$$('.nav a').forEach(a => {
-      const on = a.dataset.view === (name === 'podcasts' ? 'articles' : name === 'essay' || !App.views[name] ? 'today' : name);
+      const on = a.dataset.view === (name === 'podcasts' ? 'articles' : name === 'essay' || name === 'copying' || !App.views[name] ? 'today' : name);
       a.classList.toggle('on', on);
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });

@@ -170,7 +170,7 @@
     const pick = '<label class="btn small ghost">Choose the essay file (.zip)<input type="file" id="essFile" accept=".zip,application/zip" hidden></label><p class="small muted" id="essState" role="status"></p>';
     const on = App.sync.on(), bad = state.old ? 'The AI checker is an older version: it can’t pass the essays on. Redeploy it.' : state.error ? state.error + '. It is tried again in two minutes.' : '';
     if (!loaded) return '<div class="loading"><span class="spinner"></span></div>';
-    if (!data) return '<p class="small muted">For the two extra tasks on Today: weak texts to rewrite with words from your word bank, and band 9 essays to take new words from. ' +
+    if (!data) return '<p class="small muted">For Improve and Explore on Today: weak texts to rewrite with words from your word bank, and band 9 essays to take new words from. ' +
       (on ? 'Add the file once, and it comes to your other devices too.' : 'You add the file once.') + '</p>' + (bad && on ? '<p class="small warnc">' + esc(bad) + '</p>' : '') + pick;
     return '<p class="small">' + count() + (!on ? '. They are saved on this device. Turn on the sync above and they come to your other devices too.' : bad ? '. <span class="warnc">' + esc(bad) + '</span>'
       : state.done === S().syncCode ? ', on this device and in your sync.' : '. <span class="spinner"></span> Passing them on to your other devices…') + '</p>' +

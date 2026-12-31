@@ -144,7 +144,7 @@
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     used: usedIn,
     // the article whose subject today's speaking and writing use: the one you read today (the last one, if you read
-    // more). Yesterday's never comes back: until today's is read, the task says to read it first (readFirst).
+    // more). Yesterday's never comes back: until today's is read, the task says to read it first.
     linked() {
       const read = readAt(), t = App.today();
       const ids = Object.keys(read).filter(id => App.dateKey(new Date(read[id])) === t);
@@ -295,42 +295,8 @@
 
   // ---------- Today ----------
   const todayTasks = () => { const d = App.plan.today(); return d.rest ? [] : d.tasks.filter(t => (t.skill === 'speaking' || t.skill === 'writing') && !d.done[t.skill]); };
-  const taskName = t => t.skill === 'speaking' ? 'speaking (Part 2 & 3)' : 'writing (Task ' + t.task + ')';
-  // a line on the article card: what the article is for today
-  App.topic.cardLine = (id, read) => {
-    const t = todayTasks()[0], n = App.myWords.list(id).length;
-    if (!read) {
-      if (!t) return '';
-      const l = App.topic.linked();   // (another article, read today)
-      return '<p class="small kit-hint">' + (l ? 'Today’s ' + taskName(t) + ' is on “' + esc(l.title) + '”, which you read today. Read this one too and it will be on this subject instead.'
-        : 'Read it first: today’s ' + taskName(t) + ' will be on its subject. Add the words you want to use to your word bank as you read.') + '</p>';
-    }
-    return '<p class="done-line">' + App.tick + ' Read' + (n ? ', ' + n + ' word' + (n === 1 ? '' : 's') + ' in your word bank' : '') + '</p>';
-  };
-  // a line on a speaking or writing task card, when it is on the article's subject
-  App.topic.taskLine = (l, t) => {
-    const n = App.myWords.list(l.id).length, t1 = t.skill === 'writing' && t.task === 1;
-    const words = t1 ? '. Use the 12 Task 1 structures' : n ? ', with <a href="#/articles/' + esc(l.id) + '/words">your ' + n + ' word' + (n === 1 ? '' : 's') + '</a> on the screen' : '. No words added from it';
-    if (l.kit) return '<p class="small kit-line">On <b>' + esc(l.kit.topic || 'your article’s subject') + '</b>, from “' + esc(l.title) + '”' + words + '</p>';
-    if (busy[l.id]) return '<p class="small kit-line muted"><span class="spinner"></span> Making questions on the subject of “' + esc(l.title) + '”…</p>';
-    if (errors[l.id]) return '<p class="small kit-line warnc">Could not make questions from your article: ' + esc(errors[l.id]) + ' <button class="link small" data-kit-retry="' + esc(l.id) + '">Try again</button></p>';
-    // (no questions on its subject, e.g. without the AI: your words still come to speaking)
-    if (n && t.skill === 'speaking') return '<p class="small kit-line"><a href="#/articles/' + esc(l.id) + '/words">Your ' + n + ' word' + (n === 1 ? '' : 's') + '</a> from “' + esc(l.title) + '” on the screen in Parts 2 and 3</p>';
-    return '';
-  };
-  // the same card before you have read today's article: it says so, instead of showing another subject
-  App.topic.readFirst = skill => {
-    if (App.topic.linked() || !App.ai.url() || !App.articles || !App.articles.list().length) return '';
-    const art = App.articles.byId(App.articles.todayId());
-    if (!art || readAt()[art.id]) return '';
-    return '<p class="small kit-line">Read today’s article first: <a href="#/articles/' + esc(art.id) + '">“' + esc(art.title) + '”</a>, then ' +
-      (skill === 'speaking' ? 'Parts 2 and 3 are' : 'this task is') + ' on its subject</p>';
-  };
-  App.topic.wireToday = el => {
-    // (the list of articles may load after the page is drawn)
-    const first = App.$$('[data-read-first]', el);
-    if (first.length && App.articles) App.articles.ready().then(() => first.forEach(x => { const h = App.topic.readFirst(x.dataset.readFirst); if (h) x.innerHTML = h; }));
-    App.$$('[data-kit-retry]', el).forEach(b => b.onclick = () => App.topic.make(b.dataset.kitRetry));
+  // (what a speaking or writing task says about today's article is on its own first page)
+  App.topic.wireToday = () => {
     App.onLeave(App.topic.onChange(() => { if (App.currentHash === '#/today' || App.currentHash === '' || App.currentHash === '#/') App.render(); }));
     const l = App.topic.linked();
     if (l && !l.kit && todayTasks().length && App.articles) App.articles.ready().then(() => App.topic.ensure(l.id));
