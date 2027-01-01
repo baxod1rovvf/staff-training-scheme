@@ -106,7 +106,7 @@
     if (done) return { name, what: 'see the analysis', done: true, href: '#/attempt/' + done.id };
     if (!App.essays.loaded) return { name, busy: true };
     const id = App.essays.has() ? App.extra.today()[kind] : null, x = id && App.essays.byId(id);
-    if (!x) return { name, href: '#/settings', need: App.sync.on() && App.essays.state.error ? 'The essays could not come from your other device. See Settings' : 'Add the essay file in Settings' };
+    if (!x) return { name, href: '#/settings', need: App.sync.on() && App.essays.state.error ? 'Could not load. See Settings' : 'Add the essay file in Settings' };
     return nine ? { name, what: 'learn from a band 9 essay', href: '#/essay/' + id } : { name, what: 'rewrite a weak ' + (x.task === 1 ? 'report' : 'essay'), href: '#/test/' + TEST.rw + id };
   };
   // "Another one" is on the text's own page: only for today's text, and not after you did the task

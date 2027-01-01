@@ -41,7 +41,7 @@
     if (exam && left) marks.push([n - 1, App.niceDate(exam, { day: 'numeric', month: 'short' }) + '<span class="wide">, exam</span>', 'is-exam']);
     for (let i = 0; i < n; i++) {
       const k = App.addDays(t, i - back), day = App.parseKey(k).getDate();
-      if ((day === 1 || day === 15 && n < 80) && marks.every(m => Math.abs(at(m[0]) - at(i)) > (m[2] === 'is-exam' ? 17 : 8)) && at(i) > 3)
+      if ((day === 1 || day === 15 && n < 80) && marks.every(m => Math.abs(at(m[0]) - at(i)) > (m[2] === 'is-exam' ? 17 : 11)) && at(i) > 3)
         marks.push([i, App.niceDate(k, { day: 'numeric', month: 'short' }), day === 1 && marks.every(m => Math.abs(at(m[0]) - at(i)) > (m[2] === 'is-exam' ? 38 : 20)) ? '' : 'wide']);
     }
     const said = [[count.done, 'done'], [count.half, 'with one task done'], [count.rest, 'rest day' + (count.rest === 1 ? '' : 's')], [count.none, 'missed']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]).join(', ');
@@ -58,8 +58,8 @@
     return t.busy ? '<div class="' + c + '" aria-busy="true">' + inner + '</div>'
       : '<a class="' + c + '" href="' + esc(t.href) + '"' + (t.need ? '' : ' aria-label="' + esc(t.name + (t.done ? ', done' : '') + (t.what ? ': ' + t.what : '')) + '"') + '>' + inner + '</a>';
   }
-  // the right side of the box: these never count for the day
-  const more = () => [App.extra.task('rw'), App.extra.task('nine'), App.articles.task(), App.podcasts.task(), App.copying.task()].map(t => '<li>' + go(t) + '</li>').join('');
+  // the right side of the box, two large tiles over three small ones: these never count for the day
+  const more = () => [App.articles.task(), App.podcasts.task(), App.extra.task('rw'), App.extra.task('nine'), App.copying.task()].map((t, i) => '<li>' + go(t, i < 2 ? 'large' : '') + '</li>').join('');
 
   App.views.today = function (el) {
     const s = App.state, day = App.plan.today(), done = App.plan.isComplete(day);
@@ -93,7 +93,7 @@
     const left = day.rest ? '<div class="day-rest"><p class="lead">Enjoy it. Your streak is safe. Tomorrow: ' + esc(App.dayLabel(day.type)) + '.</p><button class="btn ghost" id="unrest">I want to study after all</button></div>' : main;
     const box = '<section class="card paper day-box">' +
       (done && !day.rest ? '<header><h2>Today is done</h2><p>That’s enough for today. Stopping here is part of the plan. Tomorrow: <b>' + esc(App.dayLabel(App.plan.tomorrowType())) + '</b>.</p></header>' : '<h2 class="visually-hidden">Today’s tasks</h2>') +
-      '<div class="day-split"><div class="day-main">' + left + '</div><ul class="day-more" id="dayMore">' + more() + '</ul></div></section>';
+      '<div class="day-split"><div class="day-main' + (day.rest ? '' : ' pair') + '">' + left + '</div><ul class="day-more" id="dayMore">' + more() + '</ul></div></section>';
 
     const side = (pending ? '<section class="note-row"><h2>Finish the analysis</h2><p>Keywords &amp; synonyms and the quiz are waiting: “' + esc((App.getTest(pending.testId) || {}).title || '') + '”.</p><a class="btn ghost" href="#/attempt/' + pending.id + '">Finish it</a></section>' : '') +
       (due.length ? '<section class="note-row warm"><h2>Word warm-up</h2><p>' + Math.min(10, due.length) + ' word' + (due.length === 1 ? '' : 's') + ' from your word bank to review, about 2 minutes</p><a class="btn ghost" href="#/words">Review</a></section>' : '') +
